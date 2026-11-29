@@ -38,6 +38,10 @@ build a library. `Makefile.config` holds the per-platform compiler and
 library settings if you need to adjust them; `make HAVE_EXTXYZ=0`
 builds without Extended XYZ support.
 
+`tests/smoke.sh` runs a headless check that loads an Extended XYZ
+trajectory and writes PNG snapshots; it needs an X display, e.g.
+`xvfb-run -a tests/smoke.sh`.
+
 If you want to compile both targets, it's very important that you do a
 `make clean` in between building the standalone binary and the library.
 

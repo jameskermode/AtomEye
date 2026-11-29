@@ -1,0 +1,52 @@
+name: build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxext-dev libxpm-dev libpng-dev \
+            libjpeg-dev libreadline-dev libncurses-dev libgsl-dev liblapack-dev \
+            libpcre2-dev xvfb
+          pip install pyleri
+      - name: Build
+        run: make CC=${{ matrix.cc }} LD=${{ matrix.cc }} PYTHON=python
+      - name: Smoke test
+        run: xvfb-run -a tests/smoke.sh
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install dependencies
+        run: |
+          # X11 client libraries from Homebrew are enough to build;
+          # running the viewer needs an X server such as XQuartz.
+          brew install libx11 libxext libxpm gsl libpng jpeg-turbo readline pcre2
+          pip install pyleri
+      - name: Build
+        run: make X11_PREFIX="$(brew --prefix)" PYTHON=python
+      - name: Check binary
+        run: file bin/A && otool -L bin/A
