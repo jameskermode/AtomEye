@@ -1017,8 +1017,9 @@ int main (int argc, char *argv[])
 #ifdef USE_P3D
     if (!p3dp_enabled) {
 #endif
-#ifdef HAVE_LIBATOMS
-      if (!strstr(config_fname, ".nc") && !strstr(config_fname,".xyz")) {
+#ifdef HAVE_EXTXYZ
+      /* Extended XYZ names may carry a ":frame" suffix; Extxyz.c checks */
+      if (!strstr(config_fname, ".xyz")) {
 #endif
     if (!Fexists(config_fname))
     {
@@ -1032,7 +1033,7 @@ int main (int argc, char *argv[])
         pr ("** This file is unreadable! **\n");
         return(1);
     }
-#ifdef HAVE_LIBATOMS
+#ifdef HAVE_EXTXYZ
       }
 #endif
 #ifdef USE_P3D

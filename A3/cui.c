@@ -2819,7 +2819,7 @@ static bool proc_load_config(int iw, char *instr, char **outstr)
 #ifdef USE_P3D
     if (!p3dp_enabled) {
 #endif
-      if (!strstr(config_fname, ".nc") && !strstr(config_fname, ".xyz")) {
+      if (!strstr(config_fname, ".xyz")) {
     if (!Fexists(config_fname)) {
         if (AX_display[iw])
             printf("\n** %s: **\n** There is no such file! **\n", config_fname);
@@ -2962,7 +2962,7 @@ static bool proc_load_config_advance(int iw, char *instr, char **outstr)
   return FALSE;
 #endif
     *outstr = "parameter error";
-    if (strstr(config_fname, ".nc") || strstr(config_fname, ".xyz")) {
+    if (strstr(config_fname, ".xyz")) {
       // Remove trailing frame number from current filename 
       // and append instruction "forward", "backward", "first" or "last"
       strcpy (buf, config_fname);
@@ -5219,7 +5219,7 @@ int atomeyelib_init(int argc, char *argv[], Atomeyelib_atoms *data)
 #ifdef USE_P3D
     if (!p3dp_enabled) {
 #endif
-      if (!strstr(config_fname, ".nc") && !strstr(config_fname,".xyz")) {
+      if (!strstr(config_fname, ".xyz")) {
     if (!Fexists(config_fname))
     {
         pr ("\n** %s: **\n", config_fname);

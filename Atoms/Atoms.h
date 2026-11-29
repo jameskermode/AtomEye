@@ -576,7 +576,10 @@ void Config_load (char *fname, FILE *info, Alib_Declare_Config);
 #define Config_LOAD(fname,Config_Alib_to_Alib) \
   Config_load(fname,stdout,Config_Alib_to_Alib)
 
-void Config_load_libatoms_filename(char *fname, FILE *info, Alib_Declare_Config);
+/* Load one frame from a (multi-frame) Extended XYZ file; Extxyz.c */
+#ifdef HAVE_EXTXYZ
+void Config_load_extxyz_filename(char *fname, FILE *info, Alib_Declare_Config);
+#endif
 
 #define CONFIG_PDB_LOADED  0
 #define CONFIG_CFG_LOADED  1

@@ -10,10 +10,6 @@
 
 #include "Atoms.h"
 
-#ifdef HAVE_NETCDF
-#include <netcdf.h>
-#define netcdf_check(s) if ((retval = (s))) pe("NetCDF Error: %s %d %s\n", __FILE__, __LINE__, nc_strerror(retval));
-#endif
 #include <sys/stat.h>
 
 #define N_A 6.0221479e23
@@ -2759,9 +2755,7 @@ int Config_Load (char *fname, FILE *info, Alib_Declare_Config)
         {
             if (strstr(p, "pdb") || strstr(p, "PDB"))
 	      goto PDB;
-#ifdef HAVE_LIBATOMS
-	    if (strstr(p, "nc") || strstr(p, "NC"))
-	      goto NETCDF;
+#ifdef HAVE_EXTXYZ
 	    if (strstr(p, "xyz") || strstr(p, "XYZ"))
 	      goto XYZ;
 #endif
@@ -2769,9 +2763,7 @@ int Config_Load (char *fname, FILE *info, Alib_Declare_Config)
         else {
 	  if (strstr(q, "pdb") || strstr(q, "PDB"))
             goto PDB;
-#ifdef HAVE_LIBATOMS
-	  if (strstr(q, "nc") || strstr(q, "NC"))
-	    goto NETCDF;
+#ifdef HAVE_EXTXYZ
 	  if (strstr(q, "xyz") || strstr(q, "XYZ"))
 	    goto XYZ;
 #endif
@@ -2784,11 +2776,10 @@ int Config_Load (char *fname, FILE *info, Alib_Declare_Config)
     Fprintf(info, "should be Protein Data Bank format.\n\n");
     Config_load_from_pdb(fname, info, Config_Alib_to_Alib);
     return(CONFIG_PDB_LOADED);
-#ifdef HAVE_LIBATOMS
- NETCDF:
+#ifdef HAVE_EXTXYZ
  XYZ:
-    Fprintf(info, "calling Config_load_libatoms_filename\n\n");
-    Config_load_libatoms_filename(fname, info, Config_Alib_to_Alib);
+    Fprintf(info, "should be Extended XYZ format.\n\n");
+    Config_load_extxyz_filename(fname, info, Config_Alib_to_Alib);
     return(CONFIG_CFG_LOADED); // We want folding into primitive cell, not bounding box
 #endif    
 } /* end Config_Load() */
@@ -2919,7 +2910,7 @@ void Config_load_libatoms(fortran_t *params, fortran_t *properties, double latti
  LA_AUX_PROPS_DONE:
   // Do we know the atom type?
   if (!have_atom_types) {
-    pe("Could not identify atom types. NetCDF file contains neither 'species' nor 'Z' field.");
+    pe("Could not identify atom types. Properties contain neither 'species' nor 'Z' field.");
   }
 
   // Set the mass from symbol
@@ -2928,112 +2919,6 @@ void Config_load_libatoms(fortran_t *params, fortran_t *properties, double latti
 
   return;
 } /* end Config_load_libatoms() */
-
-void Config_load_libatoms_filename(char *fname, FILE *info, Alib_Declare_Config)
-{
-  char *p, *q, *framestr, *nfname, buf1[CFG_LINESIZE], buf2[CFG_LINESIZE], 
-    buf3[CFG_LINESIZE], linebuffer[CFG_LINESIZE];
-  int netcdf, xyz, gotfilter;
-  int n_frame, n_atom, n_label, n_string, i;
-  static int frame;
-  fortran_t params[SIZEOF_FORTRAN_T], properties[SIZEOF_FORTRAN_T];
-  double lattice[3][3], cell_lengths[3], cell_angles[3];
-  int offset, inc,  error, range[2], cell_rotated;
-
-  xyz = 0;
-  netcdf = 0;
-  offset = 0;
-  error = 0;
-  dictionary_initialise(params);
-  dictionary_initialise(properties);
-    
-  p = strrchr(fname, '/');
-  if (p == NULL) p = fname;
-  q = strchr(p, '.');
-  if (q != NULL) {
-    if (strstr(q, "nc") || strstr(q, "NC"))
-      netcdf = 1;
-    if (strstr(q, "xyz") || strstr(q, "XYZ"))
-      xyz = 1;
-  }
-  if (!xyz && !netcdf) pe("Don't know how to read from file %s", fname);
-
-  strcpy(buf1, fname);
-  framestr = buf1;
-  nfname = strsep(&framestr, ":");
-  if (framestr == NULL) {
-    strcpy(buf2, "first");
-    framestr = buf2;
-  }
-
-  // Query file to find number of frames
-  if (xyz)
-    query_xyz(nfname, 1, 0, &n_frame, &n_atom,  &error);
-  else
-#ifdef HAVE_NETCDF
-    query_netcdf(nfname,  &n_frame, &n_atom, &n_label, &n_string, &error);
-#else
-    pe("NetCDF support not compiled in!");
-#endif
-  if (error != ERROR_NONE) c_error_abort_(NULL); //pe("error occured querying file %s", nfname);
-  
-  if (sscanf(framestr, "%d", &frame) == 1) {
-    // Check frame is in range
-    if ((frame < 0) || (frame >= n_frame)) {
-      pe("Config_load_libatoms_filename: frame should be in range 0 <= frame <= %d\n", n_frame-1);
-    }
-  }
-  else if (strstr(framestr, "first")) {
-    frame = 0;
-  }
-  else if (strstr(framestr, "last")) {
-    frame = n_frame-1;
-  }
-  else if (strstr(framestr, "forward")) {
-    if (sscanf(framestr, "forward:%d", &inc) != 1) inc = 1;
-    if ((frame += inc) >= n_frame) frame = 0;
-  } else if (strstr(framestr, "backward")) {
-    if (sscanf(framestr, "backward:%d", &inc) != 1) inc = 1;
-    if ((frame -= inc) <= -1) frame = n_frame-1;
-  }
-  else if (strstr(framestr, "reload")) {
-    Fprintf(info, "Config_load_libatoms_filename: reloaded file, remaining at frame %d/%d\n", frame, n_frame);
-  }
-  else {
-    pe("Config_load_libatoms_filename: unknown framestr %s\n", framestr);
-  }
-
-  // Read all atoms 1..n_atom
-  range[0] = 0; range[1] = 0;
-
-  Fprintf(info, "Config_load_libatoms_filename: reading from \"%s\" frame %d\n", nfname, frame);
-
-  // Read the file into params, properties dictionaries
-  if (xyz)
-    read_xyz(nfname, params, properties, NULL, lattice, &n_atom, 1, frame, range, 0, 0, -1, NULL, &error);
-  else {
-#ifdef HAVE_NETCDF
-    read_netcdf(nfname, params, properties, NULL, lattice, cell_lengths, cell_angles, 
-		&cell_rotated, &n_atom, frame, 1, range, 0, 0.0, &error);
-    lattice_abc_to_xyz_(cell_lengths, cell_angles, lattice);
-    if (cell_rotated == 1) {
-      Fprintf(info, "WARNING: file has cell_rotated=1 but rotation not yet implemented\n");
-    }
-#else
-    pe("NetCDF support not compiled in!");
-#endif
-  }
-  if (error != ERROR_NONE) c_error_abort_(NULL); //pe("error reading from  file %s", nfname);
-
-  Config_load_libatoms(params, properties, lattice, n_atom, info, Config_Alib_to_Alib);
-  dictionary_finalise(params);
-  dictionary_finalise(properties);
-
-  strcpy(fname, nfname);
-  sprintf(buf2, ":%%0%dd", (int)ceil(log10(n_frame)));
-  sprintf(buf1, buf2, frame);
-  strcat(fname, buf1);
-}
 #endif
 
 #ifdef _CONFIG_TEST

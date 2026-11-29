@@ -17,7 +17,8 @@ PROGS = mul iniT punchcylinder vcut trans scut voronoirize \
 	cfg2dacapo annotate_atomic_strain affine_deform linear_path \
 	period_reduce infectH concat div
 OBJS = ${LIB}.o Config.o Neighborlist.o Gr.o Motion.o Voronoi.o \
-	VASP.o Gaussian.o Dacapo.o LeastSquareStrain.o ChainofStates.o # plural
+	VASP.o Gaussian.o Dacapo.o LeastSquareStrain.o ChainofStates.o \
+	Extxyz.o # plural
 SRCS = $(addsuffix .c, $(basename ${OBJS}))
 GDBTMP = /tmp/${LIB}.gdb
 EXESUFFIX =

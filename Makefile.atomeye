@@ -11,26 +11,63 @@ ifeq (${HAVE_QUIP},1)
   LD = ${LINKER}
 endif
 
+# Extended XYZ support via https://github.com/libAtoms/extxyz, built from
+# the `extxyz` git submodule (git submodule update --init --recursive).
+# Generating its grammar needs Python with the `pyleri` package; linking
+# needs PCRE2. Set HAVE_EXTXYZ=0 to build without it (CFG and PDB only).
+EXTXYZ_DIR ?= ${CURDIR}/extxyz
+PYTHON ?= python3
+ifeq ($(wildcard ${EXTXYZ_DIR}/libextxyz/extxyz.c),)
+  HAVE_EXTXYZ ?= 0
+else
+  HAVE_EXTXYZ ?= 1
+endif
+
+ifeq (${HAVE_EXTXYZ},1)
+  EXTXYZ_LIB = lib/libextxyz.a
+  EXTXYZ_OBJDIR = ${CURDIR}/lib/extxyz.objs
+  EXTXYZ_INC = -I${EXTXYZ_DIR}/libextxyz -I${EXTXYZ_DIR}/libcleri/inc -I${EXTXYZ_OBJDIR}
+  CFLAGS += -DHAVE_EXTXYZ ${EXTXYZ_INC}
+  EXTXYZ_LINK = -lextxyz -lpcre2-8
+endif
+
 export CFLAGS
 export CC
 export FC
 export LD
 
+ATOMEYE_LIBS = ${EXTXYZ_LINK} -lm -lXpm -lXext -lX11 -lpng -lz -ljpeg -lhistory -lncurses -lreadline -L/usr/local/lib/ ${SYSLIBS}
 ifeq (${HAVE_QUIP},1)
-     ATOMEYE_LIBS = ${QUIP_ROOT}/build/${QUIP_ARCH}/libatoms.a -L${QUIP_ROOT}/build/${QUIP_ARCH} -lm -lXpm -lXext -lX11 -lpng -lz -ljpeg -lhistory -lncurses -lreadline -lcurl -L/usr/local/lib/ ${SYSLIBS}
-else
-     ATOMEYE_LIBS = -lm -lXpm -lXext -lX11 -lpng -lz -ljpeg -lhistory -lncurses -lreadline -lcurl -L/usr/local/lib/ ${SYSLIBS}
+     ATOMEYE_LIBS := ${QUIP_ROOT}/build/${QUIP_ARCH}/libatoms.a -L${QUIP_ROOT}/build/${QUIP_ARCH} ${ATOMEYE_LIBS} -lcurl
 endif
 
 export ATOMEYE_LIBS
 
-SUBDIRS = Timer IO Scalar VecMat Min VecMat3 Atoms AX
+# Min (Fortran minimisers) is not used by the viewer, so it is not built
+# by default; this avoids needing a Fortran compiler.
+SUBDIRS = Timer IO Scalar VecMat VecMat3 Atoms AX
 
-ALLSUBDIRS = ${SUBDIRS} A3
+ALLSUBDIRS = ${SUBDIRS} Min A3
 
 .PHONY: all clean subdirs cleansubdirs atomeyelib
 
-subdirs:
+all: subdirs
+
+EXTXYZ_SRCS = $(wildcard ${EXTXYZ_DIR}/libcleri/src/*.c) \
+	$(addprefix ${EXTXYZ_DIR}/libextxyz/,extxyz.c extxyz_dispatch.c fast_format.c)
+# the grammar sources are generated, so keep them out of the submodule
+EXTXYZ_GRAMMAR = ${EXTXYZ_OBJDIR}/extxyz_kv_grammar.c
+
+${EXTXYZ_GRAMMAR}: ${EXTXYZ_DIR}/python/extxyz/extxyz_kv_grammar.py
+	mkdir -p ${EXTXYZ_OBJDIR}
+	cd ${EXTXYZ_OBJDIR} && ${PYTHON} ${EXTXYZ_DIR}/python/extxyz/extxyz_kv_grammar.py
+
+lib/libextxyz.a: ${EXTXYZ_SRCS} ${EXTXYZ_GRAMMAR}
+	cd ${EXTXYZ_OBJDIR} && ${CC} ${CFLAGS} -DPCRE2_CODE_UNIT_WIDTH=8 -c ${EXTXYZ_SRCS} extxyz_kv_grammar.c
+	rm -f $@
+	${AR} rcs $@ ${EXTXYZ_OBJDIR}/*.o
+
+subdirs: ${EXTXYZ_LIB}
 	for dir in ${SUBDIRS}; do \
 	  $(MAKE) -C $$dir || exit 1; \
 	done
@@ -41,9 +78,7 @@ cleansubdirs:
 	  $(MAKE) -C $$dir clean; \
 	done
 
-all: subdirs
-
-atomeyelib:
+atomeyelib: ${EXTXYZ_LIB}
 	for dir in ${SUBDIRS}; do \
 	  cp $$dir/*.h include; \
 	  $(MAKE) -C $$dir ATOMEYE_LIB=-DATOMEYE_LIB || exit 1; \
@@ -51,7 +86,7 @@ atomeyelib:
 	$(MAKE) -C A3 ATOMEYE_LIB=-DATOMEYE_LIB atomeyelib || exit 1
 
 clean: cleansubdirs
-	-rm -rf AtomEye.app
+	-rm -rf AtomEye.app lib/libextxyz.a ${EXTXYZ_OBJDIR}
 
 AtomEye.app: all
 	cp -r AtomEye.app.template AtomEye.app
@@ -60,6 +95,3 @@ AtomEye.app: all
 install: all
 	cp bin/A ${HOME}/bin
 	[[ -d AtomEye.app ]] && cp -r AtomEye.app /Applications
-
-static-macosx:
-	$(LD) A3/A.o A3/primitives.o A3/viewport.o A3/utils.o A3/xtal_shift.o A3/info.o A3/rcut_patch.o A3/scratch.o A3/geo.o A3/LeastSquareStrain.o A3/cui.o A3/cui_AX.o  -o bin/A -static-libgcc -static-libgfortran -lgfortran -lgomp -Llib -lAX -lAtoms -lVecMat3 -lVecMat -lIO -lScalar -lTimer  $(QUIP_ROOT)/build/$(QUIP_ARCH)/libatoms.a -lm -L/usr/local/lib/ -L/opt/local/lib -framework Accelerate -L$(QUIP_ROOT)/FoX-4.0.3/objs.$(QUIP_ARCH)/lib -lFoX_sax -lFoX_wxml -lFoX_utils -lFoX_common -lFoX_fsys -framework Accelerate /opt/local/lib/libXpm.a /opt/local/lib/libXext.a -lX11 /opt/local/lib/libpng.a /opt/local/lib/libz.a /opt/local/lib/libjpeg.a /opt/local/lib/libhistory.a /opt/local/lib/libncurses.a /opt/local/lib/libreadline.a -lcurl /opt/local/lib/libnetcdf.a /opt/local/lib/libhdf5.a /opt/local/lib/libhdf5_hl.a
