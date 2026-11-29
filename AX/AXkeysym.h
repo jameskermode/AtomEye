@@ -1,0 +1,822 @@
+/* Key symbols used by AtomEye when it is built without Xlib.            */
+/* The names and values are those of the X11 protocol (keysymdef.h),     */
+/* so key bindings and scripts mean the same thing on every backend.     */
+/* Generated from keysymdef.h: Latin-1 (0x20-0xff) and the 0xff00-0xffff */
+/* range (TTY, cursor, keypad, function and modifier keys).              */
+/* keysymdef.h is part of the X11 protocol headers, (c) The Open Group   */
+/* and Digital Equipment Corporation, distributed under the MIT/X11      */
+/* licence.                                                              */
+
+#ifndef _AXkeysym_h
+#define _AXkeysym_h
+
+#define XK_space                     0x0020
+#define XK_exclam                    0x0021
+#define XK_quotedbl                  0x0022
+#define XK_numbersign                0x0023
+#define XK_dollar                    0x0024
+#define XK_percent                   0x0025
+#define XK_ampersand                 0x0026
+#define XK_apostrophe                0x0027
+#define XK_quoteright                0x0027
+#define XK_parenleft                 0x0028
+#define XK_parenright                0x0029
+#define XK_asterisk                  0x002a
+#define XK_plus                      0x002b
+#define XK_comma                     0x002c
+#define XK_minus                     0x002d
+#define XK_period                    0x002e
+#define XK_slash                     0x002f
+#define XK_0                         0x0030
+#define XK_1                         0x0031
+#define XK_2                         0x0032
+#define XK_3                         0x0033
+#define XK_4                         0x0034
+#define XK_5                         0x0035
+#define XK_6                         0x0036
+#define XK_7                         0x0037
+#define XK_8                         0x0038
+#define XK_9                         0x0039
+#define XK_colon                     0x003a
+#define XK_semicolon                 0x003b
+#define XK_less                      0x003c
+#define XK_equal                     0x003d
+#define XK_greater                   0x003e
+#define XK_question                  0x003f
+#define XK_at                        0x0040
+#define XK_A                         0x0041
+#define XK_B                         0x0042
+#define XK_C                         0x0043
+#define XK_D                         0x0044
+#define XK_E                         0x0045
+#define XK_F                         0x0046
+#define XK_G                         0x0047
+#define XK_H                         0x0048
+#define XK_I                         0x0049
+#define XK_J                         0x004a
+#define XK_K                         0x004b
+#define XK_L                         0x004c
+#define XK_M                         0x004d
+#define XK_N                         0x004e
+#define XK_O                         0x004f
+#define XK_P                         0x0050
+#define XK_Q                         0x0051
+#define XK_R                         0x0052
+#define XK_S                         0x0053
+#define XK_T                         0x0054
+#define XK_U                         0x0055
+#define XK_V                         0x0056
+#define XK_W                         0x0057
+#define XK_X                         0x0058
+#define XK_Y                         0x0059
+#define XK_Z                         0x005a
+#define XK_bracketleft               0x005b
+#define XK_backslash                 0x005c
+#define XK_bracketright              0x005d
+#define XK_asciicircum               0x005e
+#define XK_underscore                0x005f
+#define XK_grave                     0x0060
+#define XK_quoteleft                 0x0060
+#define XK_a                         0x0061
+#define XK_b                         0x0062
+#define XK_c                         0x0063
+#define XK_d                         0x0064
+#define XK_e                         0x0065
+#define XK_f                         0x0066
+#define XK_g                         0x0067
+#define XK_h                         0x0068
+#define XK_i                         0x0069
+#define XK_j                         0x006a
+#define XK_k                         0x006b
+#define XK_l                         0x006c
+#define XK_m                         0x006d
+#define XK_n                         0x006e
+#define XK_o                         0x006f
+#define XK_p                         0x0070
+#define XK_q                         0x0071
+#define XK_r                         0x0072
+#define XK_s                         0x0073
+#define XK_t                         0x0074
+#define XK_u                         0x0075
+#define XK_v                         0x0076
+#define XK_w                         0x0077
+#define XK_x                         0x0078
+#define XK_y                         0x0079
+#define XK_z                         0x007a
+#define XK_braceleft                 0x007b
+#define XK_bar                       0x007c
+#define XK_braceright                0x007d
+#define XK_asciitilde                0x007e
+#define XK_nobreakspace              0x00a0
+#define XK_exclamdown                0x00a1
+#define XK_cent                      0x00a2
+#define XK_sterling                  0x00a3
+#define XK_currency                  0x00a4
+#define XK_yen                       0x00a5
+#define XK_brokenbar                 0x00a6
+#define XK_section                   0x00a7
+#define XK_diaeresis                 0x00a8
+#define XK_copyright                 0x00a9
+#define XK_ordfeminine               0x00aa
+#define XK_guillemetleft             0x00ab
+#define XK_guillemotleft             0x00ab
+#define XK_notsign                   0x00ac
+#define XK_hyphen                    0x00ad
+#define XK_registered                0x00ae
+#define XK_macron                    0x00af
+#define XK_degree                    0x00b0
+#define XK_plusminus                 0x00b1
+#define XK_twosuperior               0x00b2
+#define XK_threesuperior             0x00b3
+#define XK_acute                     0x00b4
+#define XK_mu                        0x00b5
+#define XK_paragraph                 0x00b6
+#define XK_periodcentered            0x00b7
+#define XK_cedilla                   0x00b8
+#define XK_onesuperior               0x00b9
+#define XK_masculine                 0x00ba
+#define XK_ordmasculine              0x00ba
+#define XK_guillemetright            0x00bb
+#define XK_guillemotright            0x00bb
+#define XK_onequarter                0x00bc
+#define XK_onehalf                   0x00bd
+#define XK_threequarters             0x00be
+#define XK_questiondown              0x00bf
+#define XK_Agrave                    0x00c0
+#define XK_Aacute                    0x00c1
+#define XK_Acircumflex               0x00c2
+#define XK_Atilde                    0x00c3
+#define XK_Adiaeresis                0x00c4
+#define XK_Aring                     0x00c5
+#define XK_AE                        0x00c6
+#define XK_Ccedilla                  0x00c7
+#define XK_Egrave                    0x00c8
+#define XK_Eacute                    0x00c9
+#define XK_Ecircumflex               0x00ca
+#define XK_Ediaeresis                0x00cb
+#define XK_Igrave                    0x00cc
+#define XK_Iacute                    0x00cd
+#define XK_Icircumflex               0x00ce
+#define XK_Idiaeresis                0x00cf
+#define XK_ETH                       0x00d0
+#define XK_Eth                       0x00d0
+#define XK_Ntilde                    0x00d1
+#define XK_Ograve                    0x00d2
+#define XK_Oacute                    0x00d3
+#define XK_Ocircumflex               0x00d4
+#define XK_Otilde                    0x00d5
+#define XK_Odiaeresis                0x00d6
+#define XK_multiply                  0x00d7
+#define XK_Ooblique                  0x00d8
+#define XK_Oslash                    0x00d8
+#define XK_Ugrave                    0x00d9
+#define XK_Uacute                    0x00da
+#define XK_Ucircumflex               0x00db
+#define XK_Udiaeresis                0x00dc
+#define XK_Yacute                    0x00dd
+#define XK_THORN                     0x00de
+#define XK_Thorn                     0x00de
+#define XK_ssharp                    0x00df
+#define XK_agrave                    0x00e0
+#define XK_aacute                    0x00e1
+#define XK_acircumflex               0x00e2
+#define XK_atilde                    0x00e3
+#define XK_adiaeresis                0x00e4
+#define XK_aring                     0x00e5
+#define XK_ae                        0x00e6
+#define XK_ccedilla                  0x00e7
+#define XK_egrave                    0x00e8
+#define XK_eacute                    0x00e9
+#define XK_ecircumflex               0x00ea
+#define XK_ediaeresis                0x00eb
+#define XK_igrave                    0x00ec
+#define XK_iacute                    0x00ed
+#define XK_icircumflex               0x00ee
+#define XK_idiaeresis                0x00ef
+#define XK_eth                       0x00f0
+#define XK_ntilde                    0x00f1
+#define XK_ograve                    0x00f2
+#define XK_oacute                    0x00f3
+#define XK_ocircumflex               0x00f4
+#define XK_otilde                    0x00f5
+#define XK_odiaeresis                0x00f6
+#define XK_division                  0x00f7
+#define XK_ooblique                  0x00f8
+#define XK_oslash                    0x00f8
+#define XK_ugrave                    0x00f9
+#define XK_uacute                    0x00fa
+#define XK_ucircumflex               0x00fb
+#define XK_udiaeresis                0x00fc
+#define XK_yacute                    0x00fd
+#define XK_thorn                     0x00fe
+#define XK_ydiaeresis                0x00ff
+#define XK_BackSpace                 0xff08
+#define XK_Tab                       0xff09
+#define XK_Linefeed                  0xff0a
+#define XK_Clear                     0xff0b
+#define XK_Return                    0xff0d
+#define XK_Pause                     0xff13
+#define XK_Scroll_Lock               0xff14
+#define XK_Sys_Req                   0xff15
+#define XK_Escape                    0xff1b
+#define XK_Multi_key                 0xff20
+#define XK_Kanji                     0xff21
+#define XK_Muhenkan                  0xff22
+#define XK_Henkan                    0xff23
+#define XK_Henkan_Mode               0xff23
+#define XK_Romaji                    0xff24
+#define XK_Hiragana                  0xff25
+#define XK_Katakana                  0xff26
+#define XK_Hiragana_Katakana         0xff27
+#define XK_Zenkaku                   0xff28
+#define XK_Hankaku                   0xff29
+#define XK_Zenkaku_Hankaku           0xff2a
+#define XK_Touroku                   0xff2b
+#define XK_Massyo                    0xff2c
+#define XK_Kana_Lock                 0xff2d
+#define XK_Kana_Shift                0xff2e
+#define XK_Eisu_Shift                0xff2f
+#define XK_Eisu_toggle               0xff30
+#define XK_Hangul                    0xff31
+#define XK_Hangul_Start              0xff32
+#define XK_Hangul_End                0xff33
+#define XK_Hangul_Hanja              0xff34
+#define XK_Hangul_Jamo               0xff35
+#define XK_Hangul_Romaja             0xff36
+#define XK_Codeinput                 0xff37
+#define XK_Hangul_Codeinput          0xff37
+#define XK_Kanji_Bangou              0xff37
+#define XK_Hangul_Jeonja             0xff38
+#define XK_Hangul_Banja              0xff39
+#define XK_Hangul_PreHanja           0xff3a
+#define XK_Hangul_PostHanja          0xff3b
+#define XK_Hangul_SingleCandidate    0xff3c
+#define XK_SingleCandidate           0xff3c
+#define XK_Hangul_MultipleCandidate  0xff3d
+#define XK_MultipleCandidate         0xff3d
+#define XK_Zen_Koho                  0xff3d
+#define XK_Hangul_PreviousCandidate  0xff3e
+#define XK_Mae_Koho                  0xff3e
+#define XK_PreviousCandidate         0xff3e
+#define XK_Hangul_Special            0xff3f
+#define XK_Home                      0xff50
+#define XK_Left                      0xff51
+#define XK_Up                        0xff52
+#define XK_Right                     0xff53
+#define XK_Down                      0xff54
+#define XK_Page_Up                   0xff55
+#define XK_Prior                     0xff55
+#define XK_Next                      0xff56
+#define XK_Page_Down                 0xff56
+#define XK_End                       0xff57
+#define XK_Begin                     0xff58
+#define XK_Select                    0xff60
+#define XK_Print                     0xff61
+#define XK_Execute                   0xff62
+#define XK_Insert                    0xff63
+#define XK_Undo                      0xff65
+#define XK_Redo                      0xff66
+#define XK_Menu                      0xff67
+#define XK_Find                      0xff68
+#define XK_Cancel                    0xff69
+#define XK_Help                      0xff6a
+#define XK_Break                     0xff6b
+#define XK_Arabic_switch             0xff7e
+#define XK_Greek_switch              0xff7e
+#define XK_Hangul_switch             0xff7e
+#define XK_Hebrew_switch             0xff7e
+#define XK_ISO_Group_Shift           0xff7e
+#define XK_Mode_switch               0xff7e
+#define XK_kana_switch               0xff7e
+#define XK_script_switch             0xff7e
+#define XK_Num_Lock                  0xff7f
+#define XK_KP_Space                  0xff80
+#define XK_KP_Tab                    0xff89
+#define XK_KP_Enter                  0xff8d
+#define XK_KP_F1                     0xff91
+#define XK_KP_F2                     0xff92
+#define XK_KP_F3                     0xff93
+#define XK_KP_F4                     0xff94
+#define XK_KP_Home                   0xff95
+#define XK_KP_Left                   0xff96
+#define XK_KP_Up                     0xff97
+#define XK_KP_Right                  0xff98
+#define XK_KP_Down                   0xff99
+#define XK_KP_Page_Up                0xff9a
+#define XK_KP_Prior                  0xff9a
+#define XK_KP_Next                   0xff9b
+#define XK_KP_Page_Down              0xff9b
+#define XK_KP_End                    0xff9c
+#define XK_KP_Begin                  0xff9d
+#define XK_KP_Insert                 0xff9e
+#define XK_KP_Delete                 0xff9f
+#define XK_KP_Multiply               0xffaa
+#define XK_KP_Add                    0xffab
+#define XK_KP_Separator              0xffac
+#define XK_KP_Subtract               0xffad
+#define XK_KP_Decimal                0xffae
+#define XK_KP_Divide                 0xffaf
+#define XK_KP_0                      0xffb0
+#define XK_KP_1                      0xffb1
+#define XK_KP_2                      0xffb2
+#define XK_KP_3                      0xffb3
+#define XK_KP_4                      0xffb4
+#define XK_KP_5                      0xffb5
+#define XK_KP_6                      0xffb6
+#define XK_KP_7                      0xffb7
+#define XK_KP_8                      0xffb8
+#define XK_KP_9                      0xffb9
+#define XK_KP_Equal                  0xffbd
+#define XK_F1                        0xffbe
+#define XK_F2                        0xffbf
+#define XK_F3                        0xffc0
+#define XK_F4                        0xffc1
+#define XK_F5                        0xffc2
+#define XK_F6                        0xffc3
+#define XK_F7                        0xffc4
+#define XK_F8                        0xffc5
+#define XK_F9                        0xffc6
+#define XK_F10                       0xffc7
+#define XK_F11                       0xffc8
+#define XK_L1                        0xffc8
+#define XK_F12                       0xffc9
+#define XK_L2                        0xffc9
+#define XK_F13                       0xffca
+#define XK_L3                        0xffca
+#define XK_F14                       0xffcb
+#define XK_L4                        0xffcb
+#define XK_F15                       0xffcc
+#define XK_L5                        0xffcc
+#define XK_F16                       0xffcd
+#define XK_L6                        0xffcd
+#define XK_F17                       0xffce
+#define XK_L7                        0xffce
+#define XK_F18                       0xffcf
+#define XK_L8                        0xffcf
+#define XK_F19                       0xffd0
+#define XK_L9                        0xffd0
+#define XK_F20                       0xffd1
+#define XK_L10                       0xffd1
+#define XK_F21                       0xffd2
+#define XK_R1                        0xffd2
+#define XK_F22                       0xffd3
+#define XK_R2                        0xffd3
+#define XK_F23                       0xffd4
+#define XK_R3                        0xffd4
+#define XK_F24                       0xffd5
+#define XK_R4                        0xffd5
+#define XK_F25                       0xffd6
+#define XK_R5                        0xffd6
+#define XK_F26                       0xffd7
+#define XK_R6                        0xffd7
+#define XK_F27                       0xffd8
+#define XK_R7                        0xffd8
+#define XK_F28                       0xffd9
+#define XK_R8                        0xffd9
+#define XK_F29                       0xffda
+#define XK_R9                        0xffda
+#define XK_F30                       0xffdb
+#define XK_R10                       0xffdb
+#define XK_F31                       0xffdc
+#define XK_R11                       0xffdc
+#define XK_F32                       0xffdd
+#define XK_R12                       0xffdd
+#define XK_F33                       0xffde
+#define XK_R13                       0xffde
+#define XK_F34                       0xffdf
+#define XK_R14                       0xffdf
+#define XK_F35                       0xffe0
+#define XK_R15                       0xffe0
+#define XK_Shift_L                   0xffe1
+#define XK_Shift_R                   0xffe2
+#define XK_Control_L                 0xffe3
+#define XK_Control_R                 0xffe4
+#define XK_Caps_Lock                 0xffe5
+#define XK_Shift_Lock                0xffe6
+#define XK_Meta_L                    0xffe7
+#define XK_Meta_R                    0xffe8
+#define XK_Alt_L                     0xffe9
+#define XK_Alt_R                     0xffea
+#define XK_Super_L                   0xffeb
+#define XK_Super_R                   0xffec
+#define XK_Hyper_L                   0xffed
+#define XK_Hyper_R                   0xffee
+#define XK_braille_dot_1             0xfff1
+#define XK_braille_dot_2             0xfff2
+#define XK_braille_dot_3             0xfff3
+#define XK_braille_dot_4             0xfff4
+#define XK_braille_dot_5             0xfff5
+#define XK_braille_dot_6             0xfff6
+#define XK_braille_dot_7             0xfff7
+#define XK_braille_dot_8             0xfff8
+#define XK_braille_dot_9             0xfff9
+#define XK_braille_dot_10            0xfffa
+#define XK_Delete                    0xffff
+
+/* name <-> value table for AXStringToKeysym() and AXKeysymToString() */
+#define AX_KEYSYM_TABLE \
+    {"space", 0x0020}, \
+    {"exclam", 0x0021}, \
+    {"quotedbl", 0x0022}, \
+    {"numbersign", 0x0023}, \
+    {"dollar", 0x0024}, \
+    {"percent", 0x0025}, \
+    {"ampersand", 0x0026}, \
+    {"apostrophe", 0x0027}, \
+    {"quoteright", 0x0027}, \
+    {"parenleft", 0x0028}, \
+    {"parenright", 0x0029}, \
+    {"asterisk", 0x002a}, \
+    {"plus", 0x002b}, \
+    {"comma", 0x002c}, \
+    {"minus", 0x002d}, \
+    {"period", 0x002e}, \
+    {"slash", 0x002f}, \
+    {"0", 0x0030}, \
+    {"1", 0x0031}, \
+    {"2", 0x0032}, \
+    {"3", 0x0033}, \
+    {"4", 0x0034}, \
+    {"5", 0x0035}, \
+    {"6", 0x0036}, \
+    {"7", 0x0037}, \
+    {"8", 0x0038}, \
+    {"9", 0x0039}, \
+    {"colon", 0x003a}, \
+    {"semicolon", 0x003b}, \
+    {"less", 0x003c}, \
+    {"equal", 0x003d}, \
+    {"greater", 0x003e}, \
+    {"question", 0x003f}, \
+    {"at", 0x0040}, \
+    {"A", 0x0041}, \
+    {"B", 0x0042}, \
+    {"C", 0x0043}, \
+    {"D", 0x0044}, \
+    {"E", 0x0045}, \
+    {"F", 0x0046}, \
+    {"G", 0x0047}, \
+    {"H", 0x0048}, \
+    {"I", 0x0049}, \
+    {"J", 0x004a}, \
+    {"K", 0x004b}, \
+    {"L", 0x004c}, \
+    {"M", 0x004d}, \
+    {"N", 0x004e}, \
+    {"O", 0x004f}, \
+    {"P", 0x0050}, \
+    {"Q", 0x0051}, \
+    {"R", 0x0052}, \
+    {"S", 0x0053}, \
+    {"T", 0x0054}, \
+    {"U", 0x0055}, \
+    {"V", 0x0056}, \
+    {"W", 0x0057}, \
+    {"X", 0x0058}, \
+    {"Y", 0x0059}, \
+    {"Z", 0x005a}, \
+    {"bracketleft", 0x005b}, \
+    {"backslash", 0x005c}, \
+    {"bracketright", 0x005d}, \
+    {"asciicircum", 0x005e}, \
+    {"underscore", 0x005f}, \
+    {"grave", 0x0060}, \
+    {"quoteleft", 0x0060}, \
+    {"a", 0x0061}, \
+    {"b", 0x0062}, \
+    {"c", 0x0063}, \
+    {"d", 0x0064}, \
+    {"e", 0x0065}, \
+    {"f", 0x0066}, \
+    {"g", 0x0067}, \
+    {"h", 0x0068}, \
+    {"i", 0x0069}, \
+    {"j", 0x006a}, \
+    {"k", 0x006b}, \
+    {"l", 0x006c}, \
+    {"m", 0x006d}, \
+    {"n", 0x006e}, \
+    {"o", 0x006f}, \
+    {"p", 0x0070}, \
+    {"q", 0x0071}, \
+    {"r", 0x0072}, \
+    {"s", 0x0073}, \
+    {"t", 0x0074}, \
+    {"u", 0x0075}, \
+    {"v", 0x0076}, \
+    {"w", 0x0077}, \
+    {"x", 0x0078}, \
+    {"y", 0x0079}, \
+    {"z", 0x007a}, \
+    {"braceleft", 0x007b}, \
+    {"bar", 0x007c}, \
+    {"braceright", 0x007d}, \
+    {"asciitilde", 0x007e}, \
+    {"nobreakspace", 0x00a0}, \
+    {"exclamdown", 0x00a1}, \
+    {"cent", 0x00a2}, \
+    {"sterling", 0x00a3}, \
+    {"currency", 0x00a4}, \
+    {"yen", 0x00a5}, \
+    {"brokenbar", 0x00a6}, \
+    {"section", 0x00a7}, \
+    {"diaeresis", 0x00a8}, \
+    {"copyright", 0x00a9}, \
+    {"ordfeminine", 0x00aa}, \
+    {"guillemetleft", 0x00ab}, \
+    {"guillemotleft", 0x00ab}, \
+    {"notsign", 0x00ac}, \
+    {"hyphen", 0x00ad}, \
+    {"registered", 0x00ae}, \
+    {"macron", 0x00af}, \
+    {"degree", 0x00b0}, \
+    {"plusminus", 0x00b1}, \
+    {"twosuperior", 0x00b2}, \
+    {"threesuperior", 0x00b3}, \
+    {"acute", 0x00b4}, \
+    {"mu", 0x00b5}, \
+    {"paragraph", 0x00b6}, \
+    {"periodcentered", 0x00b7}, \
+    {"cedilla", 0x00b8}, \
+    {"onesuperior", 0x00b9}, \
+    {"masculine", 0x00ba}, \
+    {"ordmasculine", 0x00ba}, \
+    {"guillemetright", 0x00bb}, \
+    {"guillemotright", 0x00bb}, \
+    {"onequarter", 0x00bc}, \
+    {"onehalf", 0x00bd}, \
+    {"threequarters", 0x00be}, \
+    {"questiondown", 0x00bf}, \
+    {"Agrave", 0x00c0}, \
+    {"Aacute", 0x00c1}, \
+    {"Acircumflex", 0x00c2}, \
+    {"Atilde", 0x00c3}, \
+    {"Adiaeresis", 0x00c4}, \
+    {"Aring", 0x00c5}, \
+    {"AE", 0x00c6}, \
+    {"Ccedilla", 0x00c7}, \
+    {"Egrave", 0x00c8}, \
+    {"Eacute", 0x00c9}, \
+    {"Ecircumflex", 0x00ca}, \
+    {"Ediaeresis", 0x00cb}, \
+    {"Igrave", 0x00cc}, \
+    {"Iacute", 0x00cd}, \
+    {"Icircumflex", 0x00ce}, \
+    {"Idiaeresis", 0x00cf}, \
+    {"ETH", 0x00d0}, \
+    {"Eth", 0x00d0}, \
+    {"Ntilde", 0x00d1}, \
+    {"Ograve", 0x00d2}, \
+    {"Oacute", 0x00d3}, \
+    {"Ocircumflex", 0x00d4}, \
+    {"Otilde", 0x00d5}, \
+    {"Odiaeresis", 0x00d6}, \
+    {"multiply", 0x00d7}, \
+    {"Ooblique", 0x00d8}, \
+    {"Oslash", 0x00d8}, \
+    {"Ugrave", 0x00d9}, \
+    {"Uacute", 0x00da}, \
+    {"Ucircumflex", 0x00db}, \
+    {"Udiaeresis", 0x00dc}, \
+    {"Yacute", 0x00dd}, \
+    {"THORN", 0x00de}, \
+    {"Thorn", 0x00de}, \
+    {"ssharp", 0x00df}, \
+    {"agrave", 0x00e0}, \
+    {"aacute", 0x00e1}, \
+    {"acircumflex", 0x00e2}, \
+    {"atilde", 0x00e3}, \
+    {"adiaeresis", 0x00e4}, \
+    {"aring", 0x00e5}, \
+    {"ae", 0x00e6}, \
+    {"ccedilla", 0x00e7}, \
+    {"egrave", 0x00e8}, \
+    {"eacute", 0x00e9}, \
+    {"ecircumflex", 0x00ea}, \
+    {"ediaeresis", 0x00eb}, \
+    {"igrave", 0x00ec}, \
+    {"iacute", 0x00ed}, \
+    {"icircumflex", 0x00ee}, \
+    {"idiaeresis", 0x00ef}, \
+    {"eth", 0x00f0}, \
+    {"ntilde", 0x00f1}, \
+    {"ograve", 0x00f2}, \
+    {"oacute", 0x00f3}, \
+    {"ocircumflex", 0x00f4}, \
+    {"otilde", 0x00f5}, \
+    {"odiaeresis", 0x00f6}, \
+    {"division", 0x00f7}, \
+    {"ooblique", 0x00f8}, \
+    {"oslash", 0x00f8}, \
+    {"ugrave", 0x00f9}, \
+    {"uacute", 0x00fa}, \
+    {"ucircumflex", 0x00fb}, \
+    {"udiaeresis", 0x00fc}, \
+    {"yacute", 0x00fd}, \
+    {"thorn", 0x00fe}, \
+    {"ydiaeresis", 0x00ff}, \
+    {"BackSpace", 0xff08}, \
+    {"Tab", 0xff09}, \
+    {"Linefeed", 0xff0a}, \
+    {"Clear", 0xff0b}, \
+    {"Return", 0xff0d}, \
+    {"Pause", 0xff13}, \
+    {"Scroll_Lock", 0xff14}, \
+    {"Sys_Req", 0xff15}, \
+    {"Escape", 0xff1b}, \
+    {"Multi_key", 0xff20}, \
+    {"Kanji", 0xff21}, \
+    {"Muhenkan", 0xff22}, \
+    {"Henkan", 0xff23}, \
+    {"Henkan_Mode", 0xff23}, \
+    {"Romaji", 0xff24}, \
+    {"Hiragana", 0xff25}, \
+    {"Katakana", 0xff26}, \
+    {"Hiragana_Katakana", 0xff27}, \
+    {"Zenkaku", 0xff28}, \
+    {"Hankaku", 0xff29}, \
+    {"Zenkaku_Hankaku", 0xff2a}, \
+    {"Touroku", 0xff2b}, \
+    {"Massyo", 0xff2c}, \
+    {"Kana_Lock", 0xff2d}, \
+    {"Kana_Shift", 0xff2e}, \
+    {"Eisu_Shift", 0xff2f}, \
+    {"Eisu_toggle", 0xff30}, \
+    {"Hangul", 0xff31}, \
+    {"Hangul_Start", 0xff32}, \
+    {"Hangul_End", 0xff33}, \
+    {"Hangul_Hanja", 0xff34}, \
+    {"Hangul_Jamo", 0xff35}, \
+    {"Hangul_Romaja", 0xff36}, \
+    {"Codeinput", 0xff37}, \
+    {"Hangul_Codeinput", 0xff37}, \
+    {"Kanji_Bangou", 0xff37}, \
+    {"Hangul_Jeonja", 0xff38}, \
+    {"Hangul_Banja", 0xff39}, \
+    {"Hangul_PreHanja", 0xff3a}, \
+    {"Hangul_PostHanja", 0xff3b}, \
+    {"Hangul_SingleCandidate", 0xff3c}, \
+    {"SingleCandidate", 0xff3c}, \
+    {"Hangul_MultipleCandidate", 0xff3d}, \
+    {"MultipleCandidate", 0xff3d}, \
+    {"Zen_Koho", 0xff3d}, \
+    {"Hangul_PreviousCandidate", 0xff3e}, \
+    {"Mae_Koho", 0xff3e}, \
+    {"PreviousCandidate", 0xff3e}, \
+    {"Hangul_Special", 0xff3f}, \
+    {"Home", 0xff50}, \
+    {"Left", 0xff51}, \
+    {"Up", 0xff52}, \
+    {"Right", 0xff53}, \
+    {"Down", 0xff54}, \
+    {"Page_Up", 0xff55}, \
+    {"Prior", 0xff55}, \
+    {"Next", 0xff56}, \
+    {"Page_Down", 0xff56}, \
+    {"End", 0xff57}, \
+    {"Begin", 0xff58}, \
+    {"Select", 0xff60}, \
+    {"Print", 0xff61}, \
+    {"Execute", 0xff62}, \
+    {"Insert", 0xff63}, \
+    {"Undo", 0xff65}, \
+    {"Redo", 0xff66}, \
+    {"Menu", 0xff67}, \
+    {"Find", 0xff68}, \
+    {"Cancel", 0xff69}, \
+    {"Help", 0xff6a}, \
+    {"Break", 0xff6b}, \
+    {"Arabic_switch", 0xff7e}, \
+    {"Greek_switch", 0xff7e}, \
+    {"Hangul_switch", 0xff7e}, \
+    {"Hebrew_switch", 0xff7e}, \
+    {"ISO_Group_Shift", 0xff7e}, \
+    {"Mode_switch", 0xff7e}, \
+    {"kana_switch", 0xff7e}, \
+    {"script_switch", 0xff7e}, \
+    {"Num_Lock", 0xff7f}, \
+    {"KP_Space", 0xff80}, \
+    {"KP_Tab", 0xff89}, \
+    {"KP_Enter", 0xff8d}, \
+    {"KP_F1", 0xff91}, \
+    {"KP_F2", 0xff92}, \
+    {"KP_F3", 0xff93}, \
+    {"KP_F4", 0xff94}, \
+    {"KP_Home", 0xff95}, \
+    {"KP_Left", 0xff96}, \
+    {"KP_Up", 0xff97}, \
+    {"KP_Right", 0xff98}, \
+    {"KP_Down", 0xff99}, \
+    {"KP_Page_Up", 0xff9a}, \
+    {"KP_Prior", 0xff9a}, \
+    {"KP_Next", 0xff9b}, \
+    {"KP_Page_Down", 0xff9b}, \
+    {"KP_End", 0xff9c}, \
+    {"KP_Begin", 0xff9d}, \
+    {"KP_Insert", 0xff9e}, \
+    {"KP_Delete", 0xff9f}, \
+    {"KP_Multiply", 0xffaa}, \
+    {"KP_Add", 0xffab}, \
+    {"KP_Separator", 0xffac}, \
+    {"KP_Subtract", 0xffad}, \
+    {"KP_Decimal", 0xffae}, \
+    {"KP_Divide", 0xffaf}, \
+    {"KP_0", 0xffb0}, \
+    {"KP_1", 0xffb1}, \
+    {"KP_2", 0xffb2}, \
+    {"KP_3", 0xffb3}, \
+    {"KP_4", 0xffb4}, \
+    {"KP_5", 0xffb5}, \
+    {"KP_6", 0xffb6}, \
+    {"KP_7", 0xffb7}, \
+    {"KP_8", 0xffb8}, \
+    {"KP_9", 0xffb9}, \
+    {"KP_Equal", 0xffbd}, \
+    {"F1", 0xffbe}, \
+    {"F2", 0xffbf}, \
+    {"F3", 0xffc0}, \
+    {"F4", 0xffc1}, \
+    {"F5", 0xffc2}, \
+    {"F6", 0xffc3}, \
+    {"F7", 0xffc4}, \
+    {"F8", 0xffc5}, \
+    {"F9", 0xffc6}, \
+    {"F10", 0xffc7}, \
+    {"F11", 0xffc8}, \
+    {"L1", 0xffc8}, \
+    {"F12", 0xffc9}, \
+    {"L2", 0xffc9}, \
+    {"F13", 0xffca}, \
+    {"L3", 0xffca}, \
+    {"F14", 0xffcb}, \
+    {"L4", 0xffcb}, \
+    {"F15", 0xffcc}, \
+    {"L5", 0xffcc}, \
+    {"F16", 0xffcd}, \
+    {"L6", 0xffcd}, \
+    {"F17", 0xffce}, \
+    {"L7", 0xffce}, \
+    {"F18", 0xffcf}, \
+    {"L8", 0xffcf}, \
+    {"F19", 0xffd0}, \
+    {"L9", 0xffd0}, \
+    {"F20", 0xffd1}, \
+    {"L10", 0xffd1}, \
+    {"F21", 0xffd2}, \
+    {"R1", 0xffd2}, \
+    {"F22", 0xffd3}, \
+    {"R2", 0xffd3}, \
+    {"F23", 0xffd4}, \
+    {"R3", 0xffd4}, \
+    {"F24", 0xffd5}, \
+    {"R4", 0xffd5}, \
+    {"F25", 0xffd6}, \
+    {"R5", 0xffd6}, \
+    {"F26", 0xffd7}, \
+    {"R6", 0xffd7}, \
+    {"F27", 0xffd8}, \
+    {"R7", 0xffd8}, \
+    {"F28", 0xffd9}, \
+    {"R8", 0xffd9}, \
+    {"F29", 0xffda}, \
+    {"R9", 0xffda}, \
+    {"F30", 0xffdb}, \
+    {"R10", 0xffdb}, \
+    {"F31", 0xffdc}, \
+    {"R11", 0xffdc}, \
+    {"F32", 0xffdd}, \
+    {"R12", 0xffdd}, \
+    {"F33", 0xffde}, \
+    {"R13", 0xffde}, \
+    {"F34", 0xffdf}, \
+    {"R14", 0xffdf}, \
+    {"F35", 0xffe0}, \
+    {"R15", 0xffe0}, \
+    {"Shift_L", 0xffe1}, \
+    {"Shift_R", 0xffe2}, \
+    {"Control_L", 0xffe3}, \
+    {"Control_R", 0xffe4}, \
+    {"Caps_Lock", 0xffe5}, \
+    {"Shift_Lock", 0xffe6}, \
+    {"Meta_L", 0xffe7}, \
+    {"Meta_R", 0xffe8}, \
+    {"Alt_L", 0xffe9}, \
+    {"Alt_R", 0xffea}, \
+    {"Super_L", 0xffeb}, \
+    {"Super_R", 0xffec}, \
+    {"Hyper_L", 0xffed}, \
+    {"Hyper_R", 0xffee}, \
+    {"braille_dot_1", 0xfff1}, \
+    {"braille_dot_2", 0xfff2}, \
+    {"braille_dot_3", 0xfff3}, \
+    {"braille_dot_4", 0xfff4}, \
+    {"braille_dot_5", 0xfff5}, \
+    {"braille_dot_6", 0xfff6}, \
+    {"braille_dot_7", 0xfff7}, \
+    {"braille_dot_8", 0xfff8}, \
+    {"braille_dot_9", 0xfff9}, \
+    {"braille_dot_10", 0xfffa}, \
+    {"Delete", 0xffff}, \
+    {0, 0}
+
+#endif /* _AXkeysym_h */

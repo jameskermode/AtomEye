@@ -1086,6 +1086,12 @@ static bool proc_new(int iw, char *instr, char **outstr)
         return FALSE;
     }
 #endif
+#ifdef AX_BACKEND_SDL3
+    /* SDL windows and events belong to the main thread, so a second */
+    /* window cannot have a thread of its own.                        */
+    *outstr = "not supported with the SDL backend: start another viewer";
+    return FALSE;
+#endif
     if (instr && strcmp(instr, "clone") == 0)
         n[iw].mitosis = iw; /* clone */
     else
@@ -4979,6 +4985,15 @@ int cui_init(int *argc, char ***argv)
     /* Pretend we've got an xterm even if we haven't */
     cui_xterm_win = -1;
 #endif
+#ifndef AX_BACKEND_X11
+    /* There is no xterm to start or to look for: commands and prompts */
+    /* use the terminal the viewer was started from.                   */
+    cui_xterm_win = -1;
+#endif
+#ifdef AX_BACKEND_NONE
+    /* No window system: always render offscreen, as with -nowindow */
+    if (cui_enabled > 0) cui_enabled = -1;
+#endif
     if (!retval) {
         char **p;
 
@@ -5393,8 +5408,10 @@ int atomeyelib_open_window(int mod_id, int copy)
 
 int atomeyelib_queueevent(int iw, int event, char *instr, Atomeyelib_atoms *data, char *outstr) {
 
+#ifdef AX_BACKEND_X11
   XExposeEvent expose;
   Display *disp;
+#endif
   
   if (atomeyelib_n_events[iw]+1 == ATOMEYELIB_MAX_EVENTS) {
     strcpy(outstr, "atomeyelib_queueevent: too many atomeyelib events.");
@@ -5433,6 +5450,7 @@ int atomeyelib_queueevent(int iw, int event, char *instr, Atomeyelib_atoms *data
   //  printf("iw=%d after enqueue: n=%d, head=%d, tail=%d\n", iw, atomeyelib_n_events[iw], atomeyelib_q_head[iw], atomeyelib_q_tail[iw]);
 
   // send an expose event to trigger the main loop
+#ifdef AX_BACKEND_X11
   // we have to reopen the display since Display IDs are not valid across threads
 
   if (AX_display[iw] && AX_win[iw]) {
@@ -5451,6 +5469,9 @@ int atomeyelib_queueevent(int iw, int event, char *instr, Atomeyelib_atoms *data
     XSendEvent(disp, AX_win[iw], FALSE, 0, (XEvent *) &expose);
     XCloseDisplay(disp);
   }
+#else
+  if (AX_display[iw]) AXB_wake(AX_display[iw]);
+#endif
 
   return 1;
 }

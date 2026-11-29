@@ -86,8 +86,10 @@ int AX_cid [AX_MAXWIN] = {0};
 #define vacant(iw)  (AX_cid[iw]==0)
 #define nonvacant(iw)  (AX_cid[iw]!=0)
 int AX_screen [AX_MAXWIN];
+#ifdef AX_BACKEND_X11
 static Visual *AX_visual [AX_MAXWIN];
 static XShmSegmentInfo AX_shminfo [AX_MAXWIN];
+#endif
 /* pop-up window toggle */
 bool AX_WINDOWS_OVERRIDE_REDIRECT = False;
 
@@ -134,6 +136,10 @@ int AX_Check_Module_Dependence (char *who, int iw, int module_idx)
     return(1);
 } /* end AX_Check_Module_Dependence() */
 
+
+/* Without Xlib, the window, the framebuffer module and the calls */
+/* in the rest of this section are implemented in AXcompat.c.     */
+#ifdef AX_BACKEND_X11
 
 /* Create shared memory graphics context that is accessible */
 /* both via AX_mem[] and standard Xlib GC pixmap draws. The */
@@ -564,6 +570,149 @@ int AX_openwindow
     return (iw);
 } /* end AX_openwindow() */
 
+#else /* !AX_BACKEND_X11 */
+
+/* The framebuffer is plain client memory holding 32-bit 0x00RRGGBB   */
+/* pixels. AX_img[] describes it for XPutImage(), which hands it to   */
+/* the backend to show.                                               */
+int AX_plugin_ShmGC_module (int iw)
+{
+    AX_AssertWinID ("AX_plugin_ShmGC_module", iw);
+    AX_Check_Module_Dependence ("AX_plugin_ShmGC_module", iw, MODULE_ShmGC);
+    if ( AX_Module_Is_PluggedIn [iw] [MODULE_ShmGC] )
+        pe ("AX_plugin_ShmGC_module:\n"
+            "you are crazy, this module is already plugged in\n");
+    AX_bytes = 4;
+    AX_8b = 0; AX_16b = 0; AX_32b = 4;
+    MALLOC ( AX_plugin_ShmGC_module, AX_mem[iw].uc,
+             AX_size[iw].width * AX_size[iw].height * AX_bytes,
+             unsigned char );
+    MALLOC ( AX_plugin_ShmGC_module, AX_img[iw], 1, XImage );
+    AX_img[iw]->width = AX_size[iw].width;
+    AX_img[iw]->height = AX_size[iw].height;
+    AX_img[iw]->data = (char *) AX_mem[iw].uc;
+    AX_img[iw]->bytes_per_line = AX_size[iw].width * AX_bytes;
+    AX_img[iw]->bits_per_pixel = 8 * AX_bytes;
+    AX_img[iw]->byte_order = LSBFirst;
+    AX_img[iw]->bitmap_bit_order = LSBFirst;
+    AX_drawable[iw] = AX_win[iw];
+    AX_namedbg (iw, AX_DEF_BACKGROUND);
+    AX_Module_Is_PluggedIn [iw] [MODULE_ShmGC] = 1;
+    return (1);
+} /* end AX_plugin_ShmGC_module() */
+
+
+int AX_plugout_ShmGC_module (int iw)
+{
+    AX_AssertWinID ("AX_plugout_ShmGC_module", iw);
+    if ( ! AX_Module_Is_PluggedIn [iw] [MODULE_ShmGC] )
+        pe ("AX_plugout_ShmGC_module:\n"
+            "you are crazy, this module is not plugged in\n");
+    Free (AX_mem[iw].uc);
+    Free (AX_img[iw]);
+    AX_Module_Is_PluggedIn [iw] [MODULE_ShmGC] = 0;
+    return (1);
+} /* end AX_plugout_ShmGC_module() */
+
+
+int AX_resize_ShmGC_module (int iw)
+{
+    REALLOC ( AX_resize_ShmGC_module, AX_mem[iw].uc,
+              AX_size[iw].width * AX_size[iw].height * AX_bytes,
+              unsigned char );
+    AX_img[iw]->width = AX_size[iw].width;
+    AX_img[iw]->height = AX_size[iw].height;
+    AX_img[iw]->data = (char *) AX_mem[iw].uc;
+    AX_img[iw]->bytes_per_line = AX_size[iw].width * AX_bytes;
+    return (1);
+} /* end AX_resize_ShmGC_module() */
+
+
+Bool AX_is_local (int iw)
+{
+    return (True);
+} /* end AX_is_local() */
+
+
+/* Open a window through the backend; see AX.h. Returns -1 if the */
+/* backend cannot open windows (use offscreen rendering instead). */
+int AX_openwindow
+(int cid, char *title, unsigned int width, unsigned int height)
+{
+    int iw, minor, w, h;
+
+    if (cid == 0) pe ("AX_openwindow: invalid cid\n");
+
+    /* find a vacant window slot */
+    for ( iw = 0; (iw < AX_MAXWIN) && nonvacant(iw); iw++ );
+    if ( iw == AX_MAXWIN )
+    {
+        fprintf(stderr, "AX_openwindow: AX_MAXWIN = %d reached\n",
+                AX_MAXWIN);
+        return(-1);
+    }
+
+    if (title == NULL)
+        snprintf ( AX_title[iw], AX_MAXSTRSIZE, "AXwin %d", iw);
+    else
+    {
+        strncpy ( AX_title[iw], title, AX_MAXSTRSIZE );
+        AX_title[iw][AX_MAXSTRSIZE-1] = EOS;
+    }
+
+    w = (width == 0) ? AX_DEFWIDTH : width;
+    h = (height == 0) ? AX_DEFHEIGHT : height;
+    AX_hint[iw].width = w;
+    AX_hint[iw].height = h;
+    AX_hint[iw].flags = PSize;
+
+    AX_display[iw] = AXB_open (AX_title[iw], w, h);
+    if (AX_display[iw] == NULL)
+    {
+        fprintf(stderr, "AX_openwindow: cannot open a window; "
+                "use -nowindow for offscreen rendering.\n");
+        return(-1);
+    }
+    AX_win[iw] = AXB_WINDOW_ID;
+    AX_root[iw] = None;
+    AX_screen[iw] = 0;
+    AX_borderwidth[iw] = 0;
+    AX_depth[iw] = 32;
+    AX_rmask = 0xff0000;
+    AX_gmask = 0x00ff00;
+    AX_bmask = 0x0000ff;
+    AX_noneedcolormap = 1;
+    AX_videomode = AX_VIDEOMODE_NO_SHM;
+    AX_update_namedcolors (iw);
+
+    /* the window system has the last word on the size */
+    AXB_get_size (AX_display[iw], &w, &h);
+    AX_size[iw].width = w;
+    AX_size[iw].height = h;
+
+    /* register this care provider */
+    AX_cid[iw] = cid;
+
+    /* plug in modules */
+    for (minor=0; minor<=AX_DEF_Module_Support_Level; minor++)
+        AX_modules[minor].plugin(iw);
+
+    return (iw);
+} /* end AX_openwindow() */
+
+int AXSetIcon (int iw, int n, char *icon[])
+{
+    return (0);
+} /* end AXSetIcon() */
+
+/* there are no other windows (such as an xterm) to look for */
+Window AXIdentifyWin (int iw, Window win, char *identifier)
+{
+    return (None);
+} /* end AXIdentifyWin() */
+
+#endif /* AX_BACKEND_X11 */
+
 
 /* Resize all modules that are already plugged in, to AX_size[iw] */
 void AX_resizewindow (int iw, Bool do_window_too)
@@ -599,7 +748,9 @@ void AX_closewindow (int iw)
     AXDestroyWindow(iw);
     if (jw == AX_MAXWIN)
     {
+#ifdef AX_BACKEND_X11
         XFreeColormap (AX_display[iw], AX_colormap[iw]);
+#endif
         AXCloseDisplay(iw);
     }
     /* unregister this care provider */
@@ -953,6 +1104,8 @@ int main (int argc, char *argv[])
 #endif /* _save_pixmap_as_eps_TEST */
 
 
+#ifdef AX_BACKEND_X11
+
 /* Set the largest available icon from an n-line stream of .xpm data */
 int AXSetIcon (int iw, int n, char *icon[])
 {
@@ -1087,3 +1240,5 @@ Visual *AXBestVisual (int iw)
     }
     return(BestVisual);
 } /* end AXBestVisual() */
+
+#endif /* AX_BACKEND_X11 */

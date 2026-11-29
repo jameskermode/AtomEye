@@ -17,6 +17,7 @@
 
 /** AX_Pixel (unsigned long): interface to XSetForeground() etc. **/
 
+#ifdef AX_BACKEND_X11
 /* color name must exist in "/usr/X11/lib/X11/rgb.txt" */
 AX_Pixel AX_color_pixel_via_name (int iw, char *colorname)
 {
@@ -35,6 +36,27 @@ AX_Pixel AX_color_pixel_via_name (int iw, char *colorname)
        rather than expected value of 0x00, so we & with 0xffffff to clear it. */
     return( (AX_Pixel) screen_def_return.pixel & 0xffffff);
 } /* end AX_color_pixel_via_name() */
+#else
+/* Without an X server the eight named colors are known constants */
+/* in the fixed 0x00RRGGBB framebuffer format.                    */
+static AX_Pixel AX_named_rgb (char *who, char *colorname)
+{
+    static struct { char *name; AX_Pixel pixel; } table[] = {
+        {"black", 0x000000}, {"red", 0xff0000}, {"green", 0x00ff00},
+        {"blue", 0x0000ff}, {"cyan", 0x00ffff}, {"magenta", 0xff00ff},
+        {"yellow", 0xffff00}, {"white", 0xffffff}, {NULL, 0}};
+    int i;
+    for (i=0; table[i].name; i++)
+        if (!strcasecmp(colorname, table[i].name)) return(table[i].pixel);
+    pe ("%s: color \"%s\" unavailable!\n", who, colorname);
+    return(0);
+} /* end AX_named_rgb() */
+
+AX_Pixel AX_color_pixel_via_name (int iw, char *colorname)
+{
+    return(AX_named_rgb("AX_color_pixel_via_name", colorname));
+} /* end AX_color_pixel_via_name() */
+#endif
 
 
 /************************************************************/
@@ -68,6 +90,7 @@ void AX_update_namedcolors (int iw)
 } /* end AX_update_namedcolors() */
 
 
+#ifdef AX_BACKEND_X11
 /* Identical to AX_color_pixel_via_name() except we may save some memory */
 AX_Carrier AX_color_carrier_via_name (int iw, char *colorname)
 {
@@ -79,6 +102,12 @@ AX_Carrier AX_color_carrier_via_name (int iw, char *colorname)
             colorname);
     return( (AX_Carrier) screen_def_return.pixel );
 } /* end AX_color_carrier_via_name() */
+#else
+AX_Carrier AX_color_carrier_via_name (int iw, char *colorname)
+{
+    return((AX_Carrier) AX_named_rgb("AX_color_carrier_via_name", colorname));
+} /* end AX_color_carrier_via_name() */
+#endif
 
 
 /* Input: h, s, v in range [0..1]; Outputs: r, g, b in range [0..1] */

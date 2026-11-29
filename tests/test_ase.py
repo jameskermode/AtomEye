@@ -1,18 +1,14 @@
 """Headless test of the atomeye Python module with ASE Atoms objects.
 
-Needs an X display (e.g. `xvfb-run -a meson test -C build`) and is skipped
-without one. `meson test` puts the freshly built module on PYTHONPATH; to
-run by hand, `pip install .` first.
+Every viewer is created with nowindow=True, so rendering is offscreen and
+no display is needed. `meson test` puts the freshly built module on
+PYTHONPATH; to run by hand, `pip install .` first.
 """
 import os
 import sys
 import tempfile
 
 import numpy as np
-
-if not os.environ.get('DISPLAY'):
-    print('no X display, skipping')
-    sys.exit(77)
 
 try:
     from ase.build import bulk, molecule

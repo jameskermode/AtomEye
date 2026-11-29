@@ -18,15 +18,25 @@ fs = import('fs')
 deps = [
   dependency('threads'),
   cc.find_library('m', required: false),
-  dependency('x11'),
-  dependency('xext'),
-  dependency('xpm'),
   dependency('libpng'),
   dependency('libjpeg'),
   dependency('zlib'),
   # only the spline interpolation headers are needed to compile
   dependency('gsl').partial_dependency(compile_args: true, includes: true),
 ]
+
+# Window system backend; see AX/AX.h and AX/AXcompat.h
+backend = get_option('window_system')
+if backend == 'x11'
+  deps += [dependency('x11'), dependency('xext'), dependency('xpm')]
+  backend_args = ['-DAX_BACKEND_X11']
+elif backend == 'sdl3'
+  deps += dependency('sdl3')
+  backend_args = ['-DAX_BACKEND_SDL3']
+else
+  backend_args = ['-DAX_BACKEND_NONE']
+endif
+add_project_arguments(backend_args, language: 'c')
 
 # readline has a pkg-config file on most systems; Homebrew's is keg-only, so
 # point PKG_CONFIG_PATH at $(brew --prefix readline)/lib/pkgconfig there.
@@ -140,14 +150,24 @@ viewer = executable('A',
 
 # ----------------------------------------------------------------------- tests
 
-# The tests need an X display and are skipped without one; use e.g.
-#   xvfb-run -a meson test -C build
+# The tests render offscreen, so they need no display.
 smoke = find_program('tests/smoke.sh')
 test('smoke', smoke,
   args: [viewer, have_extxyz ? 'extxyz' : 'no-extxyz'],
   workdir: meson.current_build_dir(),
   timeout: 120,
 )
+
+# With SDL, also exercise the window, presentation and event code using
+# SDL's "dummy" video driver, which needs no display either.
+if backend == 'sdl3' and have_extxyz
+  test('window', find_program('tests/window.sh'),
+    args: [viewer],
+    env: {'SDL_VIDEODRIVER': 'dummy', 'SDL_RENDER_DRIVER': 'software'},
+    workdir: meson.current_build_dir(),
+    timeout: 120,
+  )
+endif
 
 # --------------------------------------------- library mode and Python module
 # The same sources compiled with -DATOMEYE_LIB give a viewer that is driven
@@ -194,6 +214,7 @@ if get_option('python').enabled()
 endif
 
 summary({
+  'Window system backend': backend,
   'Extended XYZ (extxyz)': have_extxyz,
   'Python module': get_option('python').enabled(),
 }, bool_yn: true)
