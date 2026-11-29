@@ -1,91 +1,60 @@
 #!/usr/bin/env python
-# HQ XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
-# HQ X
-# HQ X   quippy: Python interface to QUIP atomistic simulation library
-# HQ X
-# HQ X   Copyright James Kermode 2010
-# HQ X
-# HQ X   These portions of the source code are released under the GNU General
-# HQ X   Public License, version 2, http://www.gnu.org/copyleft/gpl.html
-# HQ X
-# HQ X   If you would like to license the source code under different terms,
-# HQ X   please contact James Kermode, james.kermode@gmail.com
-# HQ X
-# HQ X   When using this software, please cite the following reference:
-# HQ X
-# HQ X   http://www.jrkermode.co.uk/quippy
-# HQ X
-# HQ XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+"""Build the atomeye Python module.
 
-import sys, os, re, string
-from numpy.distutils.core import setup, Extension
-from distutils.sysconfig import parse_makefile
+Run `make atomeyelib` in the top-level directory first: that builds the
+static libraries in ../lib and records the system libraries and compiler
+flags they need in ../lib/atomeye_libs.txt and ../lib/atomeye_cflags.txt.
+"""
 
-major, minor = sys.version_info[0:2]
-if (major, minor) < (2, 4):
-    sys.stderr.write('Python 2.4 or later is needed to use this package\n')
-    sys.exit(1)
+import os
+import shlex
+import sys
 
-def expand_addsuffix(s):
-    add_suffix = re.compile(r'\$[\(\{]addsuffix (.*?),(.*?)[\)\}]')
-    try:
-        m = add_suffix.search(s)
-    except TypeError:
-        return s
-    if m:
-        while m is not None:
-            suffix, files = m.groups()
-            s = add_suffix.sub(' '.join([f + suffix for f in files.split()]),s,1).strip()
-            m = add_suffix.search(s)
-    return s
+import numpy as np
+from setuptools import Extension, setup
 
-def expand_addprefix(s):
-    add_prefix =  re.compile(r'\$[\(\{]addprefix (.*?),(.*?)[\}\)]')
-    try:
-        m = add_prefix.search(s)
-    except TypeError:
-        return s
-    if m:
-        while m is not None:
-            prefix, files = m.groups()
-            s = add_prefix.sub(' '.join([prefix + f for f in files.split()]),s,1).strip()
-            m = add_prefix.search(s)
-    return s
+here = os.path.dirname(os.path.abspath(__file__))
+top = os.path.dirname(here)
+libdir = os.path.join(top, 'lib')
 
-atomeye_dir =  os.path.join(os.getcwd(), '..')
-os.system('cd %s && make -p atomeyelib > %s/make.log' % (atomeye_dir, os.getcwd()))
-makefile = parse_makefile('make.log')
-os.unlink('make.log')
 
-syslibs = makefile['ATOMEYE_LIBS']
-syslibs = expand_addprefix(syslibs)
-syslibs = expand_addsuffix(syslibs)
-syslibs = syslibs.split()
+def read_flags(name):
+    path = os.path.join(libdir, name)
+    if not os.path.exists(path):
+        sys.exit('%s not found: run `make atomeyelib` in %s first' % (path, top))
+    with open(path) as f:
+        return shlex.split(f.read())
 
-atomeye_libdirs = [ f[2:] for f in syslibs if f.startswith('-L') ]
-atomeye_internal_libs = ['%s/lib%s.a' % (os.path.join(atomeye_dir, 'lib'), lib) for lib in [ 'AtomEye', 'AX', 'Atoms', 'VecMat3', 'VecMat', 'IO', 'Scalar', 'Timer'] ]
-atomeye_extra_link_args = atomeye_internal_libs + [ f for f in syslibs if not f.startswith('-L')]
 
-quip_root_dir = os.environ['QUIP_ROOT']
-quip_arch = os.environ['QUIP_ARCH']
+syslibs = read_flags('atomeye_libs.txt')
+cflags = read_flags('atomeye_cflags.txt')
 
-if 'QUIPPY_LDFLAGS' in makefile:
-    atomeye_extra_link_args.extend(makefile['QUIPPY_LDFLAGS'].split())
+# our own static libraries, in link order; libextxyz is optional
+internal = ['AtomEye', 'AX', 'Atoms', 'VecMat3', 'VecMat', 'IO', 'Scalar', 'Timer']
+static_libs = [os.path.join(libdir, 'lib%s.a' % lib) for lib in internal]
+missing = [lib for lib in static_libs if not os.path.exists(lib)]
+if missing:
+    sys.exit('%s not found: run `make atomeyelib` in %s first' % (missing[0], top))
 
-sizeof_fortran_t = makefile['SIZEOF_FORTRAN_T']
-
-setup(name='atomeye',
-      py_modules = ['atomeye'],
-      ext_modules = [Extension(name='_atomeye',
-                               sources=['atomeyemodule.c'],
-                               library_dirs=atomeye_libdirs,
-                               include_dirs=[os.path.join(atomeye_dir,'include'), os.path.join(quip_root_dir,'src/libAtoms')],
-                               define_macros=[('SIZEOF_FORTRAN_T', sizeof_fortran_t)],
-                               extra_link_args=atomeye_extra_link_args,
-                               depends=[os.path.join(atomeye_dir, 'lib/libAtomEye.a')])
-                     ],
-      version=os.popen('svnversion -n .').read(),
-      description='Python bindings to AtomEye',
-      author='James Kermode',
-      author_email='james.kermode@kcl.ac.uk',
-      url='http://www.jrkermode.co.uk/quippy/atomeye.html')
+setup(
+    name='atomeye',
+    version='3.1.0.dev0',
+    description='Python bindings to the AtomEye atomistic configuration viewer',
+    author='James Kermode',
+    url='https://github.com/jameskermode/AtomEye',
+    py_modules=['atomeye'],
+    python_requires='>=3.9',
+    install_requires=['numpy'],
+    ext_modules=[
+        Extension(
+            name='_atomeye',
+            sources=['atomeyemodule.c'],
+            include_dirs=[os.path.join(top, 'include'), np.get_include()],
+            define_macros=[('ATOMEYE_LIB', None)],
+            # -I and -D flags the libraries were built with (e.g. X11, Homebrew)
+            extra_compile_args=['-std=gnu11'] + [f for f in cflags if f.startswith(('-I', '-D'))],
+            extra_link_args=static_libs + ['-L' + libdir] + syslibs,
+            depends=static_libs,
+        )
+    ],
+)

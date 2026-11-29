@@ -16,13 +16,13 @@
 // HQ X
 // HQ XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 
+#define NPY_NO_DEPRECATED_API NPY_1_7_API_VERSION
 #include <Python.h>
 #include <pthread.h>
 #include <signal.h>
 
 #include "numpy/arrayobject.h"
 
-#include <libatoms.h>
 #include <atomeyelib.h>
 
 static char atomeye_doc[] = 
@@ -44,7 +44,7 @@ static void on_click_atom(int mod_id, int iw, int atom)
   state = PyGILState_Ensure();
   if (on_click_atom_pyfunc != NULL) {
     arglist = Py_BuildValue("(i,i,i)", mod_id, iw, atom);       
-    PyEval_CallObject(on_click_atom_pyfunc, arglist); 
+    PyObject_CallObject(on_click_atom_pyfunc, arglist); 
     Py_DECREF(arglist);                               
   }
   PyGILState_Release(state);
@@ -58,7 +58,7 @@ static void on_close(int mod_id, int iw)
   state = PyGILState_Ensure();
   if (on_close_pyfunc != NULL) {
     arglist = Py_BuildValue("(i,i)", mod_id, iw);
-    PyEval_CallObject(on_close_pyfunc, arglist);
+    PyObject_CallObject(on_close_pyfunc, arglist);
     Py_DECREF(arglist);
   }
   PyGILState_Release(state);
@@ -72,7 +72,7 @@ static void on_advance(int mod_id, int iw, char *instr)
   state = PyGILState_Ensure();
   if (on_advance_pyfunc != NULL) {
     arglist = Py_BuildValue("(i,i,s)", mod_id, iw, instr);
-    PyEval_CallObject(on_advance_pyfunc, arglist);
+    PyObject_CallObject(on_advance_pyfunc, arglist);
     Py_DECREF(arglist);                           
   }
   PyGILState_Release(state);
@@ -86,7 +86,7 @@ static void on_new(int mod_id, int iw)
   state = PyGILState_Ensure();
   if (on_new_pyfunc != NULL) {
     arglist = Py_BuildValue("(i,i)", mod_id, iw);
-    PyEval_CallObject(on_new_pyfunc, arglist);
+    PyObject_CallObject(on_new_pyfunc, arglist);
     Py_DECREF(arglist);                       
   }
   PyGILState_Release(state);
@@ -104,7 +104,7 @@ static int on_redraw(int mod_id, int iw, Atomeyelib_atoms *atoms)
   state = PyGILState_Ensure();
   if (on_redraw_pyfunc != NULL) {
     arglist = Py_BuildValue("(i,i)", mod_id, iw);
-    result = PyEval_CallObject(on_redraw_pyfunc, arglist);
+    result = PyObject_CallObject(on_redraw_pyfunc, arglist);
     Py_DECREF(arglist);                       
 
     if (result == NULL) {
@@ -140,155 +140,133 @@ static int on_redraw(int mod_id, int iw, Atomeyelib_atoms *atoms)
   return redraw;
 }
 
+/* Copy one numpy array into a malloc'ed Config_property.              */
+/* Returns 1 if stored, 0 if skipped (unsupported dtype), -1 on error. */
+static int copy_property(const char *key, PyObject *value, int n_atom, Config_property *p)
+{
+  PyArrayObject *arr = NULL, *conv = NULL;
+  int kind, ncols, typenum;
+  size_t nbytes;
+
+  arr = (PyArrayObject *)PyArray_FROM_O(value);
+  if (arr == NULL) return -1;
+
+  if (PyArray_NDIM(arr) == 1) ncols = 1;
+  else if (PyArray_NDIM(arr) == 2) ncols = (int)PyArray_DIM(arr, 1);
+  else { Py_DECREF(arr); return 0; }
+
+  if (PyArray_DIM(arr, 0) != n_atom) {
+    PyErr_Format(PyExc_ValueError, "Array \"%s\" must have first dimension n_atom (%d)", key, n_atom);
+    Py_DECREF(arr);
+    return -1;
+  }
+
+  kind = PyArray_DESCR(arr)->kind;
+  memset(p, 0, sizeof(*p));
+  snprintf(p->name, sizeof(p->name), "%s", key);
+  p->ncols = ncols;
+
+  if (kind == 'f') {
+    p->type = CONFIG_PROPERTY_REAL;
+    typenum = NPY_DOUBLE;
+  } else if (kind == 'i' || kind == 'u' || kind == 'b') {
+    p->type = CONFIG_PROPERTY_INT;
+    typenum = NPY_INT;
+  } else if ((kind == 'S' || kind == 'U') && ncols == 1 && PyArray_NDIM(arr) == 1) {
+    /* strings: convert to fixed-width bytes */
+    PyObject *bytes_arr = PyObject_CallMethod((PyObject *)arr, "astype", "s", "S");
+    Py_DECREF(arr);
+    if (bytes_arr == NULL) return -1;
+    conv = (PyArrayObject *)PyArray_FROM_OF(bytes_arr, NPY_ARRAY_C_CONTIGUOUS);
+    Py_DECREF(bytes_arr);
+    if (conv == NULL) return -1;
+    p->type = CONFIG_PROPERTY_STR;
+    /* one extra byte per cell so every string is NUL terminated */
+    p->width = (int)PyArray_ITEMSIZE(conv) + 1;
+    p->data = calloc((size_t)n_atom, (size_t)p->width);
+    if (p->data == NULL) { Py_DECREF(conv); PyErr_NoMemory(); return -1; }
+    for (int i = 0; i < n_atom; i++)
+      memcpy((char *)p->data + (size_t)i*p->width, PyArray_GETPTR1(conv, i), (size_t)p->width - 1);
+    Py_DECREF(conv);
+    return 1;
+  } else {
+    Py_DECREF(arr);
+    return 0;
+  }
+
+  /* numeric: C-contiguous copy as double or int, element (i,j) at [i*ncols+j] */
+  conv = (PyArrayObject *)PyArray_FROM_OTF((PyObject *)arr, typenum, NPY_ARRAY_C_CONTIGUOUS | NPY_ARRAY_FORCECAST);
+  Py_DECREF(arr);
+  if (conv == NULL) return -1;
+  nbytes = (size_t)n_atom * (size_t)ncols * (size_t)PyArray_ITEMSIZE(conv);
+  p->data = malloc(nbytes > 0 ? nbytes : 1);
+  if (p->data == NULL) { Py_DECREF(conv); PyErr_NoMemory(); return -1; }
+  memcpy(p->data, PyArray_DATA(conv), nbytes);
+  Py_DECREF(conv);
+  return 1;
+}
+
+/* Fill `atoms` from a (3,3) cell with lattice vectors as rows and a    */
+/* mapping of names to per-atom numpy arrays, e.g. ase.Atoms.arrays     */
+/* with "positions" renamed "pos" and "numbers" renamed "Z".            */
+/* All data is copied, so nothing in `atoms` refers to Python objects.  */
 static int update_atoms_structure(int n_atom, PyObject *cell, PyObject *arrays, Atomeyelib_atoms *atoms)
 {
-  int i,j, type, shape[2], error = 0;
-  PyObject *fpointer = NULL, *pykey = NULL, *array = NULL, *iterator = NULL;
-  char *key;
-  void *data;
+  int i, j, status;
+  Py_ssize_t n_items, k;
+  PyObject *items = NULL, *item, *pykey, *value;
+  PyArrayObject *cell_arr = NULL;
+  const char *key;
 
   atoms->n_atom = n_atom;
+  atoms->properties = NULL;
+  atoms->n_property = 0;
+  atoms->allocated = 0;
 
-  /* cell - 3x3 array of lattice vector as rows */
-  if (PyArray_NDIM(cell) != 2) {
-    PyErr_SetString(PyExc_ValueError, "cell must have 2 dimensions");
-    goto fail;
-  }
-  if (PyArray_DIM(cell,0) != 3 || PyArray_DIM(cell,1) != 3) {
+  cell_arr = (PyArrayObject *)PyArray_FROM_OTF(cell, NPY_DOUBLE, NPY_ARRAY_C_CONTIGUOUS | NPY_ARRAY_FORCECAST);
+  if (cell_arr == NULL) goto fail;
+  if (PyArray_NDIM(cell_arr) != 2 || PyArray_DIM(cell_arr, 0) != 3 || PyArray_DIM(cell_arr, 1) != 3) {
     PyErr_SetString(PyExc_ValueError, "cell must have shape (3,3)");
-    goto fail;
-  }
-  if (PyArray_TYPE(cell) != NPY_DOUBLE) {
-    PyErr_SetString(PyExc_ValueError, "cell must have type double");
     goto fail;
   }
   for (i=0; i<3; i++)
     for (j=0; j<3; j++)
-      atoms->lattice[i][j] = *(double *)PyArray_GETPTR2(cell, i, j);
+      atoms->lattice[i][j] = *(double *)PyArray_GETPTR2(cell_arr, i, j);
+  Py_CLEAR(cell_arr);
 
-  /* Test for arrays._fpointer */
-  if (!PyObject_HasAttrString(arrays, "_fpointer")) {
-    if (!PyMapping_Check(arrays)) {
-      PyErr_SetString(PyExc_ValueError, "arrays must support mapping protocol");
-      goto fail;
-    }
-
-    /* construct new Fortran dictionary, copying keys and values from arrays */
-    dictionary_initialise(atoms->properties);
-    atoms->allocated = 1;
-    
-    /* for key in arrays */
-    iterator = PyObject_GetIter(arrays);
-    while ((pykey = PyIter_Next(iterator))) {
-      if (!PyUnicode_Check(pykey)) {
-	PyErr_SetString(PyExc_ValueError, "All keys in arrays must be strings");
-	goto fail;
-      }
-      /* UTF-8 buffer is owned by pykey and stays valid until we DECREF it */
-      key = (char *)PyUnicode_AsUTF8(pykey);
-      if (key == NULL)
-	goto fail;
-      /* array = arrays[key] */
-      if ((array = PyMapping_GetItemString(arrays, key)) == NULL) { 
-	PyErr_Format(PyExc_ValueError, "Error accessing key %s in arrays", key);
-	goto fail;
-      }
-      if (!(PyArray_TYPE(array) == NPY_FLOAT32 || PyArray_TYPE(array) == NPY_FLOAT64 ||
-	    PyArray_TYPE(array) == NPY_INT32   || PyArray_TYPE(array) == NPY_INT64)) {
-	Py_DECREF(pykey);
-	Py_DECREF(array);
-	continue;
-      }
-      
-      if (PyArray_NDIM(array) == 1) {
-	if (PyArray_DIM(array, 0) != n_atom) {
-	  PyErr_Format(PyExc_ValueError, "Array \"%s\" in arrays must have size n_atoms (%d)", key, n_atom);
-	  goto fail;
-	}
-	
-	if (PyArray_TYPE(array) == NPY_FLOAT32 || PyArray_TYPE(array) == NPY_FLOAT64) 
-	  type = T_REAL_A;
-	else
-	  type = T_INTEGER_A;
-	shape[0] = n_atom;
-	dictionary_add_key(atoms->properties, key, &type, shape, &data, &error, strlen(key));
-	if (error != 0) {
-	  PyErr_Format(PyExc_ValueError, "Error adding key \"%s\" shape (%d,%d)", key, shape[0], shape[1]);
-	  goto fail;
-	}
-	if (type == T_REAL_A) {
-	  for (i=0; i<n_atom; i++)
-	    REAL_A(data, i) = *(double *)PyArray_GETPTR1(array, i);
-	} else {
-	  for (i=0; i<n_atom; i++)
-	    INTEGER_A(data, i) = *(int *)PyArray_GETPTR1(array, i);
-	}
-      } else if (PyArray_NDIM(array) == 2) {
-	if (PyArray_DIM(array, 0) != n_atom) {
-	  PyErr_Format(PyExc_ValueError, "Array \"%s\" in arrays must have shape (n_atom,n_cols)", key);
-	  goto fail;
-	}	
-
-	if (PyArray_TYPE(array) == NPY_FLOAT32 || PyArray_TYPE(array) == NPY_FLOAT64) 
-	  type = T_REAL_A2;
-	else
-	  type = T_INTEGER_A2;
-	shape[0] = PyArray_DIM(array, 1);
-	shape[1] = n_atom;
-	dictionary_add_key(atoms->properties, key, &type, shape, &data, &error, strlen(key));	
-	if (error != 0) {
-	  PyErr_Format(PyExc_ValueError, "Error adding key \"%s\" shape (%d,%d)", key, shape[0], shape[1]);
-	  goto fail;
-	}
-	if (type == T_REAL_A2) {
-	  for (j=0; j<shape[1]; j++)
-	    for (i=0; i<shape[0]; i++)
-	      REAL_A2(data, shape, i, j) = *(double *)PyArray_GETPTR2(array, j, i);
-	} else {
-	    for (j=0; j<shape[1]; j++)
-	      for (i=0; i<shape[0]; i++)
-		INTEGER_A2(data, shape, i, j) = *(int *)PyArray_GETPTR2(array, j, i);
-	}
-      } else {
-	PyErr_SetString(PyExc_ValueError, "Array \"%s\" in arrays must have either 1 or 2 dimensions");
-	goto fail;
-      }
-
-      Py_DECREF(pykey);
-      Py_DECREF(array);
-    }
-    
-    Py_DECREF(iterator);
-
-  } else {
-    /* arrays has _fpointer attribute, so it's already a Fortran dictionary of arrays  */
-    fpointer = PyObject_GetAttrString(arrays, "_fpointer");
-    atoms->allocated = 0; // we didn't allocate dictionary, so shouldn't deallocate it
-    if (PyArray_NDIM(fpointer) != 1) {
-      PyErr_SetString(PyExc_ValueError, "arrays._fpointer must have 1 dimension");
-      goto fail;
-    }
-    if (PyArray_DIM(fpointer, 0) != SIZEOF_FORTRAN_T) {
-      PyErr_SetString(PyExc_ValueError, "arrays._fpointer must have shape (SIZEOF_FORTRAN_T,)");
-      goto fail;
-    }
-    if (PyArray_TYPE(fpointer) != NPY_INT) {
-      PyErr_SetString(PyExc_ValueError, "arrays._fpointer must have type int");
-      goto fail;
-    }
-    for (i=0; i < SIZEOF_FORTRAN_T; i++)
-      atoms->properties[i] = ((int*)PyArray_DATA(fpointer))[i];
-
-    Py_DECREF(fpointer);
+  if (!PyMapping_Check(arrays)) {
+    PyErr_SetString(PyExc_ValueError, "arrays must support mapping protocol");
+    goto fail;
   }
+  items = PyMapping_Items(arrays);
+  if (items == NULL) goto fail;
+  n_items = PyList_Size(items);
 
+  atoms->properties = (Config_property *)calloc((size_t)(n_items > 0 ? n_items : 1), sizeof(Config_property));
+  if (atoms->properties == NULL) { PyErr_NoMemory(); goto fail; }
+  atoms->allocated = 1;
+
+  for (k = 0; k < n_items; k++) {
+    item = PyList_GetItem(items, k);            /* borrowed */
+    pykey = PyTuple_GetItem(item, 0);           /* borrowed */
+    value = PyTuple_GetItem(item, 1);           /* borrowed */
+    if (!PyUnicode_Check(pykey)) {
+      PyErr_SetString(PyExc_ValueError, "All keys in arrays must be strings");
+      goto fail;
+    }
+    key = PyUnicode_AsUTF8(pykey);
+    if (key == NULL) goto fail;
+    status = copy_property(key, value, n_atom, &atoms->properties[atoms->n_property]);
+    if (status < 0) goto fail;
+    if (status > 0) atoms->n_property++;
+  }
+  Py_DECREF(items);
   return 1;
 
  fail:
-  Py_XDECREF(fpointer);
-  Py_XDECREF(pykey);
-  Py_XDECREF(array);
-  Py_XDECREF(iterator);
+  Py_XDECREF(cell_arr);
+  Py_XDECREF(items);
+  atomeyelib_free_atoms(atoms);
   return 0;
 }
 
@@ -309,7 +287,7 @@ atomeye_open_window(PyObject *self, PyObject *args)
     return NULL;
 
   if (!atomeye_initialised) {
-    atoms.allocated = 0;
+    memset(&atoms, 0, sizeof(atoms));
 
     argv[0] = (char *)malloc(20);
     argv[1] = (char *)malloc(20);
@@ -329,8 +307,7 @@ atomeye_open_window(PyObject *self, PyObject *args)
 
     atomeyelib_set_handlers(&on_click_atom, &on_close, &on_advance, &on_new, &on_redraw);
 
-    if (atoms.allocated)
-      dictionary_finalise(atoms.properties);
+    atomeyelib_free_atoms(&atoms);
     free(argv[0]);
     free(argv[1]);
     free(argv[2]);
@@ -455,6 +432,7 @@ atomeye_wait(PyObject *self, PyObject *args)
   Py_BEGIN_ALLOW_THREADS
   atomeyelib_wait(iw);
   Py_END_ALLOW_THREADS
+  Py_INCREF(Py_None);
   return Py_None;
 }
 

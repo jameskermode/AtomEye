@@ -13,10 +13,6 @@
 #   include "p3dp.h"
 #endif
 
-#if HAVE_LIBATOMS
-#include "libatoms.h"
-#endif
-
 #ifdef ATOMEYE_LIB
 #include "atomeyelib.h"
 #endif
@@ -966,10 +962,6 @@ int main (int argc, char *argv[])
 
     putenv("XLIB_SKIP_ARGB_VISUALS=1");
 
-#ifdef HAVE_LIBATOMS
-    int silent = -1;
-    system_initialise(&silent);
-#endif
     memcpy(CoordColor, ATOM_COORDINATION_COLOR,
            (ATOM_COORDINATION_MAX+1)*sizeof(Atom_coordination_color));
     memcpy(Dmitri, MENDELEYEV, (MENDELEYEV_MAX+1)*sizeof(struct Mendeleyev));

@@ -23,15 +23,16 @@ interface for interactive visualisation of Atoms objects using a `modified versi
 <http://www.jrkermode.co.uk/AtomEye>`_ of the `AtomEye <http://mt.seas.upenn.edu/Archive/Graphics/A/>`_
 atomistic configuration viewer.
 
-:class:`~quippy.atoms.Atoms` and :class:`~quippy.io.AtomsList`
-objects can also be visualised with the :mod:`qlab` module.
+It works with `ASE <https://wiki.fysik.dtu.dk/ase/>`_ ``Atoms`` objects, or
+lists of them, and anything else that provides ``get_cell()``, ``get_pbc()``,
+``positions`` and an ``arrays`` dictionary of per-atom numpy arrays.
 
 For example, to create and visualise and 8-atom silicon bulk cell::
 
-   from quippy.structures import diamond, supercell
+   from ase.build import bulk
    from atomeye import AtomEyeViewer
 
-   d = diamond(5.43, 14)
+   d = bulk('Si', cubic=True)
    viewer = AtomEyeViewer(d)
 
 A window will pop up containing the silicon unit cell, which you can manipulate
@@ -112,24 +113,28 @@ __all__ = ['AtomEyeViewer', 'view', 'redraw', 'run_command', 'run_script', 'clos
            'load_aux', 'look_at_the_anchor', 'observer_goto', 'xtal_origin_goto',
            'find_atom', 'resize', 'change_aux_colormap', 'draw_arrows', 'wait', 'display']
 
-try:
-    # try to use same fortran_indexing setting as quippy, if it's installed
-    from quippy import get_fortran_indexing, set_fortran_indexing
-    
-except ImportError:
-    # quippy is not available, so we define our own fortran_indexing setting
+# Indices are zero-based by default; set_fortran_indexing(True) switches
+# the atom indices passed to and from the viewer to one-based.
+_fortran_indexing = False
 
-    _fortran_indexing = False
-    
-    def get_fortran_indexing():
-        global _fortran_indexing
-        return _fortran_indexing
+def get_fortran_indexing():
+    return _fortran_indexing
 
-    def set_fortran_indexing(fortran_indexing):
-        global _fortran_indexing
-        _fortran_indexing = fortran_indexing
+def set_fortran_indexing(fortran_indexing):
+    global _fortran_indexing
+    _fortran_indexing = fortran_indexing
 
-    __all__.extend(['get_fortran_indexing', 'set_fortran_indexing'])
+__all__.extend(['get_fortran_indexing', 'set_fortran_indexing'])
+
+
+def _is_trajectory(atoms):
+    """True if `atoms` is a sequence of configurations rather than one.
+
+    A single ase.Atoms object is itself iterable (over its atoms), so
+    checking for __iter__ is not enough.
+    """
+    return hasattr(atoms, '__iter__') and not hasattr(atoms, 'get_positions')
+
                              
 
 def _tmp_pkg(dir=None):
@@ -141,9 +146,12 @@ def _tmp_pkg(dir=None):
     while True:
         path = tempfile.mkdtemp(dir=dir)
         name = os.path.basename(path)
-        if importlib.util.find_spec(name) is None:
+        # mkdtemp names are unique, but must also be valid, unused module
+        # names. (Don't use importlib.util.find_spec here: once the temp
+        # directory's parent is on sys.path it finds the new, empty
+        # directory itself as a namespace package.)
+        if name.isidentifier() and name not in sys.modules:
             break
-        # if name is found, delete and try again
         os.rmdir(path)
     with open(os.path.join(path, '__init__.py'), 'w') as init:
         pass
@@ -262,7 +270,7 @@ class AtomEyeViewer(object):
     Parameters
     ----------
 
-    atoms     : :class:`quippy.atoms.Atoms` or :class:`ase.atoms.Atoms` object, or a list of objects.
+    atoms     : :class:`ase.atoms.Atoms` object, or a list of objects.
        Configuration or trajectory to view.
     viewer_id : integer or None
        If None, open a new viewer. Otherwise call the
@@ -401,7 +409,7 @@ class AtomEyeViewer(object):
         if (mod,iw) not in viewers:
             raise RuntimeError('Unexpected window id %d' % iw)
         self = viewers[(mod, iw)]
-        if not hasattr(self.atoms,'__iter__'): return
+        if not _is_trajectory(self.atoms): return
         if mode not in ['forward', 'backward', 'first', 'last']:
             raise RuntimeError('Unexpected advance mode "%s"' % mode)
         getattr(self, mode)()
@@ -447,7 +455,7 @@ class AtomEyeViewer(object):
             if hasattr(self._current_atoms, 'name') and self._current_atoms.name is not None:
                 name = self._current_atoms.name
             self._current_atoms = self.gcat(update=True)
-            if hasattr(self.atoms, '__iter__'):
+            if _is_trajectory(self.atoms):
                 fmt = "%%0%dd" % ceil(log10(len(self.atoms)+1))
                 title = '%s frame %s length %s' % (name, fmt % self._frame, fmt % len(self.atoms))
             else:
@@ -456,8 +464,8 @@ class AtomEyeViewer(object):
             self._enter_hook(self._current_atoms)
             n_atom = len(self._current_atoms)
 
-            # cell = self._current_atoms.get_cell()
-            cell = self._current_atoms.cell.array
+            # copy, so that padding the cell below does not modify the Atoms
+            cell = np.array(self._current_atoms.get_cell(), dtype=float)
             pbc = self._current_atoms.get_pbc()
             pos = self._current_atoms.positions
             
@@ -465,12 +473,10 @@ class AtomEyeViewer(object):
                 if not p:
                     cell[i,i] = max(cell[i,i], max(1.0, 2*(pos[:,i].max()-pos[:,i].min())))
 
-            try:
-                arrays = self._current_atoms.properties
-            except AttributeError:
-                arrays = {}
-                for key,value in self._current_atoms.arrays.items():
-                    arrays[name_map.get(key,key)] = value
+            # per-atom arrays, with ASE names mapped to the ones AtomEye expects
+            arrays = {}
+            for key,value in self._current_atoms.arrays.items():
+                arrays[name_map.get(key,key)] = value
 
             redraw = 1 # FIXME, we should decide if we really have to redraw here
 
@@ -497,7 +503,7 @@ class AtomEyeViewer(object):
         if not update and self._current_atoms is not None:
             return self._current_atoms
         else:
-            if hasattr(self.atoms, '__iter__'):
+            if _is_trajectory(self.atoms):
                 return self.atoms[self._frame % len(self.atoms)]
             else:
                 return self.atoms
@@ -506,7 +512,7 @@ class AtomEyeViewer(object):
         """Set current atoms (and optionally also current frame)"""
         if atoms is not None:
             self.atoms = atoms
-        if frame is not None and hasattr(self.atoms, '__iter__'):
+        if frame is not None and _is_trajectory(self.atoms):
             self._frame = frame % len(self.atoms)
         self.redraw()
 
@@ -520,10 +526,8 @@ class AtomEyeViewer(object):
         Parameters
         ----------
 
-        atoms    : class:`quippy.atoms.Atoms or `ase.atoms.Atoms`
-                   instance, or a list of instances
-        property : name of the quippy :``~quippy.atoms.properties``
-                   entry or ASE :attr:`ase.atoms.arrays` entry used to
+        atoms    : `ase.atoms.Atoms` instance, or a list of instances
+        property : name of the ASE :attr:`ase.atoms.arrays` entry used to
                    colour the atoms (e.g. ``"charge"``)
         frame    : Zero-based index of the frame to show
                    (applies only when `atoms` is a list of Atoms objects)
@@ -1008,7 +1012,7 @@ class AtomEyeViewer(object):
         """Return list of indices of atoms currently visible in this viewer."""
         indices = self._atomeye.get_visible()
         at = self.gcat()
-        if np.any(indices > len(at)):
+        if np.any(np.asarray(indices) >= len(at)):
             # atoms duplicated due to narrow cell (n->small_cell_err_handler == 1)
             indices = list(set([idx % len(at) for idx in indices ]))
         if get_fortran_indexing():

@@ -30,7 +30,6 @@ static int frontend = -1;
 
 #ifdef ATOMEYE_LIB
 #include "atomeyelib.h"
-#include "libatoms.h"
 
 Atomeyelib_events atomeyelib_events[AX_MAXWIN][ATOMEYELIB_MAX_EVENTS];
 int atomeyelib_n_events[AX_MAXWIN];
@@ -5162,13 +5161,12 @@ int atomeyelib_init(int argc, char *argv[], Atomeyelib_atoms *data)
     register int i;
     int k;
     double tmp[3];
-    int silent = -1;
+    char errmsg[CONFIG_PROPERTY_ERRMSG_SIZE];
 #ifdef USE_CUI
     double timing[4];
 #else
     char command[512], *TTYname;
 #endif
-    system_initialise(&silent);
 
     memcpy(CoordColor, ATOM_COORDINATION_COLOR,
            (ATOM_COORDINATION_MAX+1)*sizeof(Atom_coordination_color));
@@ -5240,7 +5238,12 @@ int atomeyelib_init(int argc, char *argv[], Atomeyelib_atoms *data)
     if (cui_enabled && IS_MANAGER) timing[0] = cui_wtime();
 #endif
     if (data != NULL) {
-      Config_load_libatoms(data->params, data->properties, data->lattice, data->n_atom, NULL, Config_Aapp_to_Alib);
+      if (Config_load_arrays(data->n_atom, data->lattice, NULL,
+                             data->n_property, data->properties, errmsg,
+                             NULL, Config_Aapp_to_Alib) != 0) {
+        fprintf(stderr, "atomeyelib_init: configuration has %s\n", errmsg);
+        return(1);
+      }
       i = CONFIG_CFG_LOADED;
     } else 
       i = CONFIG_LOAD (config_fname, Config_Aapp_to_Alib);
@@ -5473,9 +5476,8 @@ bool atomeyelib_treatevent(int iw) {
   case ATOMEYELIB_REDRAW:
     redraw = (*atomeyelib_on_redraw)(atomeyelib_mod_id, iw, &atoms);
     if (redraw) {
-      atomeyelib_load_libatoms(iw, &atoms, &outstr);
-      if (atoms.allocated)
-	dictionary_finalise(atoms.properties);
+      redraw = atomeyelib_load_atoms(iw, &atoms, &outstr);
+      atomeyelib_free_atoms(&atoms);
     }
     break;
 
@@ -5544,9 +5546,23 @@ int atomeyelib_run_command(int iw, char *line, char **outstr) {
   return result;
 }
 
-/* Copy data from Atoms C structure in memory */
-int atomeyelib_load_libatoms(int iw, Atomeyelib_atoms *atoms, char **outstr) 
+void atomeyelib_free_atoms(Atomeyelib_atoms *atoms)
 {
+  int i;
+  if (!atoms->allocated) return;
+  for (i=0; i<atoms->n_property; i++)
+    free(atoms->properties[i].data);
+  free(atoms->properties);
+  atoms->properties = NULL;
+  atoms->n_property = 0;
+  atoms->allocated = 0;
+}
+
+/* Copy data from Atoms C structure in memory */
+int atomeyelib_load_atoms(int iw, Atomeyelib_atoms *atoms, char **outstr) 
+{
+    static char errbuf[CONFIG_PROPERTY_ERRMSG_SIZE+64];
+    char errmsg[CONFIG_PROPERTY_ERRMSG_SIZE];
     int i, j, k, old_np;
     V3 hook_s, tmp, dx;
     char *old_symbol=NULL;
@@ -5562,7 +5578,16 @@ int atomeyelib_load_libatoms(int iw, Atomeyelib_atoms *atoms, char **outstr)
 
     old_np = np;
     CLONE(symbol, SYMBOL_SIZE*np, char, old_symbol);
-    Config_load_libatoms(atoms->params, atoms->properties, atoms->lattice, atoms->n_atom, NULL, Config_Aapp_to_Alib);
+    if (Config_load_arrays(atoms->n_atom, atoms->lattice, NULL,
+                           atoms->n_property, atoms->properties, errmsg,
+                           NULL, Config_Aapp_to_Alib) != 0) {
+      /* nothing was changed, so keep showing the old configuration */
+      snprintf(errbuf, sizeof(errbuf), "configuration has %s", errmsg);
+      fprintf(stderr, "atomeyelib_load_atoms: %s\n", errbuf);
+      *outstr = errbuf;
+      Free(old_symbol);
+      return FALSE;
+    }
 
     for (k=0; k<CONFIG_num_auxiliary; k++)
         if (*blank_advance(CONFIG_auxiliary_name[k])==EOS)

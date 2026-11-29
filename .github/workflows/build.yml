@@ -30,6 +30,14 @@ jobs:
         run: make CC=${{ matrix.cc }} LD=${{ matrix.cc }} PYTHON=python
       - name: Smoke test
         run: xvfb-run -a tests/smoke.sh
+      - name: Build Python module
+        run: |
+          make clean
+          make atomeyelib CC=${{ matrix.cc }} LD=${{ matrix.cc }} PYTHON=python
+          pip install setuptools numpy ase
+          cd Python && CC=${{ matrix.cc }} python setup.py build_ext --inplace
+      - name: Test Python module with ASE
+        run: xvfb-run -a python tests/test_ase.py
 
   macos:
     runs-on: macos-latest
@@ -50,3 +58,11 @@ jobs:
         run: make X11_PREFIX="$(brew --prefix)" PYTHON=python
       - name: Check binary
         run: file bin/A && otool -L bin/A
+      - name: Build Python module
+        run: |
+          make clean
+          make atomeyelib X11_PREFIX="$(brew --prefix)" PYTHON=python
+          pip install setuptools numpy ase
+          cd Python && python setup.py build_ext --inplace
+          # no X server on the runner, so only check that it imports
+          python -c "import atomeye, _atomeye; print(_atomeye.__file__)"

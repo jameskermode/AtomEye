@@ -114,55 +114,21 @@ static void extxyz_build_index (char *fname)
 } /* end extxyz_build_index() */
 
 
-static DictEntry *extxyz_find (DictEntry *dict, char *key)
-{
-    for (; dict; dict=dict->next)
-        if (!strcmp(dict->key, key)) return(dict);
-    return(NULL);
-} /* end extxyz_find() */
-
-
 /* Number of columns of a per-atom array (scalars are stored as vectors) */
 #define EXTXYZ_NCOLS(e) (((e)->nrows == 0) ? 1 : (e)->ncols)
-
-/* Element (i,j) of a per-atom integer, logical or real array as double */
-static double extxyz_value (DictEntry *e, int i, int j)
-{
-    int k = i * EXTXYZ_NCOLS(e) + j;
-    if (e->data_t == data_f) return(((double *)e->data)[k]);
-    return((double)((int *)e->data)[k]);
-} /* end extxyz_value() */
-
-
-/* Per-atom strings are either one contiguous buffer of fixed-width, */
-/* NUL-padded cells (n_in_row < 0) or an array of C strings.         */
-static char *extxyz_string (DictEntry *e, int i)
-{
-    if (e->n_in_row < 0)
-        return((char *)e->data + (size_t)i * (size_t)(-e->n_in_row));
-    return(((char **)e->data)[i]);
-} /* end extxyz_string() */
-
-
-/* Like Search_atom_by_symbol() but returns 0 instead of aborting */
-static int extxyz_search_symbol (char *sym)
-{
-    int j;
-    for (j=1; j<=MENDELEYEV_MAX; j++)
-        if (!strcasecmp(sym, ATOM_SYMBOL(j))) return(j);
-    return(0);
-} /* end extxyz_search_symbol() */
 
 
 /* Load the frame starting at the current position of fp */
 static void extxyz_load_frame
 (FILE *fp, char *fname, FILE *info, Alib_Declare_Config)
 {
-    int i, j, n, nat, ncols, have_atom_types = 0;
-    DictEntry *xinfo = NULL, *arrays = NULL, *e, *pos;
-    char error_message[1024] = "", sym[SYMBOL_SIZE];
-    M3 g;
-    double x[3], sp[3], lo[3], hi[3], shift[3] = {0,0,0};
+    int i, j, n, nat, n_property = 0, n_entry = 0, width;
+    DictEntry *xinfo = NULL, *arrays = NULL, *e;
+    Config_property *property, *p, *pos = NULL;
+    char error_message[1024] = "", *strbuf = NULL, *str;
+    char errmsg[CONFIG_PROPERTY_ERRMSG_SIZE];
+    double lattice[3][3], x, lo[3], hi[3], shift[3] = {0,0,0};
+    bool have_lattice = FALSE;
 
     if (extxyz_grammar == NULL)
         extxyz_grammar = compile_extxyz_kv_grammar();
@@ -172,28 +138,64 @@ static void extxyz_load_frame
         pe ("Config_load_extxyz: error reading \"%s\":\n%s\n",
             fname, error_message);
 
-    pos = extxyz_find(arrays, "pos");
-    if ( (pos == NULL) || (EXTXYZ_NCOLS(pos) != 3) ||
-         ((pos->data_t != data_f) && (pos->data_t != data_i)) )
-        pe ("Config_load_extxyz: \"%s\" has no 3-column \"pos\" property.\n",
-            fname);
+    for (e=arrays; e; e=e->next) n_entry++;
+    property = (Config_property *) calloc(MAX(n_entry,1), sizeof(*property));
+    if (property == NULL) pe ("Config_load_extxyz: out of memory.\n");
 
-    Config_free_auxiliary();
-    Fprintf(info, "Config_load_extxyz: got %d atoms\n", nat);
-    *np = nat;
-    Config_realloc (Config_Alib_to_Alib);
+    /* Wrap the extxyz arrays without copying. Integer and logical data */
+    /* are both int [], real data is double [], both row-major.         */
+    for (e=arrays; e; e=e->next)
+    {
+        p = property + n_property;
+        snprintf (p->name, sizeof(p->name), "%s", e->key);
+        p->ncols = EXTXYZ_NCOLS(e);
+        p->data = e->data;
+        if (e->data_t == data_f) p->type = CONFIG_PROPERTY_REAL;
+        else if ((e->data_t == data_i) || (e->data_t == data_b))
+            p->type = CONFIG_PROPERTY_INT;
+        else if ((e->data_t == data_s) && (p->ncols == 1) &&
+                 !strcmp(e->key, "species"))
+        {
+            p->type = CONFIG_PROPERTY_STR;
+            if (e->n_in_row < 0)
+                /* one contiguous buffer of fixed-width NUL-padded cells */
+                p->width = -e->n_in_row;
+            else
+            { /* array of C strings: only the symbol is needed */
+                width = SYMBOL_SIZE;
+                strbuf = (char *) calloc(nat, width);
+                if (strbuf == NULL) pe ("Config_load_extxyz: out of memory.\n");
+                for (n=0; n<nat; n++)
+                {
+                    str = ((char **)e->data)[n];
+                    for (i=0; (i<width-1) && str[i]; i++)
+                        strbuf[n*width+i] = str[i];
+                }
+                p->width = width;
+                p->data = strbuf;
+            }
+        }
+        else continue;   /* other string properties are not used */
+        if (!strcmp(p->name, "pos")) pos = p;
+        n_property++;
+    }
 
     /* Lattice is a 3x3 matrix whose columns are the cell vectors, */
-    /* H is a 3x3 matrix whose rows are the cell vectors.          */
-    e = extxyz_find(xinfo, "Lattice");
-    if ( e && (e->nrows == 3) && (e->ncols == 3) &&
-         ((e->data_t == data_f) || (e->data_t == data_i)) )
-    {
-        for (i=0; i<3; i++)
-            for (j=0; j<3; j++)
-                H[i][j] = extxyz_value(e, j, i);
-    }
-    else
+    /* lattice[i][] is the i-th cell vector.                       */
+    for (e=xinfo; e; e=e->next)
+        if ( !strcmp(e->key, "Lattice") && (e->nrows == 3) &&
+             (e->ncols == 3) &&
+             ((e->data_t == data_f) || (e->data_t == data_i)) )
+        {
+            for (i=0; i<3; i++)
+                for (j=0; j<3; j++)
+                    lattice[i][j] = (e->data_t == data_f) ?
+                        ((double *)e->data)[3*j+i] :
+                        (double)((int *)e->data)[3*j+i];
+            have_lattice = TRUE;
+        }
+    if ( (!have_lattice) && pos && (pos->ncols == 3) &&
+         (pos->type != CONFIG_PROPERTY_STR) )
     { /* no cell: use the bounding box plus a margin */
         Fprintf(info, "Config_load_extxyz: no Lattice, using bounding box "
                 "with %g A margin\n", EXTXYZ_NO_LATTICE_MARGIN);
@@ -201,96 +203,27 @@ static void extxyz_load_frame
         for (n=0; n<nat; n++)
             for (j=0; j<3; j++)
             {
-                x[j] = extxyz_value(pos, n, j);
-                if ((n == 0) || (x[j] < lo[j])) lo[j] = x[j];
-                if ((n == 0) || (x[j] > hi[j])) hi[j] = x[j];
+                x = (pos->type == CONFIG_PROPERTY_REAL) ?
+                    ((double *)pos->data)[3*n+j] :
+                    (double)((int *)pos->data)[3*n+j];
+                if ((n == 0) || (x < lo[j])) lo[j] = x;
+                if ((n == 0) || (x > hi[j])) hi[j] = x;
             }
-        M3ZERO(H);
+        for (i=0; i<3; i++)
+            for (j=0; j<3; j++) lattice[i][j] = 0;
         for (j=0; j<3; j++)
         {
-            H[j][j] = hi[j] - lo[j] + EXTXYZ_NO_LATTICE_MARGIN;
+            lattice[j][j] = hi[j] - lo[j] + EXTXYZ_NO_LATTICE_MARGIN;
             shift[j] = EXTXYZ_NO_LATTICE_MARGIN/2 - lo[j];
         }
     }
-    if (M3DETERMINANT(H) == 0)
-        pe ("Config_load_extxyz: \"%s\" has a singular Lattice.\n", fname);
-    M3inv (H,g);
 
-    for (n=0; n<nat; n++)
-    {
-        /* Convert to fractional coordinates; no velocities */
-        for (j=0; j<3; j++) x[j] = extxyz_value(pos, n, j) + shift[j];
-        V3mulM3 (x,g,sp);
-        V3EQV (sp, &((*s)[DIMENSION*n]));
-        V3ZERO (&((*s1)[DIMENSION*n]));
-    }
+    if (Config_load_arrays(nat, lattice, shift, n_property, property,
+                           errmsg, info, Config_Alib_to_Alib) != 0)
+        pe ("Config_load_extxyz: \"%s\" has %s.\n", fname, errmsg);
 
-    /* Atom types: prefer "species", fall back to atomic numbers "Z" */
-    e = extxyz_find(arrays, "species");
-    if (e && (e->data_t == data_s) && (EXTXYZ_NCOLS(e) == 1))
-    {
-        for (n=0; n<nat; n++)
-        {
-            strncpy (sym, extxyz_string(e,n), SYMBOL_SIZE-1);
-            sym[SYMBOL_SIZE-1] = EOS;
-            safe_symbol (sym, SYMBOL(n));
-        }
-        have_atom_types = 1;
-    }
-    else
-    {
-        e = extxyz_find(arrays, "Z");
-        if (e && (e->data_t == data_i) && (EXTXYZ_NCOLS(e) == 1))
-        {
-            for (n=0; n<nat; n++)
-            {
-                i = ((int *)e->data)[n];
-                if ((i < 0) || (i > MENDELEYEV_MAX)) i = 0;
-                safe_symbol (ATOM_SYMBOL(i), SYMBOL(n));
-            }
-            have_atom_types = 1;
-        }
-    }
-    if (!have_atom_types)
-        pe ("Config_load_extxyz: \"%s\" contains neither a \"species\" "
-            "nor a \"Z\" property.\n", fname);
-
-    /* Set the mass from the symbol */
-    for (n=0; n<nat; n++)
-        (*mass)[n] = ATOM_MASS_IN_AMU(extxyz_search_symbol(SYMBOL(n)));
-
-    /* Integer, logical and real properties become auxiliary properties. */
-    /* Vector properties map to one auxiliary per column: force0, ...    */
-    for (e=arrays; e; e=e->next)
-    {
-        if (e == pos) continue;
-        if ( (e->data_t != data_f) && (e->data_t != data_i) &&
-             (e->data_t != data_b) ) continue;
-        ncols = EXTXYZ_NCOLS(e);
-        for (j=0; j<ncols; j++)
-        {
-            if (CONFIG_num_auxiliary == CONFIG_MAX_AUXILIARY)
-            {
-                Fprintf(info, "Config_load_extxyz: Warning "
-                        "CONFIG_MAX_AUXILIARY = %d exceeded, skipping "
-                        "remaining properties\n", CONFIG_MAX_AUXILIARY);
-                goto AUX_PROPS_DONE;
-            }
-            if (ncols == 1)
-                snprintf (CONFIG_auxiliary_name[CONFIG_num_auxiliary],
-                          TERMSIZE, "%s", e->key);
-            else
-                snprintf (CONFIG_auxiliary_name[CONFIG_num_auxiliary],
-                          TERMSIZE, "%s%d", e->key, j);
-            REALLOC (Config_load_extxyz,
-                     CONFIG_auxiliary[CONFIG_num_auxiliary], nat, double);
-            for (n=0; n<nat; n++)
-                CONFIG_auxiliary[CONFIG_num_auxiliary][n] =
-                    extxyz_value(e, n, j);
-            CONFIG_num_auxiliary++;
-        }
-    }
-  AUX_PROPS_DONE:
+    free (strbuf);
+    free (property);
     free_dict (xinfo);
     free_dict (arrays);
     return;

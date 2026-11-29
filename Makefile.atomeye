@@ -1,16 +1,5 @@
 include Makefile.config
 
-ifeq (${HAVE_QUIP},1)
-  # Override with settings from QUIP Makefiles
-  include Makefile.${QUIP_ARCH}
-  include Makefile.inc
-  include Makefile.rules
-
-  CFLAGS += -fPIC -DHAVE_LIBATOMS
-  FC = ${F77}
-  LD = ${LINKER}
-endif
-
 # Extended XYZ support via https://github.com/libAtoms/extxyz, built from
 # the `extxyz` git submodule (git submodule update --init --recursive).
 # Generating its grammar needs Python with the `pyleri` package; linking
@@ -37,9 +26,6 @@ export FC
 export LD
 
 ATOMEYE_LIBS = ${EXTXYZ_LINK} -lm -lXpm -lXext -lX11 -lpng -lz -ljpeg -lhistory -lncurses -lreadline -L/usr/local/lib/ ${SYSLIBS}
-ifeq (${HAVE_QUIP},1)
-     ATOMEYE_LIBS := ${QUIP_ROOT}/build/${QUIP_ARCH}/libatoms.a -L${QUIP_ROOT}/build/${QUIP_ARCH} ${ATOMEYE_LIBS} -lcurl
-endif
 
 export ATOMEYE_LIBS
 
@@ -84,6 +70,10 @@ atomeyelib: ${EXTXYZ_LIB}
 	  $(MAKE) -C $$dir ATOMEYE_LIB=-DATOMEYE_LIB || exit 1; \
 	done
 	$(MAKE) -C A3 ATOMEYE_LIB=-DATOMEYE_LIB atomeyelib || exit 1
+	cp A3/atomeyelib.h include
+	# link flags for Python/setup.py
+	echo "${ATOMEYE_LIBS}" > lib/atomeye_libs.txt
+	echo "${CFLAGS}" > lib/atomeye_cflags.txt
 
 clean: cleansubdirs
 	-rm -rf AtomEye.app lib/libextxyz.a ${EXTXYZ_OBJDIR}

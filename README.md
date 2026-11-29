@@ -40,15 +40,11 @@ builds without Extended XYZ support.
 
 `tests/smoke.sh` runs a headless check that loads an Extended XYZ
 trajectory and writes PNG snapshots; it needs an X display, e.g.
-`xvfb-run -a tests/smoke.sh`.
+`xvfb-run -a tests/smoke.sh`. `tests/test_ase.py` does the same for
+the Python module.
 
 If you want to compile both targets, it's very important that you do a
 `make clean` in between building the standalone binary and the library.
-
-The library target and the Python module still need
-[QUIP](https://github.com/libAtoms/QUIP): set the `QUIP_ARCH` and
-`QUIP_ROOT` environment variables to use your QUIP Makefiles to
-determine the compiler, flags and libraries needed.
 
 ## Binaries
 
@@ -59,19 +55,22 @@ are available from
 
 ## Python extension module
 
-See the `Python/` subdirectory for a Python extension module which
-links to the `atomeyelib` library. 
+The `Python/` subdirectory holds a Python 3 extension module which
+links to the `atomeyelib` library and works directly with
+[ASE](https://wiki.fysik.dtu.dk/ase/) `Atoms` objects. It needs
+`numpy` and `setuptools` to build; QUIP is no longer required.
 
-First do a `make clean` then a `make atomeyelib` from the top-level directory, then  
-build and install the Python extension module with 
-`python setup.py install` from inside the `Python/` subdirectory.
+    make clean
+    make atomeyelib
+    cd Python
+    pip install .
+
+(or `python setup.py build_ext --inplace` to build in place).
 
 The module exports a viewer class, `atomeye.AtomEyeViewer` and a convenience 
-function `atomeye.view()`. Both can be used to visualise with 
-[ASE](https://wiki.fysik.dtu.dk/ase/)-compatible `Atoms` objects.
-
-Full documentation for the Python interface is
-available at <http://libatoms.github.io/QUIP/atomeye.html>
+function `atomeye.view()`. Both take an ASE `Atoms` object or a list of
+them. Every per-atom array in `atoms.arrays` is available for colouring
+and arrows, e.g. `atomeye.view(atoms, property='force0')`.
 
 ## Jupyter notebooks
 

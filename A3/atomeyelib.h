@@ -6,18 +6,21 @@
 #define ATOMEYELIB_REDRAW 1
 #define ATOMEYELIB_RUN_COMMAND 2
 
-#if HAVE_LIBATOMS
-#include "libatoms.h"
-#endif
+#include <Atoms.h>
 
+/* A configuration passed in from the caller as per-atom arrays; see   */
+/* Config_load_arrays() in Atoms.h for which properties are expected.  */
 typedef struct {
-  fortran_t params[SIZEOF_FORTRAN_T];
-  fortran_t properties[SIZEOF_FORTRAN_T];
-  double lattice[3][3];
+  Config_property *properties;
+  int n_property;
+  double lattice[3][3];  /* lattice[i][] is the i-th cell vector */
   int n_atom;
-  int allocated;
+  int allocated;         /* properties and their data are malloc'ed */
   char title[255];
 } Atomeyelib_atoms;
+
+/* Free properties and their data if atoms->allocated is set */
+void atomeyelib_free_atoms(Atomeyelib_atoms *atoms);
 
 #define ATOMEYELIB_MAX_EVENTS 10
 #define ATOMEYELIB_STR_LEN 255
@@ -50,5 +53,7 @@ int atomeyelib_treatevent(int iw);
 int atomeyelib_queueevent(int iw, int event, char *instr, Atomeyelib_atoms *data, char *outstr);
 void atomeyelib_wait(int iw);
 void atomeyelib_get_visible(int *n_shown, int **idx);
+int atomeyelib_run_command(int iw, char *line, char **outstr);
+int atomeyelib_load_atoms(int iw, Atomeyelib_atoms *atoms, char **outstr);
 
 #endif
