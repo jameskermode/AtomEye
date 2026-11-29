@@ -79,6 +79,8 @@ with ASE. The tests render offscreen, so they need no display. With
   only be opened from the main thread, so from Python use
   `nowindow=True` there.
 - Windows are not yet scaled for HiDPI ("Retina") displays.
+- On macOS only one viewer per Python process works at present, with
+  any window system.
 
 ## Binaries
 

@@ -177,64 +177,213 @@ typedef union _XEvent
 /* asks the window system to close the window.                    */
 #define AXB_WM_DELETE_WINDOW ((Atom)1)
 
-/** Xlib calls used by AtomEye; see AXcompat.c **/
+/** Xlib calls used by AtomEye **/
 
-int XPending (Display *display);
-int XQLength (Display *display);
-int XNextEvent (Display *display, XEvent *event);
-Status XSendEvent (Display *display, Window w, Bool propagate,
-                   long event_mask, XEvent *event);
-KeySym XKeycodeToKeysym (Display *display, unsigned int keycode, int index);
-KeySym XStringToKeysym (const char *string);
-char *XKeysymToString (KeySym keysym);
-Bool XQueryPointer (Display *display, Window w, Window *root, Window *child,
-                    int *root_x, int *root_y, int *win_x, int *win_y,
-                    unsigned int *mask);
-Status XGetGeometry (Display *display, Drawable d, Window *root, int *x,
-                     int *y, unsigned int *width, unsigned int *height,
-                     unsigned int *border_width, unsigned int *depth);
-Status XGetWindowAttributes (Display *display, Window w,
-                             XWindowAttributes *attributes);
-int XResizeWindow (Display *display, Window w, unsigned int width,
-                   unsigned int height);
-int XStoreName (Display *display, Window w, const char *name);
-int XSetIconName (Display *display, Window w, const char *name);
-int XRaiseWindow (Display *display, Window w);
-int XLowerWindow (Display *display, Window w);
-int XMapWindow (Display *display, Window w);
-int XMapRaised (Display *display, Window w);
-Status XIconifyWindow (Display *display, Window w, int screen);
-int XDestroyWindow (Display *display, Window w);
-int XCloseDisplay (Display *display);
-int XSync (Display *display, Bool discard);
-int XFlush (Display *display);
-int XPutImage (Display *display, Drawable d, GC gc, XImage *image,
-               int src_x, int src_y, int dest_x, int dest_y,
-               unsigned int width, unsigned int height);
-int XShmPutImage (Display *display, Drawable d, GC gc, XImage *image,
-                  int src_x, int src_y, int dest_x, int dest_y,
-                  unsigned int width, unsigned int height, Bool send_event);
-Pixmap XCreatePixmap (Display *display, Drawable d, unsigned int width,
-                      unsigned int height, unsigned int depth);
-int XFreePixmap (Display *display, Pixmap pixmap);
-GC XCreateGC (Display *display, Drawable d, unsigned long valuemask,
-              void *values);
-int XFreeGC (Display *display, GC gc);
-int XFreeColormap (Display *display, Colormap colormap);
-int XCopyArea (Display *display, Drawable src, Drawable dest, GC gc,
-               int src_x, int src_y, unsigned int width,
-               unsigned int height, int dest_x, int dest_y);
-int XSetInputFocus (Display *display, Window focus, int revert_to,
-                    Time time);
+/* These are implemented in AXcompat.c under AXC_ names, with static    */
+/* inline wrappers carrying the Xlib names. They must not be external   */
+/* symbols called XNextEvent and so on: SDL itself may be linked to the */
+/* real libX11, and would then end up calling ours instead.             */
+
 #define RevertToNone        0
 #define RevertToPointerRoot 1
 #define RevertToParent      2
-Atom XInternAtom (Display *display, const char *name, Bool only_if_exists);
-Status XSetWMProtocols (Display *display, Window w, Atom *protocols,
-                        int count);
-int XFree (void *data);
-/* only reached for 8-bit visuals, which do not exist without Xlib */
-int XQueryColor (Display *display, Colormap colormap, XColor *color);
+
+int AXC_XPending (Display *display);
+static inline int XPending (Display *display)
+{ return AXC_XPending (display); }
+
+int AXC_XQLength (Display *display);
+static inline int XQLength (Display *display)
+{ return AXC_XQLength (display); }
+
+int AXC_XNextEvent (Display *display, XEvent *event);
+static inline int XNextEvent (Display *display, XEvent *event)
+{ return AXC_XNextEvent (display, event); }
+
+Status AXC_XSendEvent (Display *display, Window w, Bool propagate,
+    long event_mask, XEvent *event);
+static inline Status XSendEvent (Display *display, Window w,
+    Bool propagate, long event_mask, XEvent *event)
+{ return AXC_XSendEvent (display, w, propagate, event_mask, event); }
+
+KeySym AXC_XKeycodeToKeysym (Display *display, unsigned int keycode,
+    int index);
+static inline KeySym XKeycodeToKeysym (Display *display,
+    unsigned int keycode, int index)
+{ return AXC_XKeycodeToKeysym (display, keycode, index); }
+
+KeySym AXC_XStringToKeysym (const char *string);
+static inline KeySym XStringToKeysym (const char *string)
+{ return AXC_XStringToKeysym (string); }
+
+char * AXC_XKeysymToString (KeySym keysym);
+static inline char * XKeysymToString (KeySym keysym)
+{ return AXC_XKeysymToString (keysym); }
+
+Bool AXC_XQueryPointer (Display *display, Window w, Window *root,
+    Window *child, int *root_x, int *root_y, int *win_x, int *win_y,
+    unsigned int *mask);
+static inline Bool XQueryPointer (Display *display, Window w,
+    Window *root, Window *child, int *root_x, int *root_y, int *win_x,
+    int *win_y, unsigned int *mask)
+{
+    return AXC_XQueryPointer (display, w, root, child, root_x, root_y, win_x,
+    win_y, mask);
+}
+
+Status AXC_XGetGeometry (Display *display, Drawable d, Window *root,
+    int *x, int *y, unsigned int *width, unsigned int *height,
+    unsigned int *border_width, unsigned int *depth);
+static inline Status XGetGeometry (Display *display, Drawable d,
+    Window *root, int *x, int *y, unsigned int *width,
+    unsigned int *height, unsigned int *border_width, unsigned int *depth)
+{
+    return AXC_XGetGeometry (display, d, root, x, y, width, height,
+    border_width, depth);
+}
+
+Status AXC_XGetWindowAttributes (Display *display, Window w,
+    XWindowAttributes *attributes);
+static inline Status XGetWindowAttributes (Display *display, Window w,
+    XWindowAttributes *attributes)
+{ return AXC_XGetWindowAttributes (display, w, attributes); }
+
+int AXC_XResizeWindow (Display *display, Window w, unsigned int width,
+    unsigned int height);
+static inline int XResizeWindow (Display *display, Window w,
+    unsigned int width, unsigned int height)
+{ return AXC_XResizeWindow (display, w, width, height); }
+
+int AXC_XStoreName (Display *display, Window w, const char *name);
+static inline int XStoreName (Display *display, Window w,
+    const char *name)
+{ return AXC_XStoreName (display, w, name); }
+
+int AXC_XSetIconName (Display *display, Window w, const char *name);
+static inline int XSetIconName (Display *display, Window w,
+    const char *name)
+{ return AXC_XSetIconName (display, w, name); }
+
+int AXC_XRaiseWindow (Display *display, Window w);
+static inline int XRaiseWindow (Display *display, Window w)
+{ return AXC_XRaiseWindow (display, w); }
+
+int AXC_XLowerWindow (Display *display, Window w);
+static inline int XLowerWindow (Display *display, Window w)
+{ return AXC_XLowerWindow (display, w); }
+
+int AXC_XMapWindow (Display *display, Window w);
+static inline int XMapWindow (Display *display, Window w)
+{ return AXC_XMapWindow (display, w); }
+
+int AXC_XMapRaised (Display *display, Window w);
+static inline int XMapRaised (Display *display, Window w)
+{ return AXC_XMapRaised (display, w); }
+
+Status AXC_XIconifyWindow (Display *display, Window w, int screen);
+static inline Status XIconifyWindow (Display *display, Window w,
+    int screen)
+{ return AXC_XIconifyWindow (display, w, screen); }
+
+int AXC_XDestroyWindow (Display *display, Window w);
+static inline int XDestroyWindow (Display *display, Window w)
+{ return AXC_XDestroyWindow (display, w); }
+
+int AXC_XCloseDisplay (Display *display);
+static inline int XCloseDisplay (Display *display)
+{ return AXC_XCloseDisplay (display); }
+
+int AXC_XSync (Display *display, Bool discard);
+static inline int XSync (Display *display, Bool discard)
+{ return AXC_XSync (display, discard); }
+
+int AXC_XFlush (Display *display);
+static inline int XFlush (Display *display)
+{ return AXC_XFlush (display); }
+
+int AXC_XPutImage (Display *display, Drawable d, GC gc, XImage *image,
+    int src_x, int src_y, int dest_x, int dest_y, unsigned int width,
+    unsigned int height);
+static inline int XPutImage (Display *display, Drawable d, GC gc,
+    XImage *image, int src_x, int src_y, int dest_x, int dest_y,
+    unsigned int width, unsigned int height)
+{
+    return AXC_XPutImage (display, d, gc, image, src_x, src_y, dest_x, dest_y,
+    width, height);
+}
+
+int AXC_XShmPutImage (Display *display, Drawable d, GC gc, XImage *image,
+    int src_x, int src_y, int dest_x, int dest_y, unsigned int width,
+    unsigned int height, Bool send_event);
+static inline int XShmPutImage (Display *display, Drawable d, GC gc,
+    XImage *image, int src_x, int src_y, int dest_x, int dest_y,
+    unsigned int width, unsigned int height, Bool send_event)
+{
+    return AXC_XShmPutImage (display, d, gc, image, src_x, src_y, dest_x,
+    dest_y, width, height, send_event);
+}
+
+Pixmap AXC_XCreatePixmap (Display *display, Drawable d,
+    unsigned int width, unsigned int height, unsigned int depth);
+static inline Pixmap XCreatePixmap (Display *display, Drawable d,
+    unsigned int width, unsigned int height, unsigned int depth)
+{ return AXC_XCreatePixmap (display, d, width, height, depth); }
+
+int AXC_XFreePixmap (Display *display, Pixmap pixmap);
+static inline int XFreePixmap (Display *display, Pixmap pixmap)
+{ return AXC_XFreePixmap (display, pixmap); }
+
+GC AXC_XCreateGC (Display *display, Drawable d, unsigned long valuemask,
+    void *values);
+static inline GC XCreateGC (Display *display, Drawable d,
+    unsigned long valuemask, void *values)
+{ return AXC_XCreateGC (display, d, valuemask, values); }
+
+int AXC_XFreeGC (Display *display, GC gc);
+static inline int XFreeGC (Display *display, GC gc)
+{ return AXC_XFreeGC (display, gc); }
+
+int AXC_XFreeColormap (Display *display, Colormap colormap);
+static inline int XFreeColormap (Display *display, Colormap colormap)
+{ return AXC_XFreeColormap (display, colormap); }
+
+int AXC_XCopyArea (Display *display, Drawable src, Drawable dest, GC gc,
+    int src_x, int src_y, unsigned int width, unsigned int height,
+    int dest_x, int dest_y);
+static inline int XCopyArea (Display *display, Drawable src,
+    Drawable dest, GC gc, int src_x, int src_y, unsigned int width,
+    unsigned int height, int dest_x, int dest_y)
+{
+    return AXC_XCopyArea (display, src, dest, gc, src_x, src_y, width, height,
+    dest_x, dest_y);
+}
+
+int AXC_XSetInputFocus (Display *display, Window focus, int revert_to,
+    Time time);
+static inline int XSetInputFocus (Display *display, Window focus,
+    int revert_to, Time time)
+{ return AXC_XSetInputFocus (display, focus, revert_to, time); }
+
+Atom AXC_XInternAtom (Display *display, const char *name,
+    Bool only_if_exists);
+static inline Atom XInternAtom (Display *display, const char *name,
+    Bool only_if_exists)
+{ return AXC_XInternAtom (display, name, only_if_exists); }
+
+Status AXC_XSetWMProtocols (Display *display, Window w, Atom *protocols,
+    int count);
+static inline Status XSetWMProtocols (Display *display, Window w,
+    Atom *protocols, int count)
+{ return AXC_XSetWMProtocols (display, w, protocols, count); }
+
+int AXC_XFree (void *data);
+static inline int XFree (void *data)
+{ return AXC_XFree (data); }
+
+int AXC_XQueryColor (Display *display, Colormap colormap, XColor *color);
+static inline int XQueryColor (Display *display, Colormap colormap,
+    XColor *color)
+{ return AXC_XQueryColor (display, colormap, color); }
 
 /** Backend interface: one implementation is linked in **/
 

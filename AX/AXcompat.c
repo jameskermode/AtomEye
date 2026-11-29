@@ -4,6 +4,9 @@
 /*                                                                     */
 /* A NULL Display means offscreen rendering: every call is then a      */
 /* harmless no-op, as the scripting interface already expects.         */
+/*                                                                     */
+/* The functions are called AXC_X... here; AXcompat.h wraps them in    */
+/* static inline functions with the Xlib names (see there for why).    */
 /***********************************************************************/
 
 #include "AX.h"
@@ -14,7 +17,7 @@ static struct { char *name; KeySym keysym; } AX_keysym_table[] = {
     AX_KEYSYM_TABLE
 };
 
-KeySym XStringToKeysym (const char *string)
+KeySym AXC_XStringToKeysym (const char *string)
 {
     int i;
     if (string == NULL) return (NoSymbol);
@@ -22,59 +25,59 @@ KeySym XStringToKeysym (const char *string)
         if (!strcmp(string, AX_keysym_table[i].name))
             return (AX_keysym_table[i].keysym);
     return (NoSymbol);
-} /* end XStringToKeysym() */
+} /* end AXC_XStringToKeysym() */
 
 
-char *XKeysymToString (KeySym keysym)
+char *AXC_XKeysymToString (KeySym keysym)
 {
     int i;
     for (i=0; AX_keysym_table[i].name; i++)
         if (AX_keysym_table[i].keysym == keysym)
             return (AX_keysym_table[i].name);
     return (NULL);
-} /* end XKeysymToString() */
+} /* end AXC_XKeysymToString() */
 
 
 /* Key events carry the key symbol of the unmodified key as their */
 /* "keycode"; a nonzero index asks for the shifted symbol.        */
-KeySym XKeycodeToKeysym (Display *display, unsigned int keycode, int index)
+KeySym AXC_XKeycodeToKeysym (Display *display, unsigned int keycode, int index)
 {
     if (index && (keycode >= XK_a) && (keycode <= XK_z))
         return ((KeySym)(keycode - XK_a + XK_A));
     return ((KeySym) keycode);
-} /* end XKeycodeToKeysym() */
+} /* end AXC_XKeycodeToKeysym() */
 
 
-int XPending (Display *display)
+int AXC_XPending (Display *display)
 {
     return (display ? AXB_pending(display) : 0);
-} /* end XPending() */
+} /* end AXC_XPending() */
 
 
-int XQLength (Display *display)
+int AXC_XQLength (Display *display)
 {
     return (display ? AXB_pending(display) : 0);
-} /* end XQLength() */
+} /* end AXC_XQLength() */
 
 
-int XNextEvent (Display *display, XEvent *event)
+int AXC_XNextEvent (Display *display, XEvent *event)
 {
     memset (event, 0, sizeof(XEvent));
     if (display) AXB_next_event (display, event);
     return (0);
-} /* end XNextEvent() */
+} /* end AXC_XNextEvent() */
 
 
 /* Only used to wake up the event loop of a window from another thread */
-Status XSendEvent (Display *display, Window w, Bool propagate,
+Status AXC_XSendEvent (Display *display, Window w, Bool propagate,
                    long event_mask, XEvent *event)
 {
     if (display) AXB_wake (display);
     return (1);
-} /* end XSendEvent() */
+} /* end AXC_XSendEvent() */
 
 
-Bool XQueryPointer (Display *display, Window w, Window *root, Window *child,
+Bool AXC_XQueryPointer (Display *display, Window w, Window *root, Window *child,
                     int *root_x, int *root_y, int *win_x, int *win_y,
                     unsigned int *mask)
 {
@@ -85,10 +88,10 @@ Bool XQueryPointer (Display *display, Window w, Window *root, Window *child,
     *root_x = *win_x;
     *root_y = *win_y;
     return (True);
-} /* end XQueryPointer() */
+} /* end AXC_XQueryPointer() */
 
 
-Status XGetGeometry (Display *display, Drawable d, Window *root, int *x,
+Status AXC_XGetGeometry (Display *display, Drawable d, Window *root, int *x,
                      int *y, unsigned int *width, unsigned int *height,
                      unsigned int *border_width, unsigned int *depth)
 {
@@ -103,10 +106,10 @@ Status XGetGeometry (Display *display, Drawable d, Window *root, int *x,
     *border_width = 0;
     *depth = 32;
     return (1);
-} /* end XGetGeometry() */
+} /* end AXC_XGetGeometry() */
 
 
-Status XGetWindowAttributes (Display *display, Window w,
+Status AXC_XGetWindowAttributes (Display *display, Window w,
                              XWindowAttributes *attributes)
 {
     int width = 0, height = 0;
@@ -117,185 +120,185 @@ Status XGetWindowAttributes (Display *display, Window w,
     attributes->depth = 32;
     attributes->map_state = IsViewable;
     return (1);
-} /* end XGetWindowAttributes() */
+} /* end AXC_XGetWindowAttributes() */
 
 
-int XResizeWindow (Display *display, Window w, unsigned int width,
+int AXC_XResizeWindow (Display *display, Window w, unsigned int width,
                    unsigned int height)
 {
     if (display && (w == AXB_WINDOW_ID))
         AXB_resize (display, (int)width, (int)height);
     return (0);
-} /* end XResizeWindow() */
+} /* end AXC_XResizeWindow() */
 
 
-int XStoreName (Display *display, Window w, const char *name)
+int AXC_XStoreName (Display *display, Window w, const char *name)
 {
     if (display && (w == AXB_WINDOW_ID)) AXB_set_title (display, name);
     return (0);
-} /* end XStoreName() */
+} /* end AXC_XStoreName() */
 
 
-int XSetIconName (Display *display, Window w, const char *name)
+int AXC_XSetIconName (Display *display, Window w, const char *name)
 {
     return (0);
-} /* end XSetIconName() */
+} /* end AXC_XSetIconName() */
 
 
-int XRaiseWindow (Display *display, Window w)
+int AXC_XRaiseWindow (Display *display, Window w)
 {
     if (display && (w == AXB_WINDOW_ID)) AXB_raise (display);
     return (0);
-} /* end XRaiseWindow() */
+} /* end AXC_XRaiseWindow() */
 
 
-int XLowerWindow (Display *display, Window w)
+int AXC_XLowerWindow (Display *display, Window w)
 {
     return (0);
-} /* end XLowerWindow() */
+} /* end AXC_XLowerWindow() */
 
 
-int XMapWindow (Display *display, Window w)
+int AXC_XMapWindow (Display *display, Window w)
 {
     return (0);
-} /* end XMapWindow() */
+} /* end AXC_XMapWindow() */
 
 
-int XMapRaised (Display *display, Window w)
+int AXC_XMapRaised (Display *display, Window w)
 {
     return (XRaiseWindow(display, w));
-} /* end XMapRaised() */
+} /* end AXC_XMapRaised() */
 
 
-Status XIconifyWindow (Display *display, Window w, int screen)
+Status AXC_XIconifyWindow (Display *display, Window w, int screen)
 {
     if (display && (w == AXB_WINDOW_ID)) AXB_iconify (display);
     return (1);
-} /* end XIconifyWindow() */
+} /* end AXC_XIconifyWindow() */
 
 
-int XDestroyWindow (Display *display, Window w)
+int AXC_XDestroyWindow (Display *display, Window w)
 {
     return (0);   /* the window goes away in XCloseDisplay() */
-} /* end XDestroyWindow() */
+} /* end AXC_XDestroyWindow() */
 
 
-int XCloseDisplay (Display *display)
+int AXC_XCloseDisplay (Display *display)
 {
     if (display) AXB_close (display);
     return (0);
-} /* end XCloseDisplay() */
+} /* end AXC_XCloseDisplay() */
 
 
-int XSync (Display *display, Bool discard)
+int AXC_XSync (Display *display, Bool discard)
 {
     return (0);
-} /* end XSync() */
+} /* end AXC_XSync() */
 
 
-int XFlush (Display *display)
+int AXC_XFlush (Display *display)
 {
     return (0);
-} /* end XFlush() */
+} /* end AXC_XFlush() */
 
 
 /* Show the framebuffer, but only when it is aimed at the window: */
 /* high-resolution captures render into a "pixmap" instead.       */
-int XPutImage (Display *display, Drawable d, GC gc, XImage *image,
+int AXC_XPutImage (Display *display, Drawable d, GC gc, XImage *image,
                int src_x, int src_y, int dest_x, int dest_y,
                unsigned int width, unsigned int height)
 {
     if (display && image && (d == AXB_WINDOW_ID))
         AXB_present (display, image->data, image->width, image->height);
     return (0);
-} /* end XPutImage() */
+} /* end AXC_XPutImage() */
 
 
-int XShmPutImage (Display *display, Drawable d, GC gc, XImage *image,
+int AXC_XShmPutImage (Display *display, Drawable d, GC gc, XImage *image,
                   int src_x, int src_y, int dest_x, int dest_y,
                   unsigned int width, unsigned int height, Bool send_event)
 {
     return (XPutImage(display, d, gc, image, src_x, src_y, dest_x, dest_y,
                       width, height));
-} /* end XShmPutImage() */
+} /* end AXC_XShmPutImage() */
 
 
-int XCopyArea (Display *display, Drawable src, Drawable dest, GC gc,
+int AXC_XCopyArea (Display *display, Drawable src, Drawable dest, GC gc,
                int src_x, int src_y, unsigned int width,
                unsigned int height, int dest_x, int dest_y)
 {
     return (0);
-} /* end XCopyArea() */
+} /* end AXC_XCopyArea() */
 
 
 /* Any Drawable other than the window is a place to render to */
 /* without showing it; nothing needs to be allocated for it.  */
-Pixmap XCreatePixmap (Display *display, Drawable d, unsigned int width,
+Pixmap AXC_XCreatePixmap (Display *display, Drawable d, unsigned int width,
                       unsigned int height, unsigned int depth)
 {
     return ((Pixmap)(AXB_WINDOW_ID + 1));
-} /* end XCreatePixmap() */
+} /* end AXC_XCreatePixmap() */
 
 
-int XFreePixmap (Display *display, Pixmap pixmap)
+int AXC_XFreePixmap (Display *display, Pixmap pixmap)
 {
     return (0);
-} /* end XFreePixmap() */
+} /* end AXC_XFreePixmap() */
 
 
-GC XCreateGC (Display *display, Drawable d, unsigned long valuemask,
+GC AXC_XCreateGC (Display *display, Drawable d, unsigned long valuemask,
               void *values)
 {
     return (NULL);
-} /* end XCreateGC() */
+} /* end AXC_XCreateGC() */
 
 
-int XFreeGC (Display *display, GC gc)
+int AXC_XFreeGC (Display *display, GC gc)
 {
     return (0);
-} /* end XFreeGC() */
+} /* end AXC_XFreeGC() */
 
 
-int XFreeColormap (Display *display, Colormap colormap)
+int AXC_XFreeColormap (Display *display, Colormap colormap)
 {
     return (0);
-} /* end XFreeColormap() */
+} /* end AXC_XFreeColormap() */
 
 
-int XSetInputFocus (Display *display, Window focus, int revert_to,
+int AXC_XSetInputFocus (Display *display, Window focus, int revert_to,
                     Time time)
 {
     return (0);
-} /* end XSetInputFocus() */
+} /* end AXC_XSetInputFocus() */
 
 
-Atom XInternAtom (Display *display, const char *name, Bool only_if_exists)
+Atom AXC_XInternAtom (Display *display, const char *name, Bool only_if_exists)
 {
     if (name && !strcmp(name, "WM_DELETE_WINDOW"))
         return (AXB_WM_DELETE_WINDOW);
     return (None);
-} /* end XInternAtom() */
+} /* end AXC_XInternAtom() */
 
 
-Status XSetWMProtocols (Display *display, Window w, Atom *protocols,
+Status AXC_XSetWMProtocols (Display *display, Window w, Atom *protocols,
                         int count)
 {
     return (1);
-} /* end XSetWMProtocols() */
+} /* end AXC_XSetWMProtocols() */
 
 
-int XFree (void *data)
+int AXC_XFree (void *data)
 {
     free (data);
     return (1);
-} /* end XFree() */
+} /* end AXC_XFree() */
 
 
-int XQueryColor (Display *display, Colormap colormap, XColor *color)
+int AXC_XQueryColor (Display *display, Colormap colormap, XColor *color)
 {
     color->red = color->green = color->blue =
         (unsigned short)((color->pixel & 0xff) * 257);
     return (1);
-} /* end XQueryColor() */
+} /* end AXC_XQueryColor() */
 
 #endif /* !AX_BACKEND_X11 */
