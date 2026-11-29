@@ -33,10 +33,12 @@ jobs:
       - name: Build
         run: meson compile -C build
       - name: Test
+        shell: bash
         run: |
-          xvfb-run -a meson test -C build --print-errorlogs
-          # the tests skip themselves without a display: make sure they ran
-          ! grep -q SKIP build/meson-logs/testlog.txt
+          set -o pipefail
+          xvfb-run -a meson test -C build --print-errorlogs | tee test.out
+          # the tests skip themselves without a display: make sure both ran
+          grep -Eq '^Ok: +2' test.out
       - name: Install with pip and test the installed module
         run: |
           pip install .
