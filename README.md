@@ -46,10 +46,10 @@ available at <http://libatoms.github.io/QUIP/atomeye.html>
 The `atomeye` Python extension module can be used within 
 [Jupyter](https://jupyter.org/) notebooks to pop open a viewer window and embed snapshots in the notebook (inspired by [iPyMol](https://github.com/cxhernandez/ipymol)).
 
-    from ase.lattice import bulk
+    from ase.build import bulk
     at = bulk("Si")
     at *= (4, 4, 1)
-    del at[len(at)/2]
+    del at[len(at)//2]
 
     import atomeye
     v = atomeye.view(at)

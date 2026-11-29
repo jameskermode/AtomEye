@@ -184,16 +184,10 @@ static int update_atoms_structure(int n_atom, PyObject *cell, PyObject *arrays, 
 	PyErr_SetString(PyExc_ValueError, "All keys in arrays must be strings");
 	goto fail;
       }
-      PyObject * temp_bytes = PyUnicode_AsEncodedString(pykey, "UTF-8", "strict");
-      if (temp_bytes != NULL) {
-         key = PyBytes_AsString(temp_bytes);
-         if (NULL==key)
-            PyErr_SetString(PyExc_ValueError, "Conversion failed");
-         key = strdup(key);
-         Py_DECREF(temp_bytes);
-      }
-      else
-         PyErr_SetString(PyExc_ValueError, "Conversion failed");
+      /* UTF-8 buffer is owned by pykey and stays valid until we DECREF it */
+      key = (char *)PyUnicode_AsUTF8(pykey);
+      if (key == NULL)
+	goto fail;
       /* array = arrays[key] */
       if ((array = PyMapping_GetItemString(arrays, key)) == NULL) { 
 	PyErr_Format(PyExc_ValueError, "Error accessing key %s in arrays", key);

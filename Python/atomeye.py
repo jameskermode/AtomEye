@@ -87,7 +87,7 @@ Module attributes:
 
 import sys
 import time
-import imp
+import importlib.util
 import os
 import os.path
 import shutil
@@ -141,12 +141,10 @@ def _tmp_pkg(dir=None):
     while True:
         path = tempfile.mkdtemp(dir=dir)
         name = os.path.basename(path)
-        try:
-            modinfo = imp.find_module(name)
-            # if name is found, delete and try again
-            os.rmdir(path)
-        except:
+        if importlib.util.find_spec(name) is None:
             break
+        # if name is found, delete and try again
+        os.rmdir(path)
     with open(os.path.join(path, '__init__.py'), 'w') as init:
         pass
 
@@ -170,7 +168,10 @@ class MultipleExtMod(object):
         self.count = MultipleExtMod.count[name] = MultipleExtMod.count.setdefault(name, 0) + 1
         self.name = name
         # first find the "real" module on the "real" syspath
-        srcfile, srcpath, srcdesc = imp.find_module(name)
+        spec = importlib.util.find_spec(name)
+        if spec is None or spec.origin is None:
+            raise ImportError('cannot find extension module %r' % name)
+        srcpath = spec.origin
         # now create a temp directory for the bogus package
         self._pkgname, self._pkgdir = _tmp_pkg()
 
@@ -933,7 +934,7 @@ class AtomEyeViewer(object):
         self.run_command("observer_goto")
 
     def xtal_origin_goto(self, s):
-        """
+        r"""
         Move the crystal origin to fractional coordinates `s`
 
         For example, use ``s=[0.5, 0.5, 0.5]`` to shift by half the cell along
@@ -1408,7 +1409,7 @@ def observer_goto():
     gcv().observer_goto()
 
 def xtal_origin_goto(s):
-    """
+    r"""
     Move the crystal origin to fractional coordinates `s`
 
     For example, use ``s=[0.5, 0.5, 0.5]`` to shift by half the cell along
@@ -1430,7 +1431,7 @@ def resize(width, height):
     gcv().resize(width, height)
 
 def change_aux_colormap(n):
-    """
+    r"""
     Select the `n`\ -th auxiliary property colourmap. 
     """
     gcv().change_aux_colormap(n)
