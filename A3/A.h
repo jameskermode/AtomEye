@@ -228,6 +228,7 @@ void atom_stack_insert (int iw, int atom);
 /* xtal_shift.c: */
 void atom_xtal_origin (double xtal_origin[3]);
 void bond_xtal_origin_update (int iw);
+void arrow_xtal_origin_update (int iw);
 bool xtal_shift (int iw, int i, double d);
 bool pointer_grab_xtal_shift (int iw, int to_x, int to_y);
 double Eyesight_Intersect_H_Surface
@@ -239,7 +240,6 @@ bool xtal_origin_goto (int iw);
 bool xtal_origin_zero (int iw);
 
 /* info.c: */
-void evaluate_shear_strain();
 void print_coordination_histogram();
 bool print_atom (int iw, int i);
 bool find_atom (int iw);

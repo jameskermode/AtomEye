@@ -4676,7 +4676,6 @@ static char *command_generator(const char *text, int state)
 static char **atomeye_completion(const char *text, int start, int end)
 {
     char **matches;
-    extern char **rl_completion_matches();
 
     matches = (char **)NULL;
 
