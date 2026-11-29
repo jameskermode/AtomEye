@@ -1,7 +1,8 @@
-/arch.make
-.DS_Store
+# Meson build directories
+/build*/
+/dist/
+
 __pycache__/
 *.pyc
-*.o
-*.a
-lib/extxyz.objs/
+*.egg-info/
+.DS_Store

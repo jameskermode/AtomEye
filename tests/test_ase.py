@@ -1,17 +1,26 @@
 """Headless test of the atomeye Python module with ASE Atoms objects.
 
-Needs an X display (e.g. run under `xvfb-run -a`) and the extension built
-in ../Python with `python setup.py build_ext --inplace`.
+Needs an X display (e.g. `xvfb-run -a meson test -C build`) and is skipped
+without one. `meson test` puts the freshly built module on PYTHONPATH; to
+run by hand, `pip install .` first.
 """
 import os
 import sys
 import tempfile
 
 import numpy as np
-from ase.build import bulk, molecule
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'Python'))
-import atomeye  # noqa: E402
+if not os.environ.get('DISPLAY'):
+    print('no X display, skipping')
+    sys.exit(77)
+
+try:
+    from ase.build import bulk, molecule
+except ImportError:
+    print('ASE is not installed, skipping')
+    sys.exit(77)
+
+import atomeye
 
 out = tempfile.mkdtemp()
 

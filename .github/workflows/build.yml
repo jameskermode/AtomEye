@@ -12,6 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         cc: [gcc, clang]
+    env:
+      CC: ${{ matrix.cc }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,22 +24,23 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxext-dev libxpm-dev libpng-dev \
-            libjpeg-dev libreadline-dev libncurses-dev libgsl-dev liblapack-dev \
-            libpcre2-dev xvfb
-          pip install pyleri
+          sudo apt-get install -y pkg-config libx11-dev libxext-dev libxpm-dev \
+            libpng-dev libjpeg-dev libreadline-dev libgsl-dev liblapack-dev \
+            libblas-dev libpcre2-dev xvfb
+          pip install meson ninja pyleri numpy ase
+      - name: Configure
+        run: meson setup build -Dpython=enabled -Dextxyz=enabled
       - name: Build
-        run: make CC=${{ matrix.cc }} LD=${{ matrix.cc }} PYTHON=python
-      - name: Smoke test
-        run: xvfb-run -a tests/smoke.sh
-      - name: Build Python module
+        run: meson compile -C build
+      - name: Test
         run: |
-          make clean
-          make atomeyelib CC=${{ matrix.cc }} LD=${{ matrix.cc }} PYTHON=python
-          pip install setuptools numpy ase
-          cd Python && CC=${{ matrix.cc }} python setup.py build_ext --inplace
-      - name: Test Python module with ASE
-        run: xvfb-run -a python tests/test_ase.py
+          xvfb-run -a meson test -C build --print-errorlogs
+          # the tests skip themselves without a display: make sure they ran
+          ! grep -q SKIP build/meson-logs/testlog.txt
+      - name: Install with pip and test the installed module
+        run: |
+          pip install .
+          cd tests && xvfb-run -a python test_ase.py
 
   macos:
     runs-on: macos-latest
@@ -52,17 +55,17 @@ jobs:
         run: |
           # X11 client libraries from Homebrew are enough to build;
           # running the viewer needs an X server such as XQuartz.
-          brew install libx11 libxext libxpm gsl libpng jpeg-turbo readline pcre2
-          pip install pyleri
-      - name: Build
-        run: make X11_PREFIX="$(brew --prefix)" PYTHON=python
-      - name: Check binary
-        run: file bin/A && otool -L bin/A
-      - name: Build Python module
+          brew install pkgconf libx11 libxext libxpm gsl libpng jpeg-turbo readline pcre2
+          pip install meson ninja pyleri numpy ase
+      - name: Configure
         run: |
-          make clean
-          make atomeyelib X11_PREFIX="$(brew --prefix)" PYTHON=python
-          pip install setuptools numpy ase
-          cd Python && python setup.py build_ext --inplace
-          # no X server on the runner, so only check that it imports
-          python -c "import atomeye, _atomeye; print(_atomeye.__file__)"
+          # readline and jpeg-turbo are keg-only in Homebrew
+          export PKG_CONFIG_PATH="$(brew --prefix readline)/lib/pkgconfig:$(brew --prefix jpeg-turbo)/lib/pkgconfig"
+          meson setup build -Dpython=enabled -Dextxyz=enabled
+      - name: Build
+        run: meson compile -C build
+      - name: Check binary and module
+        run: |
+          file build/A && otool -L build/A
+          # no X server on the runner, so only check that the module imports
+          PYTHONPATH=build:Python python -c "import atomeye, _atomeye; print(_atomeye.__file__)"

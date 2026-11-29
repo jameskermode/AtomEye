@@ -8,7 +8,8 @@ Modifications to read Extended XYZ files and add Python interface
 
 ## Installation
 
-Clone with submodules, so that the bundled
+AtomEye builds with [Meson](https://mesonbuild.com). Clone with
+submodules, so that the bundled
 [extxyz](https://github.com/libAtoms/extxyz) reader is available:
 
     git clone --recursive https://github.com/jameskermode/AtomEye.git
@@ -21,30 +22,37 @@ Python with the `pyleri` package (only used at build time).
 
 On Debian/Ubuntu:
 
-    sudo apt install build-essential libx11-dev libxext-dev libxpm-dev \
-        libpng-dev libjpeg-dev libreadline-dev libncurses-dev libgsl-dev \
-        liblapack-dev libpcre2-dev python3-pip
-    pip install pyleri
+    sudo apt install build-essential pkg-config libx11-dev libxext-dev \
+        libxpm-dev libpng-dev libjpeg-dev libreadline-dev libgsl-dev \
+        liblapack-dev libblas-dev libpcre2-dev
+    pip install meson ninja pyleri
 
 On macOS (Apple Silicon or Intel) with [Homebrew](https://brew.sh) and
 [XQuartz](https://www.xquartz.org):
 
     brew install --cask xquartz
-    brew install gsl libpng jpeg-turbo readline pcre2
-    pip install pyleri
+    brew install pkgconf gsl libpng jpeg-turbo readline pcre2
+    pip install meson ninja pyleri
+    # XQuartz, and Homebrew's keg-only readline and jpeg-turbo
+    export PKG_CONFIG_PATH="/opt/X11/lib/pkgconfig:$(brew --prefix readline)/lib/pkgconfig:$(brew --prefix jpeg-turbo)/lib/pkgconfig"
 
-Then run `make` to build the `bin/A` binary, or `make atomeyelib` to
-build a library. `Makefile.config` holds the per-platform compiler and
-library settings if you need to adjust them; `make HAVE_EXTXYZ=0`
-builds without Extended XYZ support.
+Then build the standalone viewer, `build/A`:
 
-`tests/smoke.sh` runs a headless check that loads an Extended XYZ
-trajectory and writes PNG snapshots; it needs an X display, e.g.
-`xvfb-run -a tests/smoke.sh`. `tests/test_ase.py` does the same for
-the Python module.
+    meson setup build
+    meson compile -C build
+    meson install -C build     # optional
 
-If you want to compile both targets, it's very important that you do a
-`make clean` in between building the standalone binary and the library.
+Options (`meson setup build -Dname=value`):
+
+- `extxyz` (`auto`, `enabled` or `disabled`): Extended XYZ support.
+  With `auto` it is left out if the submodule, PCRE2 or pyleri is missing.
+- `python` (`enabled` or `disabled`, the default): also build the Python
+  module; see below.
+
+`meson test -C build` loads an Extended XYZ trajectory and writes PNG
+snapshots, and with `-Dpython=enabled` also drives the Python module
+with ASE. The tests need an X display and are skipped without one, so
+on a headless machine use `xvfb-run -a meson test -C build`.
 
 ## Binaries
 
@@ -55,17 +63,17 @@ are available from
 
 ## Python extension module
 
-The `Python/` subdirectory holds a Python 3 extension module which
-links to the `atomeyelib` library and works directly with
-[ASE](https://wiki.fysik.dtu.dk/ase/) `Atoms` objects. It needs
-`numpy` and `setuptools` to build; QUIP is no longer required.
+The `atomeye` Python 3 module works directly with
+[ASE](https://wiki.fysik.dtu.dk/ase/) `Atoms` objects. With the
+dependencies above installed, build and install it from the top-level
+directory with
 
-    make clean
-    make atomeyelib
-    cd Python
     pip install .
 
-(or `python setup.py build_ext --inplace` to build in place).
+This uses [meson-python](https://mesonbuild.com/meson-python/) and
+installs only the module, not the standalone `A` binary. For
+development, `meson setup build -Dpython=enabled` builds both in one
+build directory.
 
 The module exports a viewer class, `atomeye.AtomEyeViewer` and a convenience 
 function `atomeye.view()`. Both take an ASE `Atoms` object or a list of
@@ -180,7 +188,7 @@ will set the cutoff for Si--Si bonds to 2.4 A.
 
 ## Mac OS X Application
 
-To build a Mac OS X 'droplet' application, run `make AtomEye.app`. This application can then be copied to your Applications folder and associated with XYZ files to allow them to be opened from the Finder.
+The `AtomEye.app.template` directory holds an old AppleScript 'droplet' wrapper that lets XYZ files be opened from the Finder. To use it, copy the template to `AtomEye.app` and copy the built `A` binary to `AtomEye.app/Contents/MacOS/A`. It has not been tested on current macOS.
 
 On Mac OS X, an AtomEye startup script can be useful to set up appropriate key mappings for Macs that lack an "insert" key. Here's mine::
 
