@@ -9,6 +9,7 @@
 #ifdef AX_BACKEND_NONE
 
 int AXB_init (void) { return (0); }
+void AXB_quit (void) {}
 
 struct AXB_Window *AXB_open (const char *title, int width, int height)
 {

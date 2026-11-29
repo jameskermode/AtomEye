@@ -58,6 +58,15 @@ int AXB_init (void)
 } /* end AXB_init() */
 
 
+void AXB_quit (void)
+{
+    if (!AXB_started) return;
+    SDL_Quit ();
+    AXB_started = FALSE;
+    return;
+} /* end AXB_quit() */
+
+
 struct AXB_Window *AXB_open (const char *title, int width, int height)
 {
     struct AXB_Window *w;

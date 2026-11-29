@@ -1054,6 +1054,13 @@ static bool proc_close(int iw, char *instr, char **outstr)
     if (cui_iw < 0)
         cmdfclose(-1);
     AX_closewindow(iw);
+#if defined(AX_BACKEND_SDL3) && !defined(ATOMEYE_LIB)
+    /* The one window lives on the main thread, so closing it ends the */
+    /* program. pthread_exit() here would leave the process waiting    */
+    /* for SDL's helper threads, which never finish.                   */
+    AXB_quit();
+    exit(0);
+#endif
 #ifdef USE_P3D
     if (p3dp_enabled) longjmp(quit_env, 1);
     else

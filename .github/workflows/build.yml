@@ -52,6 +52,7 @@ jobs:
           grep -Eq '^Ok: +${{ matrix.tests }}' test.out
       - name: Open a real window under Xvfb
         if: matrix.window_system == 'sdl3'
+        timeout-minutes: 3
         run: xvfb-run -a tests/window.sh build/A
       - name: Install with pip and test the installed module
         if: matrix.window_system == 'x11' && matrix.cc == 'gcc'
@@ -100,4 +101,5 @@ jobs:
       - name: Open a native Cocoa window (informational)
         if: matrix.window_system == 'sdl3'
         continue-on-error: true
+        timeout-minutes: 3
         run: tests/window.sh build/A

@@ -389,6 +389,8 @@ static inline int XQueryColor (Display *display, Colormap colormap,
 
 /* Start the window system; returns 0 if windows cannot be opened */
 int AXB_init (void);
+/* Shut the window system down before the program exits */
+void AXB_quit (void);
 /* Open a window showing a width x height framebuffer; NULL on failure */
 struct AXB_Window *AXB_open (const char *title, int width, int height);
 void AXB_close (struct AXB_Window *w);

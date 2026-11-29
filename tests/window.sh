@@ -12,7 +12,9 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 cd "$out"
 cp "$tests/si.xyz" "$tests/smoke.script" .
-"$A" -f=smoke.script si.xyz:1 < /dev/null > window.log 2>&1 || { cat window.log; exit 1; }
+# stop a viewer that fails to exit rather than hang (124 = timed out)
+run() { if command -v timeout > /dev/null; then timeout 60 "$@"; else "$@"; fi; }
+run "$A" -f=smoke.script si.xyz:1 < /dev/null > window.log 2>&1 || { status=$?; tail -n 20 window.log; echo "viewer exited with status $status"; exit 1; }
 if grep -q 'cannot open a window' window.log; then
     cat window.log
     exit 1
