@@ -1052,10 +1052,15 @@ int main (int argc, char *argv[])
     /* Finder) and not from a terminal: the document comes as an event. */
     /* The launcher of the application bundle asks for this, saying how */
     /* long to wait for it, in milliseconds.                            */
-    if ( getenv("ATOMEYE_WAIT_FOR_FILE") &&
-         !strcmp(config_fname, "/dev/null") )
-        AXB_initial_file (config_fname, sizeof(config_fname),
-                          atoi(getenv("ATOMEYE_WAIT_FOR_FILE")));
+    if (getenv("ATOMEYE_WAIT_FOR_FILE"))
+    {
+        /* what is printed goes to a log: line by line, to be read live */
+        setvbuf (stdout, NULL, _IOLBF, 0);
+        if ( !strcmp(config_fname, "/dev/null") &&
+             AXB_initial_file (config_fname, sizeof(config_fname),
+                               atoi(getenv("ATOMEYE_WAIT_FOR_FILE"))) )
+            printf ("Opening \"%s\"\n", config_fname);
+    }
 #endif
     /* host:path or a URL: a copy is fetched and shown (remote.c) */
     if (Remote_localize(config_fname, sizeof(config_fname)) < 0)
