@@ -96,6 +96,7 @@ jobs:
           update: true
           install: >-
             zip
+            diffutils
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-meson
             mingw-w64-ucrt-x86_64-ninja
