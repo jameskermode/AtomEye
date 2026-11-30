@@ -26,7 +26,8 @@ Extended XYZ text. The package also registers itself as an ASE viewer:
   available for colouring: `w.aux_property_coloring("charge")`.
 - `w.capture()` asks the browser for a PNG, which arrives in `w.png`.
 
-The mouse and keyboard work as in AtomEye on the desktop: drag to rotate,
+Press `?` on the view (or the "? shortcuts" button) for a list of the
+keyboard and mouse controls. The mouse and keyboard work as in AtomEye on the desktop: drag to rotate,
 Shift-drag to translate, wheel or right-drag to move in and out,
 right-click an atom for information about it (shown under "AtomEye
 output"); on a touch screen, one finger rotates, two

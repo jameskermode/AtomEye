@@ -121,6 +121,21 @@ with tempfile.TemporaryDirectory() as root:
         check("the next frame was read",
               page.evaluate("window.lines.some((l) => /frame 1 of 2/.test(l))"))
 
+        # "?" shows the keyboard shortcuts instead of going to the viewer
+        canvas.focus()
+        before = look()
+        page.keyboard.press("Shift+Slash")
+        page.wait_for_timeout(250)
+        check("? shows the keyboard shortcuts", page.evaluate(
+            "window.viewer.helpShown && document.querySelectorAll('.atomeye-help kbd').length > 80"
+            " && /keyboard shortcuts/.test(document.querySelector('.atomeye-help h2').textContent)"))
+        page.keyboard.press("b")   # typed at the list, not at the viewer
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(250)
+        check("Esc closes them and gives the keyboard back",
+              page.evaluate("!window.viewer.helpShown && document.activeElement.id === 'view'"))
+        check("the view was left alone", look() == before)
+
         check("commands", page.evaluate(
             "window.viewer.command('no_such_command')") == "unknown command")
         page.evaluate("window.viewer.resize(360, 300)")
