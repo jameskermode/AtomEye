@@ -3107,6 +3107,9 @@ static bool proc_load_config(int iw, char *instr, char **outstr)
         Config_to_3D_Balls (n[iw].atom_r_ratio);
     else for (i=0; i<np; i++) V3mM3 ( &(s[DIMENSION*i]), H, B->BALL[i].x );
 
+    /* started without a configuration: this is the first */
+    if (!strcmp(oldfname, "/dev/null")) first_view_again (iw);
+
     atom_xtal_origin (n[iw].xtal_origin);
     /* rigid thresholds stay, unless they were never set */
     for (i=0; i<CONFIG_num_auxiliary; i++)

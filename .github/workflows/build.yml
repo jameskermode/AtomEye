@@ -148,9 +148,13 @@ jobs:
           ldd build/A.exe | grep -i '/ucrt64/' | awk '{print $3}' | xargs -I{} cp {} atomeye-windows/
           ls -l atomeye-windows
           cp tests/si.xyz atomeye-windows/example.xyz
+          cp tools/windows/atomeye-register.cmd atomeye-windows/
           printf '%s\r\n' 'AtomEye viewer for Windows, built from https://github.com/jameskermode/AtomEye' \
             '' 'Unpack anywhere and, in a terminal in this folder, run:   A.exe example.xyz' \
-            'Commands can be typed in the terminal; the mouse and keys work in the window.' > atomeye-windows/README.txt
+            'Commands can be typed in the terminal; the mouse and keys work in the window.' \
+            'A file dragged onto the window is opened.' \
+            '' 'To have AtomEye under "Open with" for .xyz, .extxyz, .cfg and .pdb files,' \
+            'double-click atomeye-register.cmd (atomeye-register.cmd /u undoes it).' > atomeye-windows/README.txt
           mv atomeye-windows atomeye-windows-x86_64
           zip -r atomeye-windows-x86_64.zip atomeye-windows-x86_64
           mv atomeye-windows-x86_64 atomeye-windows
@@ -161,6 +165,19 @@ jobs:
           copy ..\tests\si.xyz . && copy ..\tests\smoke.script .
           A.exe -nowindow -f=smoke.script si.xyz:1 < NUL
           if not exist frame1.png exit /b 1
+      - name: Register it for "Open with", and take that away again
+        shell: cmd
+        run: |
+          cd atomeye-windows
+          call atomeye-register.cmd || exit /b 1
+          reg query "HKCU\Software\Classes\AtomEye.Configuration\shell\open\command" /ve || exit /b 1
+          reg query "HKCU\Software\Classes\AtomEye.Configuration\shell\open\command" /ve | findstr /c:"A.exe" || exit /b 1
+          reg query "HKCU\Software\Classes\.xyz\OpenWithProgids" /v AtomEye.Configuration || exit /b 1
+          reg query "HKCU\Software\Classes\.cfg\OpenWithProgids" /v AtomEye.Configuration || exit /b 1
+          call atomeye-register.cmd /u || exit /b 1
+          reg query "HKCU\Software\Classes\AtomEye.Configuration" >nul 2>nul && exit /b 1
+          reg query "HKCU\Software\Classes\.xyz\OpenWithProgids" /v AtomEye.Configuration >nul 2>nul && exit /b 1
+          exit /b 0
       - uses: actions/upload-artifact@v7
         with:
           name: atomeye-windows-${{ matrix.window_system }}
@@ -225,3 +242,48 @@ jobs:
         run: |
           tests/window.sh build/A
           python tests/test_process_window.py
+      # AtomEye.app: the viewer with the libraries it needs, to double-click
+      - name: Make AtomEye.app
+        if: matrix.window_system == 'sdl3'
+        run: |
+          brew install dylibbundler
+          version=$(meson introspect build --projectinfo | python -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+          tools/macos/make_app.sh build/A "$version" .
+          plutil -lint AtomEye.app/Contents/Info.plist
+          codesign --verify --deep --strict --verbose=2 AtomEye.app
+          otool -L AtomEye.app/Contents/MacOS/A
+          # nothing from Homebrew is needed any more
+          ! otool -L AtomEye.app/Contents/MacOS/A AtomEye.app/Contents/Frameworks/*.dylib | grep -E '/opt/homebrew|/usr/local/(opt|Cellar)'
+          # the viewer in the bundle works
+          mkdir app-test && cp tests/si.xyz tests/smoke.script app-test/
+          (cd app-test && ../AtomEye.app/Contents/MacOS/A -nowindow -f=smoke.script si.xyz:1 < /dev/null && test -s frame1.png)
+          ditto -c -k --keepParent AtomEye.app AtomEye-macos-$(uname -m).zip
+          ls -l AtomEye-macos-*.zip
+      - name: Open a document with AtomEye.app (informational)
+        if: matrix.window_system == 'sdl3'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          rm -f ~/Library/Logs/AtomEye.log
+          cp tests/si.xyz /tmp/opened-by-finder.xyz
+          open -n -a "$PWD/AtomEye.app" /tmp/opened-by-finder.xyz
+          for i in $(seq 1 30); do
+            grep -q 'opened-by-finder.xyz' ~/Library/Logs/AtomEye.log 2>/dev/null && break
+            sleep 1
+          done
+          cat ~/Library/Logs/AtomEye.log || true
+          pkill -x A || true
+          grep -q 'opened-by-finder.xyz' ~/Library/Logs/AtomEye.log
+          grep -q 'Si .* 64 ' ~/Library/Logs/AtomEye.log
+      - uses: actions/upload-artifact@v7
+        if: matrix.window_system == 'sdl3'
+        with:
+          name: atomeye-macos-app
+          path: AtomEye-macos-*.zip
+          if-no-files-found: error
+      - name: Attach to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.window_system == 'sdl3'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sh .github/release.sh AtomEye-macos-*.zip

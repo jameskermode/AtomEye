@@ -788,6 +788,44 @@ bool treatevent (int iw)
 #endif
 
 
+/* Where a new window looks from: the whole cell seen along z, in */
+/* parallel projection if there are few atoms.                     */
+void first_viewpoint (int iw)
+{
+    double tmp[3];
+    tmp[0] = 0.5 * (MAX(fabs(H[0][0]), fabs(H[1][0])) + fabs(H[2][0]));
+    tmp[1] = 0.5 * (MAX(fabs(H[0][1]), fabs(H[1][1])) + fabs(H[2][1]));
+    tmp[2] = MAX(tmp[0], tmp[1]) /
+        TAN(AX_3D_DEF_VIEW_ANGLE_IN_DEGREE*INITIAL_VIEW_RATIO/2.);
+    V3EQV(cm, AX_3D[iw].x);
+    AX_3D[iw].x[2] = -tmp[2] +
+        ((H[0][2] < 0)?1:0) * H[0][2] +
+        ((H[1][2] < 0)?1:0) * H[1][2] +
+        ((H[2][2] < 0)?1:0) * H[2][2];
+    look_at_the_anchor(iw);
+    if (np < 256) perspective_to_parallel(iw);
+    return;
+} /* end first_viewpoint() */
+
+
+/* The first configuration after the placeholder that is shown when */
+/* the viewer is started without one: seen as if started with it.   */
+void first_view_again (int iw)
+{
+    n[iw].anchor = -1;
+    V3EQV (cm, n[iw].hook);
+    n[iw].xtal_mode = guess_to_be_PBC;
+    V3ZERO (n[iw].xtal_origin);
+    if (n[iw].parallel_projection)
+    {
+        AX_3D[iw].k /= PARALLEL_AMP;
+        n[iw].parallel_projection = 0;
+    }
+    first_viewpoint (iw);
+    return;
+} /* end first_view_again() */
+
+
 void thread_start (void *icopy)
 {
     int iw,i,j;
@@ -863,27 +901,7 @@ void thread_start (void *icopy)
     }
     else
     {
-        tmp[0] = 0.5 * (MAX(fabs(H[0][0]), fabs(H[1][0])) + fabs(H[2][0]));
-        tmp[1] = 0.5 * (MAX(fabs(H[0][1]), fabs(H[1][1])) + fabs(H[2][1]));
-        tmp[2] = MAX(tmp[0], tmp[1]) /
-            TAN(AX_3D_DEF_VIEW_ANGLE_IN_DEGREE*INITIAL_VIEW_RATIO/2.);
-        /* V3CROSS (H[0], H[1], normal); */
-        /* V3normalize (normal); */
-        /* if (V3DOT(normal, H[2]) > 0) V3NeG(normal); */
-        /* V3MUL(tmp[2], normal, AX_3D[iw].x); */
-        /* V3ADDmuLmuL(0.5, H[0], 0.5, H[1], AX_3D[iw].x); */
-        /* V3ADDmuL(); */
-        /* V3ASSIGN(0.5,0.5, */
-        /* -0.5*MAX(V3LENGTH(H[0]),V3LENGTH(H[1])) / V3LENGTH(H[2]) / */
-        /* TAN(AX_3D_DEF_VIEW_ANGLE_IN_DEGREE*INITIAL_VIEW_RATIO/2.), */
-        /* tmp); */
-        V3EQV(cm, AX_3D[iw].x);
-        AX_3D[iw].x[2] = -tmp[2] +
-            ((H[0][2] < 0)?1:0) * H[0][2] +
-            ((H[1][2] < 0)?1:0) * H[1][2] +
-            ((H[2][2] < 0)?1:0) * H[2][2];
-        look_at_the_anchor(iw);
-        if (np < 256) perspective_to_parallel(iw);
+        first_viewpoint (iw);
         /* apply the colour patch file named after the configuration */
         Config_to_3D_Bonds_after_load (iw);
 #ifndef ATOMEYE_LIB
@@ -1028,6 +1046,16 @@ int main (int argc, char *argv[])
     strcpy (config_fname, argv[1]);
     strcpy (xterm_identifier, argv[2]);
     redirect_stderr_to (wOpen(argv[3]));
+#endif
+#ifdef AX_BACKEND_SDL3
+    /* Started as an application with a document (macOS: from the      */
+    /* Finder) and not from a terminal: the document comes as an event. */
+    /* The launcher of the application bundle asks for this, saying how */
+    /* long to wait for it, in milliseconds.                            */
+    if ( getenv("ATOMEYE_WAIT_FOR_FILE") &&
+         !strcmp(config_fname, "/dev/null") )
+        AXB_initial_file (config_fname, sizeof(config_fname),
+                          atoi(getenv("ATOMEYE_WAIT_FOR_FILE")));
 #endif
     /* host:path or a URL: a copy is fetched and shown (remote.c) */
     if (Remote_localize(config_fname, sizeof(config_fname)) < 0)

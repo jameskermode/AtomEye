@@ -404,6 +404,10 @@ void AXB_next_event (struct AXB_Window *w, XEvent *event);
 /* Make AXB_next_event() return an Expose event; callable from any thread */
 void AXB_wake (struct AXB_Window *w);
 void AXB_set_title (struct AXB_Window *w, const char *title);
+#ifdef AX_BACKEND_SDL3
+/* a document that started the program and comes as an event (macOS) */
+int AXB_initial_file (char *name, int size, int milliseconds);
+#endif
 void AXB_get_size (struct AXB_Window *w, int *width, int *height);
 void AXB_resize (struct AXB_Window *w, int width, int height);
 void AXB_raise (struct AXB_Window *w);

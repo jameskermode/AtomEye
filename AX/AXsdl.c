@@ -23,6 +23,7 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_timer.h>
 
 #define AXB_QUEUE_SIZE 256
 
@@ -342,6 +343,34 @@ void AXB_next_event (struct AXB_Window *w, XEvent *event)
     w->count--;
     return;
 } /* end AXB_next_event() */
+
+
+/* A document the program was started with that comes as an event     */
+/* and not as an argument: on macOS, what was double-clicked in the     */
+/* Finder or dropped on the application's icon. Waits up to so many     */
+/* milliseconds for one; TRUE if there was. Call it from the thread     */
+/* that will open the window, before that.                              */
+int AXB_initial_file (char *name, int size, int milliseconds)
+{
+    SDL_Event e;
+    Uint64 until;
+    if (!AXB_init()) return (0);
+    until = SDL_GetTicks() + (Uint64) ((milliseconds > 0) ? milliseconds : 0);
+    do
+    {
+        SDL_PumpEvents();
+        while (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_EVENT_DROP_FILE,
+                              SDL_EVENT_DROP_FILE) > 0)
+            if (e.drop.data && *e.drop.data)
+            {
+                strncpy (name, e.drop.data, size-1);
+                name[size-1] = '\0';
+                return (1);
+            }
+        SDL_Delay (10);
+    } while (SDL_GetTicks() < until);
+    return (0);
+} /* end AXB_initial_file() */
 
 
 void AXB_wake (struct AXB_Window *w)
