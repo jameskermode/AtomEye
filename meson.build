@@ -21,9 +21,15 @@ deps = [
   dependency('libpng'),
   dependency('libjpeg'),
   dependency('zlib'),
-  # only the spline interpolation headers are needed to compile
-  dependency('gsl').partial_dependency(compile_args: true, includes: true),
 ]
+
+# GSL is only used by the spline routines in Scalar, which the viewer does
+# not call, so only its headers matter and it can be left out altogether.
+gsl_dep = dependency('gsl', required: get_option('gsl'))
+if gsl_dep.found()
+  deps += gsl_dep.partial_dependency(compile_args: true, includes: true)
+  add_project_arguments('-DHAVE_GSL', language: 'c')
+endif
 
 # Window system backend; see AX/AX.h and AX/AXcompat.h
 backend = get_option('window_system')
@@ -43,41 +49,60 @@ add_project_arguments(backend_args, language: 'c')
 # GPL, which matters when binaries are redistributed, e.g. in wheels.
 line_editor = get_option('line_editor')
 editor_dep = dependency('', required: false)
-if line_editor != 'readline'
-  editor_dep = dependency('libedit', required: false)
-  if not editor_dep.found()
-    editor_dep = cc.find_library('edit', has_headers: ['editline/readline.h'],
-                                 required: line_editor == 'libedit')
-  endif
-  if editor_dep.found()
-    line_editor = 'libedit'
-    add_project_arguments('-DHAVE_LIBEDIT', language: 'c')
-  endif
-endif
-if not editor_dep.found()
-  line_editor = 'readline'
-  # Homebrew's readline is keg-only, so point PKG_CONFIG_PATH at
-  # $(brew --prefix readline)/lib/pkgconfig there.
-  editor_dep = dependency('readline', required: false)
-  if not editor_dep.found()
-    editor_dep = cc.find_library('readline', has_headers: ['readline/readline.h'])
-  endif
-endif
-deps += editor_dep
-
-# LAPACK/BLAS for the dense eigensolvers in VecMat
-if host_machine.system() == 'darwin'
-  deps += dependency('appleframeworks', modules: ['Accelerate'])
+if line_editor == 'none'
+  # plain line input from IO/lineedit.c
+  add_project_arguments('-DAX_NO_LINE_EDITOR', language: 'c')
 else
-  lapack_dep = dependency('lapack', required: false)
-  if not lapack_dep.found()
-    lapack_dep = cc.find_library('lapack')
+  if line_editor != 'readline'
+    editor_dep = dependency('libedit', required: false)
+    if not editor_dep.found()
+      editor_dep = cc.find_library('edit', has_headers: ['editline/readline.h'],
+                                   required: line_editor == 'libedit')
+    endif
+    if editor_dep.found()
+      line_editor = 'libedit'
+      add_project_arguments('-DHAVE_LIBEDIT', language: 'c')
+    endif
   endif
-  blas_dep = dependency('blas', required: false)
-  if not blas_dep.found()
-    blas_dep = cc.find_library('blas')
+  if not editor_dep.found()
+    line_editor = 'readline'
+    # Homebrew's readline is keg-only, so point PKG_CONFIG_PATH at
+    # $(brew --prefix readline)/lib/pkgconfig there.
+    editor_dep = dependency('readline', required: false)
+    if not editor_dep.found()
+      editor_dep = cc.find_library('readline', has_headers: ['readline/readline.h'])
+    endif
   endif
-  deps += [lapack_dep, blas_dep]
+  deps += editor_dep
+endif
+
+# LAPACK is used for 3x3 symmetric eigenproblems (and by matrix routines in
+# VecMat that the viewer does not call). Without it a built-in routine
+# takes over.
+lapack_opt = get_option('lapack')
+have_lapack = false
+if not lapack_opt.disabled()
+  if host_machine.system() == 'darwin'
+    lapack_deps = [dependency('appleframeworks', modules: ['Accelerate'], required: lapack_opt)]
+  else
+    lapack_dep = dependency('lapack', required: false)
+    if not lapack_dep.found()
+      lapack_dep = cc.find_library('lapack', required: lapack_opt)
+    endif
+    blas_dep = dependency('blas', required: false)
+    if not blas_dep.found()
+      blas_dep = cc.find_library('blas', required: lapack_opt)
+    endif
+    lapack_deps = [lapack_dep, blas_dep]
+  endif
+  have_lapack = true
+  foreach d : lapack_deps
+    have_lapack = have_lapack and d.found()
+  endforeach
+  if have_lapack
+    deps += lapack_deps
+    add_project_arguments('-DHAVE_LAPACK', language: 'c')
+  endif
 endif
 
 # ---------------------------------------------------- Extended XYZ (optional)
@@ -195,7 +220,7 @@ test('smoke', smoke,
 # pseudo-terminal (so not on Windows).
 if have_extxyz and host_machine.system() != 'windows'
   test('terminal', import('python').find_installation('python3'),
-    args: [files('tests/test_terminal.py'), viewer],
+    args: [files('tests/test_terminal.py'), viewer, line_editor],
     timeout: 120,
   )
 endif
@@ -271,6 +296,8 @@ endif
 summary({
   'Window system backend': backend,
   'Line editor': line_editor,
+  'LAPACK': have_lapack,
+  'GSL splines': gsl_dep.found(),
   'Extended XYZ (extxyz)': have_extxyz,
   'Python module': get_option('python').enabled(),
 }, bool_yn: true)

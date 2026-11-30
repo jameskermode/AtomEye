@@ -30,7 +30,23 @@
 #include <sys/resource.h>
 /* Line editing for the command prompt: BSD libedit through its */
 /* readline-compatible interface, or GNU readline.              */
-#ifdef HAVE_LIBEDIT
+#if defined(AX_NO_LINE_EDITOR)
+/* No line-editing library (e.g. in a WebAssembly build): lineedit.c  */
+/* has plain replacements for the few readline calls that are used.  */
+typedef void rl_vcpfunc_t (char *);
+typedef char *rl_compentry_func_t (const char *, int);
+typedef char **rl_completion_func_t (const char *, int, int);
+extern char *rl_readline_name;
+extern rl_completion_func_t *rl_attempted_completion_function;
+char *readline (const char *prompt);
+void add_history (const char *line);
+int rl_initialize (void);
+void rl_redisplay (void);
+void rl_callback_handler_install (const char *prompt, rl_vcpfunc_t *handler);
+void rl_callback_handler_remove (void);
+void rl_callback_read_char (void);
+char **rl_completion_matches (const char *text, rl_compentry_func_t *entry);
+#elif defined(HAVE_LIBEDIT)
 #include <editline/readline.h>
 #else
 #include <readline/readline.h>
