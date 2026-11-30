@@ -1,7 +1,8 @@
 name: wheels
 
 # Builds binary wheels with cibuildwheel (configured in pyproject.toml) and
-# uploads them as workflow artifacts. Nothing is published.
+# uploads them as workflow artifacts, and to the GitHub release when run for
+# a version tag. Nothing is published on PyPI.
 on:
   push:
     branches: [master]
@@ -13,6 +14,8 @@ jobs:
   wheels:
     name: wheels (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write   # to attach the wheels to a release
     strategy:
       fail-fast: false
       matrix:
@@ -80,3 +83,12 @@ jobs:
         with:
           name: ${{ env.BUNDLE }}
           path: ${{ env.BUNDLE }}.tar.gz
+      # On a version tag, the files are attached to the GitHub release of
+      # that name (whichever workflow gets there first creates it).
+      - name: Attach to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sh .github/release.sh wheelhouse/*.whl $(ls *.tar.gz 2>/dev/null)

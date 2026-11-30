@@ -3,6 +3,7 @@ name: build
 on:
   push:
     branches: [master]
+    tags: ["v*"]
   pull_request:
 
 jobs:
@@ -74,6 +75,8 @@ jobs:
   windows:
     name: windows (${{ matrix.window_system }})
     runs-on: windows-latest
+    permissions:
+      contents: write   # to attach the viewer to a release
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -144,6 +147,13 @@ jobs:
           cp build/A.exe atomeye-windows/
           ldd build/A.exe | grep -i '/ucrt64/' | awk '{print $3}' | xargs -I{} cp {} atomeye-windows/
           ls -l atomeye-windows
+          cp tests/si.xyz atomeye-windows/example.xyz
+          printf '%s\r\n' 'AtomEye viewer for Windows, built from https://github.com/jameskermode/AtomEye' \
+            '' 'Unpack anywhere and, in a terminal in this folder, run:   A.exe example.xyz' \
+            'Commands can be typed in the terminal; the mouse and keys work in the window.' > atomeye-windows/README.txt
+          mv atomeye-windows atomeye-windows-x86_64
+          zip -r atomeye-windows-x86_64.zip atomeye-windows-x86_64
+          mv atomeye-windows-x86_64 atomeye-windows
       - name: Run it outside MSYS2
         shell: cmd
         run: |
@@ -155,6 +165,15 @@ jobs:
         with:
           name: atomeye-windows-${{ matrix.window_system }}
           path: atomeye-windows
+      # On a version tag, the files are attached to the GitHub release of
+      # that name (whichever workflow gets there first creates it).
+      - name: Attach to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.window_system == 'sdl3'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sh .github/release.sh atomeye-windows-x86_64.zip
 
   macos:
     name: macos (${{ matrix.window_system }})

@@ -1,0 +1,23 @@
+Builds for trying AtomEye out. Nothing here is on PyPI.
+
+| You want | Download | Then |
+| --- | --- | --- |
+| The viewer on Linux | `atomeye-linux-x86_64.tar.gz` or `atomeye-linux-aarch64.tar.gz` | unpack; `./A example.xyz`. Needs glibc 2.28 or later and the X11 libraries. |
+| The viewer on Windows | `atomeye-windows-x86_64.zip` | unpack; in a terminal in that folder, `A.exe example.xyz` |
+| The viewer and Python module on Linux or macOS (Apple silicon) | the `atomeye-…whl` for your Python version and platform | `pip install <file>.whl`; `atomeye file.xyz`, or from Python `ase.visualize.view(atoms, viewer="atomeye")` |
+| The notebook widget (marimo, Jupyter; any platform) | `atomeye_widget-…-py3-none-any.whl` | `pip install <file>.whl`; `from atomeye_widget import AtomEyeWidget` |
+| The viewer for a web page | `atomeye-core.mjs` | see `wasm/README.md` |
+
+The viewer also runs in the browser, with nothing to install:
+<https://jameskermode.github.io/AtomEye/viewer.html> (on its own) and
+<https://jameskermode.github.io/AtomEye/> (in a marimo notebook, with ASE).
+
+Mouse and keys: drag to rotate, Shift-drag to translate, wheel or right-drag
+to move in and out, right-click an atom for information; `b` bonds,
+`k` coordination colouring, `Delete`/`Insert` next/previous frame.
+
+Known gaps: on Windows there is no Python extension module, line editing
+at the prompt or `-listen`/`-c`; on macOS only one in-process viewer per
+Python session (the default subprocess viewer has no such limit); the
+macOS wheel is for the macOS version of the build machine or later.
+Please report problems at <https://github.com/jameskermode/AtomEye/issues>.
