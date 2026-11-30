@@ -63,9 +63,9 @@ with sync_playwright() as p:
     pg.set_viewport_size({"width": 820, "height": 1180})
     pg.wait_for_timeout(500)
     check("turning the screen resizes the view", pg.evaluate("[viewer.width, viewer.height]") == [820, 1180])
-    pg.set_viewport_size({"width": 2048, "height": 1366})
+    pg.set_viewport_size({"width": 3000, "height": 2000})
     pg.wait_for_timeout(500)
-    check("a screen larger than the viewer can draw is filled by enlarging", pg.evaluate("[viewer.width, viewer.height, document.getElementById('view').clientWidth]") == [1536, 1025, 2048])
+    check("a screen larger than the viewer can draw is filled by enlarging", pg.evaluate("[viewer.width, viewer.height, document.getElementById('view').clientWidth]") == [2560, 1707, 3000])
     pg.set_viewport_size({"width": 1180, "height": 820})
     pg.wait_for_timeout(500)
     hs = [pg.evaluate(HASH)]
@@ -92,8 +92,21 @@ with sync_playwright() as p:
     hs = [pg.evaluate(HASH)]
 
     # frames, commands, output
-    pg.tap("#next"); changed("next frame")
+    count = lambda: pg.evaluate("document.getElementById('count').textContent")
+    check("the frames of the file are counted", count() == "1/2" and not pg.evaluate("document.getElementById('frames').hidden"))
+    pg.tap("#next"); changed("next frame"); check("is the second of two", count() == "2/2")
+    pg.tap("#next"); pg.wait_for_timeout(200); check("which is the last", count() == "2/2" and pg.evaluate(HASH) == hs[-1])
     pg.tap("#previous"); changed("previous frame")
+    pg.evaluate("() => { const s = document.getElementById('slider'); s.value = 1; s.dispatchEvent(new Event('input', {bubbles: true})); }")
+    changed("the slider"); check("goes to a frame", count() == "2/2")
+    pg.tap("#play"); pg.wait_for_timeout(700)
+    seen = set()
+    for i in range(8): seen.add(count()); pg.wait_for_timeout(70)
+    check("Play runs through the frames, round and round", seen == {"1/2", "2/2"} and pg.evaluate("document.getElementById('play').textContent") == "Stop")
+    pg.tap("#play"); pg.wait_for_timeout(300); before = count(); pg.wait_for_timeout(400)
+    check("until stopped", count() == before)
+    pg.tap("#previous"); pg.tap("#previous"); pg.wait_for_timeout(300); hs = [pg.evaluate(HASH)]
+    pg.tap("#next"); changed("next frame again")
     pg.tap("#console")
     pg.fill("#command", "rotate 0 0.2"); pg.press("#command", "Enter")
     changed("a typed command")
@@ -126,6 +139,39 @@ with sync_playwright() as p:
     pg.wait_for_timeout(500)
     check("a file that cannot be read is reported", "bad.xyz" in pg.evaluate("document.getElementById('toast').textContent") and "error" in pg.evaluate("document.getElementById('toast').className"))
     check("and the viewer carries on", pg.evaluate("viewer.command('rotate 0 0.1')") == "")
+
+    # other formats, packed files, and a file per frame
+    import gzip
+    tests = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests")
+    data = lambda name: open(os.path.join(tests, name), "rb").read()
+    upload = lambda *files: (pg.set_input_files("#file", [{"name": n, "mimeType": "application/octet-stream", "buffer": b_} for n, b_ in files]), pg.wait_for_timeout(600))
+    log = lambda: pg.evaluate("document.getElementById('log').textContent")
+    upload(("fe.cfg", data("fe.cfg")))
+    check("a CFG file", pg.title() == "fe.cfg - AtomEye" and "Ju Li's CFG format" in log() and pg.evaluate("document.getElementById('frames').hidden"))
+    upload(("water.pdb", data("water.pdb")))
+    check("a PDB file", pg.title() == "water.pdb - AtomEye" and "Protein Data Bank" in log())
+    upload(("si.xyz.gz", gzip.compress(data("si.xyz"))))
+    check("a gzipped file", pg.title() == "si.xyz - AtomEye" and count() == "1/2")
+    upload(("a.cfg.bz2", b"BZh9"))
+    check("other packing is explained", "unpack it first" in pg.evaluate("document.getElementById('toast').textContent") and pg.title() == "si.xyz - AtomEye")
+    frames = data("si.xyz").split(b"\n"); half = len(frames) // 2
+    one, two = b"\n".join(frames[:half]) + b"\n", b"\n".join(frames[half:])
+    upload(("run10.xyz", two), ("run9.xyz", one), ("run100.cfg", data("fe.cfg")))
+    check("several files are a sequence, in the order of their numbers", pg.title() == "run9.xyz + 2 - AtomEye" and count() == "1/3")
+    first = pg.evaluate(HASH)
+    pg.tap("#next"); pg.wait_for_timeout(300); second = pg.evaluate(HASH)
+    pg.tap("#next"); pg.wait_for_timeout(300)
+    check("of which each is a frame", count() == "3/3" and len({first, second, pg.evaluate(HASH)}) == 3 and "Ju Li's CFG format" in log().split("run")[-1][-3000:])
+
+    # a file shared to the installed application (Android)
+    pg.goto(base); started()
+    pg.wait_for_function("navigator.serviceWorker.controller !== null", timeout=30000)
+    pg.evaluate("""async (text) => { const form = new FormData(); form.append('file', new File([text], 'shared.pdb'));
+      const r = await fetch('./share', { method: 'POST', body: form, redirect: 'manual' }); return r.type; }""", data("water.pdb").decode())
+    pg.goto(base + "?shared"); started()
+    check("a shared file is shown", pg.title() == "shared.pdb - AtomEye" and pg.evaluate("location.search") == "")
+    pg.goto(base + "?shared"); started()
+    check("once", pg.title() == "demo.xyz - AtomEye")
 
     # files from elsewhere
     pg.goto(base + "?url=" + elsewhere + "demo.xyz&frame=1&commands=toggle_bond_mode;rotate%200%200.3")
@@ -169,6 +215,16 @@ with sync_playwright() as p:
         except Exception as e:
             check("it starts without a network (%s)" % str(e).split("\n")[0], False)
     if shot: pg.screenshot(path=shot)
+    if os.environ.get("BROWSER") != "webkit":
+        srv2 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=site))
+        threading.Thread(target=srv2.serve_forever, daemon=True).start()
+        hi = b.new_context(viewport={"width": 1024, "height": 768}, device_scale_factor=2, has_touch=True)
+        pg2 = hi.new_page()
+        pg2.goto("http://127.0.0.1:%d/" % srv2.server_address[1])
+        pg2.wait_for_function("window.viewer && window.viewer.width > 0 && document.title !== 'AtomEye'", timeout=60000)
+        pg2.wait_for_timeout(500)
+        check("on a screen with two pixels to the point, the view is drawn with all of them", pg2.evaluate("[viewer.width, viewer.height, document.getElementById('view').clientWidth]") == [2048, 1536, 1024])
+        if shot: pg2.screenshot(path=shot.replace(".png", "-2x.png"))
     check("no errors on the page", not errors)
     if errors: print(errors)
     b.close()

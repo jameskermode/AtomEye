@@ -16,7 +16,7 @@ const stage = fs.mkdtempSync(path.join(build, "wasm-test-"));
 fs.copyFileSync(path.join(here, "atomeye.js"), path.join(stage, "atomeye.mjs"));
 fs.copyFileSync(path.join(build, "atomeye-core.mjs"),
                 path.join(stage, "atomeye-core.mjs"));
-const { createViewer, keysym, parseKey } =
+const { createViewer, keysym, parseKey, countFrames } =
   await import(url.pathToFileURL(path.join(stage, "atomeye.mjs")).href);
 
 let failures = 0;
@@ -192,6 +192,30 @@ check("still alive", viewer.command("rotate 1 0.2") === "" && drawn(viewer.pixel
   let threw = "";
   try { await createViewer({ xyz: "rubbish\n", onPrint: () => {} }); } catch (e) { threw = e.message; }
   check("createViewer fails on an unreadable file", /no frames found/.test(threw), threw);
+}
+
+// the other formats the viewer reads, told by the name of the file
+{
+  const cfg = fs.readFileSync(path.join(here, "..", "tests", "fe.cfg"));
+  const pdb = fs.readFileSync(path.join(here, "..", "tests", "water.pdb"), "utf8");
+  const lines = [];
+  const v = await createViewer({ xyz: cfg, name: "fe.cfg", width: 300, height: 200,
+                                 onPrint: (line) => lines.push(line) });
+  check("a CFG file (as bytes)", lines.some((l) => /Ju Li's CFG format/.test(l)) &&
+        lines.some((l) => /Fe\s+26\s.*\s54\s/.test(l)) && drawn(v.pixels()) > 1000);
+  const fe = v.pixels();
+  lines.length = 0;
+  check("a PDB file", v.load(pdb, 0, "water.pdb") === "" &&
+        lines.some((l) => /Protein Data Bank/.test(l)) && different(fe, v.pixels()) > 1000);
+  check("which has one frame", v.frame(0) === "" && /one frame/.test(v.frame(1)));
+  check("and Extended XYZ again", v.load(xyz, 1) === "" && v.frame(0) === "");
+  check("counting frames", countFrames(xyz) === 2 && countFrames("") === 0 &&
+        countFrames("rubbish\n") === 0 && countFrames("\n" + xyz.trimEnd()) === 2 &&
+        countFrames("1\ncomment\nSi 0 0 0") === 1 && countFrames("3\ncomment\nSi 0 0 0\n") === 0);
+  let times = 0;
+  const timed = await createViewer({ xyz, width: 300, height: 200, onDraw: (ms) => { if (ms >= 0) times++; } });
+  timed.command("rotate 0 0.2");
+  check("onDraw reports each time the view is drawn", times >= 1);
 }
 
 viewer.destroy();

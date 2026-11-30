@@ -319,6 +319,30 @@ function createHelp(canvas, onClose, onKey) {
 
 const WORK = "/work";
 
+// The number of frames in Extended XYZ text (each: a line with the
+// number of atoms, a comment line, and a line per atom).
+export function countFrames(xyz) {
+  let frames = 0, at = 0;
+  // move past a line; false if there was none left
+  const skip = () => {
+    if (at >= xyz.length) return false;
+    const end = xyz.indexOf("\n", at);
+    at = end < 0 ? xyz.length : end + 1;
+    return true;
+  };
+  for (;;) {
+    let start = at;
+    while (skip() && !xyz.slice(start, at).trim()) start = at;
+    const line = xyz.slice(start, at).trim();
+    if (!/^\d+$/.test(line)) break;
+    let lines = parseInt(line, 10) + 1;  // the comment and the atoms
+    while (lines > 0 && skip()) lines--;
+    if (lines > 0) break;  // cut short
+    frames++;
+  }
+  return frames;
+}
+
 // What a new viewer does first, as a script of AtomEye commands (as the
 // desktop viewer runs ~/.A): atoms at a third of their usual size and
 // bonds drawn, so that the structure can be seen straight away rather
@@ -333,6 +357,7 @@ toggle_bond_mode
 //             else works (pixels(), command(), ...), e.g. under Node
 //   xyz       extended XYZ text of one or more frames to start with
 //   frame     which frame to show first (default 0)
+//   name      a file name for it, if it is in another format: see load()
 //   startup   AtomEye commands to run first (default DEFAULT_STARTUP:
 //             smaller atoms, bonds shown; "" for AtomEye's own defaults)
 //   width, height   size in pixels (default 600 x 450)
@@ -345,6 +370,8 @@ toggle_bond_mode
 //   onFile    (name, bytes) => ..., called with each file the viewer
 //             writes (capture_png and the like), which is then removed;
 //             without it they stay to be read with readFile()
+//   onDraw    called with the time in ms it took, each time the view
+//             has been drawn again
 //   onStop    called with the reason when the viewer has stopped other
 //             than in load() or command(), which return it
 //   animate   run the frame loop with requestAnimationFrame (default: yes
@@ -402,9 +429,9 @@ export async function createViewer(options = {}) {
       restarting = boot().then(() => {
         restarting = null;
         if (good && !destroyed) {
-          const { data, frame } = good;
+          const { data, frame, name } = good;
           try {
-            begin(writeConfig(data), frame);
+            begin(target(writeConfig(data, name), frame), frame);
           } catch (err) {
             good = null;
           }
@@ -413,8 +440,12 @@ export async function createViewer(options = {}) {
     return message;
   }
 
+  const hasFrames = (path) => /\.(ext)?xyz$/i.test(path);
+  // what to ask the viewer for: a frame of an Extended XYZ file
+  const target = (path, frame) => hasFrames(path) ? `${path}:${frame}` : path;
+
   // Start the program with its first configuration.
-  function begin(path, frame) {
+  function begin(path) {
     core._atomeye_wasm_resize(width, height);
     const startup = typeof options.startup === "string"
       ? options.startup : DEFAULT_STARTUP;
@@ -423,7 +454,7 @@ export async function createViewer(options = {}) {
       core.FS.writeFile(`${WORK}/startup`, startup.trim() + "\n");
       args.push(`-f=${WORK}/startup`);
     }
-    core.callMain([...args, `${path}:${frame}`]);
+    core.callMain([...args, path]);
     if (core._atomeye_wasm_step() < 0)
       throw new Error("AtomEye could not read the configuration");
     // the startup script runs a command per step: finish it before
@@ -448,9 +479,14 @@ export async function createViewer(options = {}) {
     }
   }
 
-  function writeConfig(xyz) {
-    const path = `${WORK}/config${serial++}.xyz`;
-    core.FS.writeFile(path, xyz);
+  // The viewer tells the format of a file by its name: .xyz and .extxyz
+  // are Extended XYZ, .pdb is Protein Data Bank, anything else Ju Li's
+  // CFG. Only Extended XYZ files have frames.
+  function writeConfig(data, name) {
+    const dot = name.lastIndexOf(".");
+    const suffix = dot >= 0 ? name.slice(dot + 1).replace(/[^A-Za-z0-9]/g, "") : "";
+    const path = `${WORK}/config${serial++}.${suffix || "cfg"}`;
+    core.FS.writeFile(path, data);
     if (current) {
       try { core.FS.unlink(current); } catch (e) { /* already gone */ }
     }
@@ -478,12 +514,15 @@ export async function createViewer(options = {}) {
     context.putImageData(image, 0, 0);
   }
 
+  const now = () => (typeof performance !== "undefined" ? performance.now() : 0);
   function stepNow() {
-    const before = core._atomeye_wasm_frame();
+    const before = core._atomeye_wasm_frame(), t0 = now();
     core._atomeye_wasm_step();
+    const changed = core._atomeye_wasm_frame() !== before;
     draw();
+    if (changed && options.onDraw) options.onDraw(now() - t0);
     deliverFiles();
-    return core._atomeye_wasm_frame() !== before;
+    return changed;
   }
 
   const BUSY = "AtomEye is starting again; try in a moment";
@@ -495,29 +534,33 @@ export async function createViewer(options = {}) {
     // started again after something it could not cope with.
     get ready() { return restarting || Promise.resolve(); },
 
-    // Show (a frame of) new extended XYZ text. Returns "" or an error;
-    // after an error the viewer shows what it showed before, though it
-    // may have had to start again for that (see ready).
-    load(xyz, frame = 0) {
+    // Show a new configuration: the text (or bytes) of a file, and for
+    // Extended XYZ which frame of it. The name says what format it is in,
+    // as for the desktop viewer: .xyz or .extxyz (the default), .pdb, or
+    // anything else for Ju Li's CFG. Returns "" or an error; after an
+    // error the viewer shows what it showed before, though it may have
+    // had to start again for that (see ready).
+    load(data, frame = 0, name = "config.xyz") {
       if (restarting) return BUSY;
       printed = [];
       let message = "";
       try {
-        const path = writeConfig(xyz);
+        const path = target(writeConfig(data, name), frame);
         if (started) {
-          message = runCommand(`load_config ${path}:${frame}`);
+          message = runCommand(`load_config ${path}`);
           stepNow();
-        } else begin(path, frame);
+        } else begin(path);
       } catch (e) {
         return stopped(e);
       }
-      if (!message) good = { data: xyz, frame };
+      if (!message) good = { data, frame, name };
       return message;
     },
 
     // Show another frame of the text passed to load().
     frame(index) {
       if (!started) return restarting ? BUSY : "nothing is loaded";
+      if (!hasFrames(current)) return index ? "this file has one frame only" : "";
       const message = viewer.command(`load_config ${current}:${index}`);
       if (!message && good && started) good.frame = index;
       return message;
@@ -701,7 +744,8 @@ export async function createViewer(options = {}) {
             gesture.distance /= PINCH_STEP;
           }
         } else if (!gesture && touches.size === 1) {
-          if (press && Math.hypot(x - press.x, y - press.y) > SLOP) cancelPress();
+          const scale = canvas.width / (canvas.getBoundingClientRect().width || canvas.width);
+          if (press && Math.hypot(x - press.x, y - press.y) > SLOP * scale) cancelPress();
           core._atomeye_wasm_mouse(0, x, y, 1, 1, m, t);
         }
       } else {
@@ -767,7 +811,8 @@ export async function createViewer(options = {}) {
   }
 
   if (options.xyz) {
-    const message = viewer.load(options.xyz, options.frame || 0);
+    const message = viewer.load(options.xyz, options.frame || 0,
+                                options.name || "config.xyz");
     if (message) throw new Error(message);
   }
   return viewer;

@@ -141,7 +141,12 @@ picture of the view.
   Chrome or Edge (Android, desktop) choose "Install app". It then starts
   like any other application, full screen, and works offline.
 - *Open a file* from the device with **Open**, or by dropping it on the
-  page.
+  page: Extended XYZ, CFG or PDB, gzipped or not. Several files chosen
+  together are shown as a sequence, a frame each. Installed on Android,
+  AtomEye is also offered when a file is shared from another application.
+- *Frames:* a slider and **Play** appear when there is more than one.
+- The view is drawn at the full resolution of the screen, and at a lower
+  one if that proves too slow for a large configuration.
 - *Open a file from the web* with **URL**, or by putting its address in
   the link: `.../app/?url=https://.../file.xyz&frame=3&commands=toggle_bond_mode`.
   Such a link can be shared; whoever follows it sees the same
