@@ -1,0 +1,199 @@
+project('atomeye', 'c',
+  version: '3.1.0.dev0',
+  meson_version: '>=1.1.0',
+  default_options: [
+    # The code predates C99 in places and typedefs its own `bool`, which is
+    # a keyword in C23 (the default from GCC 15), so pin the standard.
+    'c_std=gnu99',
+    'buildtype=release',
+    'warning_level=0',
+  ],
+)
+
+cc = meson.get_compiler('c')
+fs = import('fs')
+
+# ---------------------------------------------------------------- dependencies
+
+deps = [
+  dependency('threads'),
+  cc.find_library('m', required: false),
+  dependency('x11'),
+  dependency('xext'),
+  dependency('xpm'),
+  dependency('libpng'),
+  dependency('libjpeg'),
+  dependency('zlib'),
+  # only the spline interpolation headers are needed to compile
+  dependency('gsl').partial_dependency(compile_args: true, includes: true),
+]
+
+# readline has a pkg-config file on most systems; Homebrew's is keg-only, so
+# point PKG_CONFIG_PATH at $(brew --prefix readline)/lib/pkgconfig there.
+readline_dep = dependency('readline', required: false)
+if not readline_dep.found()
+  readline_dep = cc.find_library('readline', has_headers: ['readline/readline.h'])
+endif
+deps += readline_dep
+
+# LAPACK/BLAS for the dense eigensolvers in VecMat
+if host_machine.system() == 'darwin'
+  deps += dependency('appleframeworks', modules: ['Accelerate'])
+else
+  lapack_dep = dependency('lapack', required: false)
+  if not lapack_dep.found()
+    lapack_dep = cc.find_library('lapack')
+  endif
+  blas_dep = dependency('blas', required: false)
+  if not blas_dep.found()
+    blas_dep = cc.find_library('blas')
+  endif
+  deps += [lapack_dep, blas_dep]
+endif
+
+# ---------------------------------------------------- Extended XYZ (optional)
+# Built from the libAtoms/extxyz git submodule:
+#   git submodule update --init --recursive
+
+extxyz_opt = get_option('extxyz')
+have_extxyz = false
+if not extxyz_opt.disabled()
+  have_sources = fs.exists('extxyz/libextxyz/extxyz.c') and fs.exists('extxyz/libcleri/src/cleri.c')
+  if not have_sources and extxyz_opt.enabled()
+    error('extxyz sources not found: run `git submodule update --init --recursive`')
+  endif
+  pcre2_dep = dependency('libpcre2-8', required: extxyz_opt)
+  # the key=value grammar is generated at build time with pyleri
+  grammar_python = import('python').find_installation('python3', modules: ['pyleri'], required: extxyz_opt)
+  have_extxyz = have_sources and pcre2_dep.found() and grammar_python.found()
+endif
+
+if have_extxyz
+  extxyz_grammar = custom_target('extxyz_kv_grammar',
+    input: 'extxyz/python/extxyz/extxyz_kv_grammar.py',
+    output: ['extxyz_kv_grammar.c', 'extxyz_kv_grammar.h'],
+    command: [grammar_python, files('tools/gen_extxyz_grammar.py'), '@INPUT@', '@OUTDIR@'],
+  )
+
+  cleri_names = [
+    'choice', 'cleri', 'dup', 'expecting', 'grammar', 'keyword', 'kwcache',
+    'list', 'node', 'olist', 'optional', 'parse', 'prio', 'ref', 'regex',
+    'repeat', 'rule', 'sequence', 'this', 'token', 'tokens', 'version',
+  ]
+  extxyz_src = files(
+    'extxyz/libextxyz/extxyz.c',
+    'extxyz/libextxyz/extxyz_dispatch.c',
+    'extxyz/libextxyz/fast_format.c',
+  )
+  foreach name : cleri_names
+    extxyz_src += files('extxyz/libcleri/src' / name + '.c')
+  endforeach
+
+  extxyz_inc = include_directories('extxyz/libextxyz', 'extxyz/libcleri/inc')
+  extxyz_lib = static_library('extxyz',
+    extxyz_src, extxyz_grammar,
+    include_directories: extxyz_inc,
+    c_args: ['-DPCRE2_CODE_UNIT_WIDTH=8'],
+    dependencies: [pcre2_dep],
+    pic: true,
+  )
+  deps += declare_dependency(
+    link_with: extxyz_lib,
+    include_directories: extxyz_inc,
+    sources: extxyz_grammar[1],
+    compile_args: ['-DHAVE_EXTXYZ'],
+    dependencies: [pcre2_dep],
+  )
+endif
+
+# --------------------------------------------------------------------- sources
+
+subdir('Timer')
+subdir('IO')
+subdir('Scalar')
+subdir('VecMat')
+subdir('VecMat3')
+subdir('Atoms')
+subdir('AX')
+subdir('A3')
+
+# The sources include each other's headers as <IO.h>, "Atoms.h" and so on.
+core_src = timer_src + io_src + scalar_src + vecmat_src + vecmat3_src + atoms_src + ax_src
+core_inc = [timer_inc, io_inc, scalar_inc, vecmat_inc, vecmat3_inc, atoms_inc, ax_inc]
+
+# -------------------------------------------------------- standalone viewer, A
+
+core_lib = static_library('atomeyecore',
+  core_src,
+  include_directories: core_inc,
+  dependencies: deps,
+)
+
+viewer = executable('A',
+  viewer_src,
+  include_directories: core_inc + [viewer_inc],
+  c_args: ['-DUSE_CUI'],
+  link_with: core_lib,
+  dependencies: deps,
+  install: true,
+)
+
+# ----------------------------------------------------------------------- tests
+
+# The tests need an X display and are skipped without one; use e.g.
+#   xvfb-run -a meson test -C build
+smoke = find_program('tests/smoke.sh')
+test('smoke', smoke,
+  args: [viewer, have_extxyz ? 'extxyz' : 'no-extxyz'],
+  workdir: meson.current_build_dir(),
+  timeout: 120,
+)
+
+# --------------------------------------------- library mode and Python module
+# The same sources compiled with -DATOMEYE_LIB give a viewer that is driven
+# through the C API in A3/atomeyelib.h rather than from a terminal.
+
+if get_option('python').enabled()
+  py = import('python').find_installation(pure: false)
+  numpy_dep = dependency('numpy')
+
+  core_lib_embedded = static_library('atomeyecore_embedded',
+    core_src,
+    include_directories: core_inc,
+    c_args: ['-DATOMEYE_LIB'],
+    dependencies: deps,
+    pic: true,
+  )
+  viewer_lib_embedded = static_library('AtomEye',
+    viewer_src,
+    include_directories: core_inc + [viewer_inc],
+    c_args: ['-DATOMEYE_LIB', '-DUSE_CUI'],
+    dependencies: deps,
+    pic: true,
+  )
+
+  atomeye_ext = py.extension_module('_atomeye',
+    'Python/atomeyemodule.c',
+    include_directories: core_inc + [viewer_inc],
+    c_args: ['-DATOMEYE_LIB'],
+    link_with: [viewer_lib_embedded, core_lib_embedded],
+    dependencies: deps + [numpy_dep],
+    # Python's headers want C11; this file has no `bool` clash under it
+    override_options: ['c_std=gnu11'],
+    install: true,
+    install_tag: 'python-runtime',
+  )
+  py.install_sources('Python/atomeye.py')
+
+  test('ase', py,
+    args: [files('tests/test_ase.py')],
+    env: {'PYTHONPATH': meson.current_build_dir() + ':' + meson.current_source_dir() / 'Python'},
+    depends: atomeye_ext,
+    timeout: 300,
+  )
+endif
+
+summary({
+  'Extended XYZ (extxyz)': have_extxyz,
+  'Python module': get_option('python').enabled(),
+}, bool_yn: true)

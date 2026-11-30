@@ -1,0 +1,6 @@
+resize 400 400
+capture_png frame1.png
+load_config_first
+aux_property_coloring 0
+capture_png frame0_force.png
+quit

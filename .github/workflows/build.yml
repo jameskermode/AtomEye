@@ -1,0 +1,73 @@
+name: build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    env:
+      CC: ${{ matrix.cc }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libx11-dev libxext-dev libxpm-dev \
+            libpng-dev libjpeg-dev libreadline-dev libgsl-dev liblapack-dev \
+            libblas-dev libpcre2-dev xvfb
+          pip install meson ninja pyleri numpy ase
+      - name: Configure
+        run: meson setup build -Dpython=enabled -Dextxyz=enabled
+      - name: Build
+        run: meson compile -C build
+      - name: Test
+        shell: bash
+        run: |
+          set -o pipefail
+          xvfb-run -a meson test -C build --print-errorlogs | tee test.out
+          # the tests skip themselves without a display: make sure both ran
+          grep -Eq '^Ok: +2' test.out
+      - name: Install with pip and test the installed module
+        run: |
+          pip install .
+          cd tests && xvfb-run -a python test_ase.py
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install dependencies
+        run: |
+          # X11 client libraries from Homebrew are enough to build;
+          # running the viewer needs an X server such as XQuartz.
+          brew install pkgconf libx11 libxext libxpm gsl libpng jpeg-turbo readline pcre2
+          pip install meson ninja pyleri numpy ase
+      - name: Configure
+        run: |
+          # readline and jpeg-turbo are keg-only in Homebrew
+          export PKG_CONFIG_PATH="$(brew --prefix readline)/lib/pkgconfig:$(brew --prefix jpeg-turbo)/lib/pkgconfig"
+          meson setup build -Dpython=enabled -Dextxyz=enabled
+      - name: Build
+        run: meson compile -C build
+      - name: Check binary and module
+        run: |
+          file build/A && otool -L build/A
+          # no X server on the runner, so only check that the module imports
+          PYTHONPATH=build:Python python -c "import atomeye, _atomeye; print(_atomeye.__file__)"

@@ -1,0 +1,23 @@
+[build-system]
+build-backend = "mesonpy"
+requires = ["meson-python>=0.15", "meson>=1.1", "numpy>=2.0", "pyleri"]
+
+[project]
+name = "atomeye"
+description = "Python bindings to the AtomEye atomistic configuration viewer"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["numpy"]
+dynamic = ["version"]
+authors = [{ name = "James Kermode" }]
+
+[project.optional-dependencies]
+ase = ["ase"]
+
+[project.urls]
+Homepage = "https://github.com/jameskermode/AtomEye"
+
+[tool.meson-python.args]
+# the wheel holds only the Python module, not the standalone `A` binary
+setup = ["-Dpython=enabled"]
+install = ["--tags=python-runtime"]

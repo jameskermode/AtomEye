@@ -605,6 +605,10 @@ bool color_encode_auxiliary (int iw)
          OUW(n[iw].auxiliary_idx-CONFIG_MAX_AUXILIARY,MAX_GEO_MEASURES) )
     {
         printf ("Auxiliary %d is not available.\n", n[iw].auxiliary_idx);
+        /* e.g. a newly loaded configuration lacks this property: do not */
+        /* stay in auxiliary mode pointing at data that does not exist   */
+        if (n[iw].color_mode == COLOR_MODE_AUXILIARY)
+            return (assign_normal_color(iw));
         return (FALSE);
     }
     n[iw].color_mode = COLOR_MODE_AUXILIARY;

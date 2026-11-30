@@ -1,0 +1,3 @@
+[submodule "extxyz"]
+	path = extxyz
+	url = https://github.com/libAtoms/extxyz.git

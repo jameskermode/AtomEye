@@ -10,19 +10,12 @@
 
 #include "Atoms.h"
 
-#ifdef HAVE_NETCDF
-#include <netcdf.h>
-#define netcdf_check(s) if ((retval = (s))) pe("NetCDF Error: %s %d %s\n", __FILE__, __LINE__, nc_strerror(retval));
-#endif
 #include <sys/stat.h>
 
 #define N_A 6.0221479e23
 #define ELEM_CHARGE 1.60217653e-19
 #define MASS_CONVERT 1.0e7 / (N_A * ELEM_CHARGE)
 
-#ifdef HAVE_LIBATOMS
-#include "libatoms.h"
-#endif
 
 
 /****************************************************/
@@ -2759,9 +2752,7 @@ int Config_Load (char *fname, FILE *info, Alib_Declare_Config)
         {
             if (strstr(p, "pdb") || strstr(p, "PDB"))
 	      goto PDB;
-#ifdef HAVE_LIBATOMS
-	    if (strstr(p, "nc") || strstr(p, "NC"))
-	      goto NETCDF;
+#ifdef HAVE_EXTXYZ
 	    if (strstr(p, "xyz") || strstr(p, "XYZ"))
 	      goto XYZ;
 #endif
@@ -2769,9 +2760,7 @@ int Config_Load (char *fname, FILE *info, Alib_Declare_Config)
         else {
 	  if (strstr(q, "pdb") || strstr(q, "PDB"))
             goto PDB;
-#ifdef HAVE_LIBATOMS
-	  if (strstr(q, "nc") || strstr(q, "NC"))
-	    goto NETCDF;
+#ifdef HAVE_EXTXYZ
 	  if (strstr(q, "xyz") || strstr(q, "XYZ"))
 	    goto XYZ;
 #endif
@@ -2784,257 +2773,144 @@ int Config_Load (char *fname, FILE *info, Alib_Declare_Config)
     Fprintf(info, "should be Protein Data Bank format.\n\n");
     Config_load_from_pdb(fname, info, Config_Alib_to_Alib);
     return(CONFIG_PDB_LOADED);
-#ifdef HAVE_LIBATOMS
- NETCDF:
+#ifdef HAVE_EXTXYZ
  XYZ:
-    Fprintf(info, "calling Config_load_libatoms_filename\n\n");
-    Config_load_libatoms_filename(fname, info, Config_Alib_to_Alib);
+    Fprintf(info, "should be Extended XYZ format.\n\n");
+    Config_load_extxyz_filename(fname, info, Config_Alib_to_Alib);
     return(CONFIG_CFG_LOADED); // We want folding into primitive cell, not bounding box
 #endif    
 } /* end Config_Load() */
 
-#ifdef HAVE_LIBATOMS
-void Config_load_libatoms(fortran_t *params, fortran_t *properties, double lattice[3][3], int n_atom, FILE *info, Alib_Declare_Config)
+static Config_property *Config_find_property
+(int n_property, Config_property *property, char *name)
 {
-  int i,n, entry_count,j,k, species_idx, pos_idx;
-  M3 g;
-  double x[3], sp[3];
-  int n_property, naux, mass_aux_index = -1;
-  char property_name[C_KEY_LEN];
-  int error = 0, type, shape[2], have_atom_types;
-  void *data;
+    int i;
+    for (i=0; i<n_property; i++)
+        if (!strcmp(property[i].name, name)) return(property+i);
+    return(NULL);
+} /* end Config_find_property() */
 
-  Config_free_auxiliary();
+#define CONFIG_PROPERTY_VALUE(p,i,j) \
+  (((p)->type == CONFIG_PROPERTY_REAL) ? \
+   ((double *)(p)->data)[(i)*(p)->ncols+(j)] : \
+   (double)((int *)(p)->data)[(i)*(p)->ncols+(j)])
 
-  Fprintf(info, "Config_load_libatoms: got %d atoms\n", n_atom);
-  
-  *np = n_atom;
-  // Reallocate to correct size
-  Config_realloc (Config_Alib_to_Alib);
-
-  for (i=0; i<3; i++)
-    for (j=0; j<3; j++)
-      H[i][j] = lattice[i][j];
-  M3inv (H,g);
-
-  // No velocities
-  for (n=0; n < *np; n++)
-    V3ZERO (&((*s1)[DIMENSION*n]));
-
-  // Process properties
-  CONFIG_num_auxiliary = 0;
-  dictionary_get_n(properties, &n_property);
-  error = ERROR_NONE;
-  have_atom_types = 0;
-  for (i=1; i <= n_property; i++) {
-    dictionary_query_index(properties, &i, property_name, &type, shape, &data, &error, C_KEY_LEN);
-    if (error != ERROR_NONE) pe("error querying properties entry %d", i);
-
-    // null-terminate the Fortran string
-    property_name[C_KEY_LEN-1] = '\0';
-    if (strchr(property_name, ' ') == NULL)
-      pe("property name %s not terminated with blank", property_name);
-    *strchr(property_name, ' ') = '\0';
-
-    // Positions
-    if (strcmp(property_name, "pos") == 0) {
-      for (n=0; n < *np; n++) {
-	// Convert to fractional coordinates
-	V3mulM3(&REAL_A2(data, shape, 0, n),g,sp);
-	(*s)[3*n]   = sp[0]; 
-	(*s)[3*n+1] = sp[1]; 
-	(*s)[3*n+2] = sp[2];
-      }
-      continue;
-    }
-
-    // Z
-    if (strcmp(property_name, "Z") == 0) {
-      for (n=0; n < *np; n++)
-	safe_symbol(ATOM_SYMBOL(INTEGER_A(data, n)),SYMBOL(n));
-      have_atom_types = 1;
-    }
-
-    // Species
-    if (strcmp(property_name, "species") == 0) {
-      for (n=0; n < *np; n++)
-	safe_symbol(&CHAR_A(data, shape, 0, n),SYMBOL(n));
-      have_atom_types = 1;
-    }
-
-    // Auxiliary properties
-    switch(type) {
-    case(T_REAL_A):
-    case(T_INTEGER_A):
-    case(T_LOGICAL_A):
-      if (CONFIG_num_auxiliary == CONFIG_MAX_AUXILIARY) {
-	Fprintf(info,"Config_load: Warning CONFIG_MAX_AUXILIARY = %d exceeded, skipping remaining properties\n", 
-		CONFIG_MAX_AUXILIARY);
-	CONFIG_num_auxiliary = CONFIG_MAX_AUXILIARY;
-	goto LA_AUX_PROPS_DONE;
-      }
-      strcpy(CONFIG_auxiliary_name[CONFIG_num_auxiliary], property_name);
-      REALLOC (Config_load, CONFIG_auxiliary[CONFIG_num_auxiliary], *np, double);
-      
-      if (type == T_REAL_A)
-	memcpy(CONFIG_auxiliary[CONFIG_num_auxiliary], data, *np*sizeof(double));
-      else if (type == T_INTEGER_A || type == T_LOGICAL_A)
-	for (n=0; n<*np; n++)
-	  *(CONFIG_auxiliary[CONFIG_num_auxiliary]+n) = (double)INTEGER_A(data, n);
-
-      CONFIG_num_auxiliary++;
-      break;
-
-    case(T_INTEGER_A2):
-    case(T_REAL_A2):
-      for (j=0; j < shape[0]; j++) {
-	if (CONFIG_num_auxiliary == CONFIG_MAX_AUXILIARY) {
-	  Fprintf(info,"Config_load: Warning CONFIG_MAX_AUXILIARY = %d exceeded, skipping remaining properties\n", 
-		  CONFIG_MAX_AUXILIARY);
-	  CONFIG_num_auxiliary = CONFIG_MAX_AUXILIARY;
-	  goto LA_AUX_PROPS_DONE;
-	}
-	sprintf(CONFIG_auxiliary_name[CONFIG_num_auxiliary], "%s%d", property_name, j);
-	REALLOC (Config_load, CONFIG_auxiliary[CONFIG_num_auxiliary], *np, double);
-
-	if (type == T_REAL_A2)
-	  for (n=0; n<*np; n++)
-	    *(CONFIG_auxiliary[CONFIG_num_auxiliary]+n) = REAL_A2(data, shape, j, n);
-	else if (type == T_INTEGER_A2)
-	  for (n=0; n<*np; n++)
-	    *(CONFIG_auxiliary[CONFIG_num_auxiliary]+n) = (double)INTEGER_A2(data, shape, j, n);
-
-	CONFIG_num_auxiliary++;
-      }
-      break;
-
-    case(T_CHAR_A):
-      break;
-
-    default:
-      pe("Unknown property type %d\n", type);
-    }
-  }
-
- LA_AUX_PROPS_DONE:
-  // Do we know the atom type?
-  if (!have_atom_types) {
-    pe("Could not identify atom types. NetCDF file contains neither 'species' nor 'Z' field.");
-  }
-
-  // Set the mass from symbol
-  for (i=0; i<*np; i++)
-    (*mass)[i] = ATOM_MASS_IN_AMU(Search_atom_by_symbol(SYMBOL(i)));
-
-  return;
-} /* end Config_load_libatoms() */
-
-void Config_load_libatoms_filename(char *fname, FILE *info, Alib_Declare_Config)
+int Config_load_arrays
+(int n_atom, double lattice[3][3], double *shift, int n_property,
+ Config_property *property, char *errmsg, FILE *info, Alib_Declare_Config)
 {
-  char *p, *q, *framestr, *nfname, buf1[CFG_LINESIZE], buf2[CFG_LINESIZE], 
-    buf3[CFG_LINESIZE], linebuffer[CFG_LINESIZE];
-  int netcdf, xyz, gotfilter;
-  int n_frame, n_atom, n_label, n_string, i;
-  static int frame;
-  fortran_t params[SIZEOF_FORTRAN_T], properties[SIZEOF_FORTRAN_T];
-  double lattice[3][3], cell_lengths[3], cell_angles[3];
-  int offset, inc,  error, range[2], cell_rotated;
+    int i, j, k, n;
+    Config_property *pos, *species, *Z, *p;
+    char sym[SYMBOL_SIZE], *str;
+    M3 g;
+    double x[3], sp[3];
 
-  xyz = 0;
-  netcdf = 0;
-  offset = 0;
-  error = 0;
-  dictionary_initialise(params);
-  dictionary_initialise(properties);
-    
-  p = strrchr(fname, '/');
-  if (p == NULL) p = fname;
-  q = strchr(p, '.');
-  if (q != NULL) {
-    if (strstr(q, "nc") || strstr(q, "NC"))
-      netcdf = 1;
-    if (strstr(q, "xyz") || strstr(q, "XYZ"))
-      xyz = 1;
-  }
-  if (!xyz && !netcdf) pe("Don't know how to read from file %s", fname);
-
-  strcpy(buf1, fname);
-  framestr = buf1;
-  nfname = strsep(&framestr, ":");
-  if (framestr == NULL) {
-    strcpy(buf2, "first");
-    framestr = buf2;
-  }
-
-  // Query file to find number of frames
-  if (xyz)
-    query_xyz(nfname, 1, 0, &n_frame, &n_atom,  &error);
-  else
-#ifdef HAVE_NETCDF
-    query_netcdf(nfname,  &n_frame, &n_atom, &n_label, &n_string, &error);
-#else
-    pe("NetCDF support not compiled in!");
-#endif
-  if (error != ERROR_NONE) c_error_abort_(NULL); //pe("error occured querying file %s", nfname);
-  
-  if (sscanf(framestr, "%d", &frame) == 1) {
-    // Check frame is in range
-    if ((frame < 0) || (frame >= n_frame)) {
-      pe("Config_load_libatoms_filename: frame should be in range 0 <= frame <= %d\n", n_frame-1);
+    /* validate everything first so that failure leaves the */
+    /* currently loaded configuration intact                */
+    pos = Config_find_property(n_property, property, "pos");
+    if ( (pos == NULL) || (pos->ncols != 3) ||
+         (pos->type == CONFIG_PROPERTY_STR) )
+    {
+        snprintf (errmsg, CONFIG_PROPERTY_ERRMSG_SIZE,
+                  "no 3-column numeric \"pos\" property");
+        return(-1);
     }
-  }
-  else if (strstr(framestr, "first")) {
-    frame = 0;
-  }
-  else if (strstr(framestr, "last")) {
-    frame = n_frame-1;
-  }
-  else if (strstr(framestr, "forward")) {
-    if (sscanf(framestr, "forward:%d", &inc) != 1) inc = 1;
-    if ((frame += inc) >= n_frame) frame = 0;
-  } else if (strstr(framestr, "backward")) {
-    if (sscanf(framestr, "backward:%d", &inc) != 1) inc = 1;
-    if ((frame -= inc) <= -1) frame = n_frame-1;
-  }
-  else if (strstr(framestr, "reload")) {
-    Fprintf(info, "Config_load_libatoms_filename: reloaded file, remaining at frame %d/%d\n", frame, n_frame);
-  }
-  else {
-    pe("Config_load_libatoms_filename: unknown framestr %s\n", framestr);
-  }
-
-  // Read all atoms 1..n_atom
-  range[0] = 0; range[1] = 0;
-
-  Fprintf(info, "Config_load_libatoms_filename: reading from \"%s\" frame %d\n", nfname, frame);
-
-  // Read the file into params, properties dictionaries
-  if (xyz)
-    read_xyz(nfname, params, properties, NULL, lattice, &n_atom, 1, frame, range, 0, 0, -1, NULL, &error);
-  else {
-#ifdef HAVE_NETCDF
-    read_netcdf(nfname, params, properties, NULL, lattice, cell_lengths, cell_angles, 
-		&cell_rotated, &n_atom, frame, 1, range, 0, 0.0, &error);
-    lattice_abc_to_xyz_(cell_lengths, cell_angles, lattice);
-    if (cell_rotated == 1) {
-      Fprintf(info, "WARNING: file has cell_rotated=1 but rotation not yet implemented\n");
+    species = Config_find_property(n_property, property, "species");
+    if ( species && ((species->type != CONFIG_PROPERTY_STR) ||
+                     (species->ncols != 1) || (species->width < 1)) )
+        species = NULL;
+    Z = Config_find_property(n_property, property, "Z");
+    if (Z && ((Z->type != CONFIG_PROPERTY_INT) || (Z->ncols != 1)))
+        Z = NULL;
+    if ((species == NULL) && (Z == NULL))
+    {
+        snprintf (errmsg, CONFIG_PROPERTY_ERRMSG_SIZE,
+                  "neither a string \"species\" nor an integer \"Z\" "
+                  "property");
+        return(-1);
     }
-#else
-    pe("NetCDF support not compiled in!");
-#endif
-  }
-  if (error != ERROR_NONE) c_error_abort_(NULL); //pe("error reading from  file %s", nfname);
+    if (n_atom < 1)
+    {
+        snprintf (errmsg, CONFIG_PROPERTY_ERRMSG_SIZE, "no atoms");
+        return(-1);
+    }
+    if (M3DETERMINANT(lattice) == 0)
+    {
+        snprintf (errmsg, CONFIG_PROPERTY_ERRMSG_SIZE, "singular lattice");
+        return(-1);
+    }
 
-  Config_load_libatoms(params, properties, lattice, n_atom, info, Config_Alib_to_Alib);
-  dictionary_finalise(params);
-  dictionary_finalise(properties);
+    Config_free_auxiliary();
+    Fprintf(info, "Config_load_arrays: got %d atoms\n", n_atom);
+    *np = n_atom;
+    Config_realloc (Config_Alib_to_Alib);
 
-  strcpy(fname, nfname);
-  sprintf(buf2, ":%%0%dd", (int)ceil(log10(n_frame)));
-  sprintf(buf1, buf2, frame);
-  strcat(fname, buf1);
-}
-#endif
+    for (i=0; i<3; i++)
+        for (j=0; j<3; j++)
+            H[i][j] = lattice[i][j];
+    M3inv (H,g);
+
+    for (n=0; n<n_atom; n++)
+    {
+        /* Convert to fractional coordinates; no velocities */
+        for (j=0; j<3; j++)
+            x[j] = CONFIG_PROPERTY_VALUE(pos,n,j) + (shift ? shift[j] : 0);
+        V3mulM3 (x,g,sp);
+        V3EQV (sp, &((*s)[DIMENSION*n]));
+        V3ZERO (&((*s1)[DIMENSION*n]));
+
+        /* Atom type: prefer "species", fall back to atomic number "Z" */
+        if (species)
+        {
+            str = (char *)species->data + (size_t)n * species->width;
+            for (k=0; (k<SYMBOL_SIZE-1) && (k<species->width) && str[k]; k++)
+                sym[k] = str[k];
+            for (; k<SYMBOL_SIZE; k++) sym[k] = EOS;
+            safe_symbol (sym, SYMBOL(n));
+        }
+        else
+        {
+            i = ((int *)Z->data)[n];
+            if ((i < 0) || (i > MENDELEYEV_MAX)) i = 0;
+            safe_symbol (ATOM_SYMBOL(i), SYMBOL(n));
+        }
+
+        /* Mass from the symbol; unknown symbols get element 0 */
+        for (i=MENDELEYEV_MAX; i>0; i--)
+            if (!strcasecmp(SYMBOL(n), ATOM_SYMBOL(i))) break;
+        (*mass)[n] = ATOM_MASS_IN_AMU(i);
+    }
+
+    for (k=0; k<n_property; k++)
+    {
+        p = property+k;
+        if ((p == pos) || (p->type == CONFIG_PROPERTY_STR)) continue;
+        for (j=0; j<p->ncols; j++)
+        {
+            if (CONFIG_num_auxiliary == CONFIG_MAX_AUXILIARY)
+            {
+                Fprintf(info, "Config_load_arrays: Warning "
+                        "CONFIG_MAX_AUXILIARY = %d exceeded, skipping "
+                        "remaining properties\n", CONFIG_MAX_AUXILIARY);
+                return(0);
+            }
+            if (p->ncols == 1)
+                snprintf (CONFIG_auxiliary_name[CONFIG_num_auxiliary],
+                          TERMSIZE, "%s", p->name);
+            else
+                snprintf (CONFIG_auxiliary_name[CONFIG_num_auxiliary],
+                          TERMSIZE, "%s%d", p->name, j);
+            REALLOC (Config_load_arrays,
+                     CONFIG_auxiliary[CONFIG_num_auxiliary], n_atom, double);
+            for (n=0; n<n_atom; n++)
+                CONFIG_auxiliary[CONFIG_num_auxiliary][n] =
+                    CONFIG_PROPERTY_VALUE(p,n,j);
+            CONFIG_num_auxiliary++;
+        }
+    }
+    return(0);
+} /* end Config_load_arrays() */
+
 
 #ifdef _CONFIG_TEST
 #define CONFIG_FILE "/tmp/aa"

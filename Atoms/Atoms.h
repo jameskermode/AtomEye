@@ -576,7 +576,36 @@ void Config_load (char *fname, FILE *info, Alib_Declare_Config);
 #define Config_LOAD(fname,Config_Alib_to_Alib) \
   Config_load(fname,stdout,Config_Alib_to_Alib)
 
-void Config_load_libatoms_filename(char *fname, FILE *info, Alib_Declare_Config);
+/* Load a configuration from per-atom arrays held in memory.  This is  */
+/* the common back end of the Extended XYZ reader and of the library   */
+/* interface used by the Python module.                                */
+#define CONFIG_PROPERTY_INT  1  /* int [n_atom*ncols]                 */
+#define CONFIG_PROPERTY_REAL 2  /* double [n_atom*ncols]              */
+#define CONFIG_PROPERTY_STR  3  /* char [n_atom*width], NUL padded    */
+#define CONFIG_PROPERTY_NAME_SIZE 64
+typedef struct
+{
+    char name[CONFIG_PROPERTY_NAME_SIZE];
+    int type;    /* one of CONFIG_PROPERTY_* */
+    int ncols;   /* number of columns; element (i,j) is data[i*ncols+j] */
+    int width;   /* bytes per string, CONFIG_PROPERTY_STR only */
+    void *data;
+} Config_property;
+/* Required: real "pos" with 3 columns (Cartesian, in A), and either a */
+/* string "species" or an integer "Z". All other integer and real      */
+/* properties become auxiliary properties, vectors as name0, name1...  */
+/* lattice[i][] is the i-th cell vector. shift (may be NULL) is added  */
+/* to every position. Returns 0 on success or -1 with a message in     */
+/* errmsg[CONFIG_PROPERTY_ERRMSG_SIZE] and the configuration untouched.*/
+#define CONFIG_PROPERTY_ERRMSG_SIZE 256
+int Config_load_arrays
+(int n_atom, double lattice[3][3], double *shift, int n_property,
+ Config_property *property, char *errmsg, FILE *info, Alib_Declare_Config);
+
+/* Load one frame from a (multi-frame) Extended XYZ file; Extxyz.c */
+#ifdef HAVE_EXTXYZ
+void Config_load_extxyz_filename(char *fname, FILE *info, Alib_Declare_Config);
+#endif
 
 #define CONFIG_PDB_LOADED  0
 #define CONFIG_CFG_LOADED  1

@@ -357,7 +357,7 @@ void geo_clear_has_evaluated_flags()
 } /* end geo_clear_has_evaluated_flags() */
 
 
-void geo_set_should_evaluate_flag (i)
+void geo_set_should_evaluate_flag (int i)
 {
     geolist[i].should_evaluate = 1;
     return;
