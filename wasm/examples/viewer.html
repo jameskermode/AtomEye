@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AtomEye</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 1rem auto; max-width: 46rem; padding: 0 0.75rem; color: #222; }
+  h1 { font-size: 1.3rem; margin: 0 0 0.4rem; }
+  canvas { display: block; max-width: 100%; height: auto; border: 1px solid #bbb; touch-action: none; outline: none; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.6rem 0; }
+  input[type=text] { flex: 1; min-width: 10rem; font: inherit; padding: 0.25rem 0.4rem; }
+  button, select { font: inherit; }
+  pre { background: #f4f4f4; padding: 0.5rem; overflow: auto; max-height: 14rem; font-size: 12px; white-space: pre-wrap; margin: 0.3rem 0; }
+  #errors { color: #a00000; background: #fff0f0; }
+  #errors:empty { display: none; }
+  table { border-collapse: collapse; font-size: 13px; }
+  td { padding: 0.1rem 0.6rem 0.1rem 0; vertical-align: top; }
+  .ok { color: #006400; } .bad { color: #a00000; font-weight: 600; }
+  small { color: #555; }
+</style>
+<script>
+// Shown on the page, since a phone or tablet has no console to look at.
+window.reportError_ = function (text) {
+  var box = document.getElementById("errors");
+  if (!box) { document.addEventListener("DOMContentLoaded", function () { window.reportError_(text); }); return; }
+  box.textContent += text + "\n";
+};
+window.addEventListener("error", function (e) {
+  var where = e.target && e.target !== window && (e.target.src || e.target.href);
+  window.reportError_(where ? "could not load " + where
+    : (e.message || "error") + (e.filename ? " (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : ""));
+}, true);
+window.addEventListener("unhandledrejection", function (e) {
+  window.reportError_("unhandled: " + (e.reason && (e.reason.stack || e.reason.message) || e.reason));
+});
+</script>
+</head>
+<body>
+<h1>AtomEye</h1>
+<p><small>The viewer on its own, as WebAssembly: no Python and no notebook
+(<a href="./">the marimo demo</a> has those).
+Drag to rotate, Shift-drag or two fingers to translate, wheel or pinch to move
+in and out, right-click or hold a finger on an atom for information about it.</small></p>
+
+<pre id="errors"></pre>
+<canvas id="view" width="600" height="450"></canvas>
+
+<div class="row">
+  <label>Open an Extended XYZ file <input type="file" id="file" accept=".xyz,.extxyz,text/plain"></label>
+  <button id="previous">&#9664; frame</button><button id="next">frame &#9654;</button>
+  <button id="bonds">bonds</button>
+  <select id="colour"><option value="normal_coloring">colour by element</option>
+    <option value="toggle_coordination_coloring">coordination</option></select>
+</div>
+<form class="row" id="command-form">
+  <input type="text" id="command" placeholder="AtomEye command, e.g. rotate 0 0.2" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <button>Run</button>
+</form>
+
+<details open><summary>AtomEye output</summary><pre id="log"></pre></details>
+<details open><summary>Diagnostics</summary>
+  <table id="diagnostics"></table>
+  <small>The last rows are what the marimo demo needs besides the viewer;
+  it can also be opened with <a href="./?debug">errors shown on the page</a>.</small>
+</details>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const diagnostics = $("diagnostics");
+function report(name, ok, detail = "") {
+  const row = diagnostics.insertRow();
+  row.insertCell().textContent = name;
+  const cell = row.insertCell();
+  cell.textContent = ok === null ? "…" : ok ? "ok" : "FAILED";
+  cell.className = ok === null ? "" : ok ? "ok" : "bad";
+  row.insertCell().textContent = detail;
+  return (ok2, detail2 = "") => {
+    cell.textContent = ok2 ? "ok" : "FAILED";
+    cell.className = ok2 ? "ok" : "bad";
+    row.cells[2].textContent = detail2;
+  };
+}
+
+report("browser", true, navigator.userAgent);
+report("WebAssembly", typeof WebAssembly === "object");
+report("secure context", window.isSecureContext, location.protocol);
+
+const lines = [];
+let viewer = null;
+const started = report("viewer", null, "loading");
+try {
+  const t0 = performance.now();
+  const { createViewer } = await import("./atomeye.js");
+  const xyz = await (await fetch("./demo.xyz")).text();
+  viewer = await createViewer({
+    canvas: $("view"), xyz, width: 600, height: 450,
+    onPrint: (line) => {
+      lines.push(line);
+      if (lines.length > 300) lines.splice(0, lines.length - 300);
+      $("log").textContent = lines.join("\n");
+      $("log").scrollTop = $("log").scrollHeight;
+    },
+  });
+  window.viewer = viewer;
+  started(true, `started in ${Math.round(performance.now() - t0)} ms, ${viewer.width} x ${viewer.height}`);
+} catch (e) {
+  started(false, String(e && (e.stack || e.message) || e));
+}
+
+const run = (line) => {
+  if (!viewer) return;
+  const message = viewer.command(line);
+  if (message) window.reportError_(`${line}: ${message}`);
+};
+$("command-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  run($("command").value);
+});
+$("next").addEventListener("click", () => run("load_config_forward"));
+$("previous").addEventListener("click", () => run("load_config_backward"));
+$("bonds").addEventListener("click", () => run("toggle_bond_mode"));
+$("colour").addEventListener("change", (e) => run(e.target.value));
+$("file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file || !viewer) return;
+  const message = viewer.load(await file.text());
+  if (message) window.reportError_(`${file.name}: ${message}`);
+});
+
+// What the marimo demo needs on top of this: a module worker, and Python
+// and its packages from two other sites.
+async function reachable(name, url, options) {
+  const done = report(name, null, url);
+  try {
+    const response = await fetch(url, { cache: "no-store", ...options });
+    done(response.ok || response.type === "opaque",
+         `${url} (${response.type === "opaque" ? "reachable" : response.status})`);
+  } catch (e) {
+    done(false, `${url}: ${e.message || e}`);
+  }
+}
+{
+  const done = report("module worker", null);
+  try {
+    const source = "import('data:text/javascript,export default 1').then(() => postMessage('ok'), (e) => postMessage(String(e)))";
+    const worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })), { type: "module" });
+    const timer = setTimeout(() => done(false, "no answer"), 5000);
+    worker.onmessage = (e) => { clearTimeout(timer); done(e.data === "ok", e.data === "ok" ? "" : e.data); worker.terminate(); };
+    worker.onerror = (e) => { clearTimeout(timer); done(false, e.message || "worker error"); };
+  } catch (e) {
+    done(false, String(e));
+  }
+}
+reachable("this site", "./public/wheel.txt");
+reachable("Pyodide (jsDelivr)", "https://cdn.jsdelivr.net/npm/pyodide/package.json");
+reachable("PyPI", "https://pypi.org/pypi/marimo/json");
+reachable("PyPI files", "https://files.pythonhosted.org/", { mode: "no-cors" });
+try {
+  const done = report("storage", null);
+  const estimate = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null;
+  localStorage.setItem("atomeye-test", "1");
+  localStorage.removeItem("atomeye-test");
+  done(true, estimate ? `quota ${Math.round(estimate.quota / 1e6)} MB` : "localStorage works");
+} catch (e) {
+  report("storage", false, String(e));
+}
+</script>
+</body>
+</html>

@@ -29,7 +29,9 @@ Extended XYZ text. The package also registers itself as an ASE viewer:
 The mouse and keyboard work as in AtomEye on the desktop: drag to rotate,
 Shift-drag to translate, wheel or right-drag to move in and out,
 right-click an atom for information about it (shown under "AtomEye
-output"), and, after clicking on the view to give it the keyboard, the
+output"); on a touch screen, one finger rotates, two
+fingers translate, pinching moves in and out and holding a finger still
+on an atom gives the information, and, after clicking on the view to give it the keyboard, the
 usual keys (`b` bonds, `k` coordination colouring, `Delete`/`Insert` next
 and previous frame, ...).
 

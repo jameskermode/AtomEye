@@ -48,3 +48,35 @@ jobs:
         with:
           name: wheels-${{ matrix.os }}
           path: wheelhouse/*.whl
+      # The viewer on its own, for use without Python: the binary and the
+      # libraries bundled with it in the wheel, which run on any Linux with
+      # glibc 2.28 or later (X11 itself comes from the system).
+      - name: Standalone viewer bundle
+        if: runner.os == 'Linux'
+        run: |
+          arch=$(uname -m)
+          wheel=$(ls wheelhouse/*.whl | head -n 1)
+          bundle=atomeye-linux-$arch
+          mkdir -p "$bundle"
+          python -m zipfile -e "$wheel" unpacked
+          # the binary finds its libraries in ../../atomeye.libs
+          mkdir -p "$bundle/atomeye"
+          cp -r unpacked/atomeye/bin "$bundle/atomeye/"
+          cp -r unpacked/atomeye.libs "$bundle/"
+          chmod +x "$bundle/atomeye/bin/A"
+          ln -s atomeye/bin/A "$bundle/A"
+          cp tests/si.xyz "$bundle/example.xyz"
+          printf '%s\n' 'AtomEye viewer for Linux, built from https://github.com/jameskermode/AtomEye' \
+            '' 'Unpack anywhere and run:   ./A example.xyz' \
+            'Needs glibc 2.28 or later and the X11 libraries (libX11, libXext).' > "$bundle/README.txt"
+          tar czf "$bundle.tar.gz" "$bundle"
+          # try it from the archive, offscreen
+          mkdir try && tar xzf "$bundle.tar.gz" -C try
+          cp tests/smoke.script try/
+          (cd try && "./$bundle/A" -nowindow -f=smoke.script "$bundle/example.xyz:1" < /dev/null > log 2>&1 && test -s frame1.png) || { cat try/log; exit 1; }
+          echo "BUNDLE=$bundle" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: ${{ env.BUNDLE }}
+          path: ${{ env.BUNDLE }}.tar.gz
