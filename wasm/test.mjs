@@ -1,0 +1,131 @@
+// Tests of the WebAssembly viewer, run under Node (no canvas):
+//   node wasm/test.mjs <directory with atomeye-core.mjs> [directory for output]
+// With an output directory, the frame drawn by a fixed sequence of
+// commands is written there as raw R,G,B,A bytes (frame-WxH.rgba) for
+// tests/compare_frames.py to compare with the native viewer.
+import fs from "node:fs";
+import path from "node:path";
+import url from "node:url";
+
+const here = path.dirname(url.fileURLToPath(import.meta.url));
+const build = path.resolve(process.argv[2] || ".");
+const outdir = process.argv[3] ? path.resolve(process.argv[3]) : null;
+
+// atomeye.js imports ./atomeye-core.mjs: put the two side by side
+const stage = fs.mkdtempSync(path.join(build, "wasm-test-"));
+fs.copyFileSync(path.join(here, "atomeye.js"), path.join(stage, "atomeye.mjs"));
+fs.copyFileSync(path.join(build, "atomeye-core.mjs"),
+                path.join(stage, "atomeye-core.mjs"));
+const { createViewer, keysym } =
+  await import(url.pathToFileURL(path.join(stage, "atomeye.mjs")).href);
+
+let failures = 0;
+function check(name, ok, detail = "") {
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? "  (" + detail + ")" : ""}`);
+  if (!ok) failures++;
+}
+function different(a, b) {
+  if (a.length !== b.length) return a.length / 4;
+  let n = 0;
+  for (let i = 0; i < a.length; i += 4)
+    if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++;
+  return n;
+}
+function drawn(p) {  // pixels that are not the white background
+  let n = 0;
+  for (let i = 0; i < p.length; i += 4)
+    if (p[i] !== 255 || p[i + 1] !== 255 || p[i + 2] !== 255) n++;
+  return n;
+}
+
+const xyz = fs.readFileSync(path.join(here, "..", "tests", "si.xyz"), "utf8");
+const printed = [], questions = [];
+const viewer = await createViewer({
+  xyz, width: 400, height: 300,
+  onPrint: (line) => printed.push(line),
+  prompt: (question, answer) => { questions.push(question); return null; },
+});
+const core = viewer.core;
+
+check("starts and draws", viewer.width === 400 && viewer.height === 300 &&
+      drawn(viewer.pixels()) > 5000, `${drawn(viewer.pixels())} pixels drawn`);
+check("reads extended XYZ", printed.some((l) => /got 64 atoms/.test(l)));
+check("nothing to do when idle", viewer.step() === false);
+
+// commands
+check("unknown command is reported", viewer.command("no_such_command") === "unknown command");
+let before = viewer.pixels();
+check("rotate command", viewer.command("rotate 0 0.3") === "" &&
+      different(before, viewer.pixels()) > 1000);
+const reference = viewer.pixels();
+if (outdir) {
+  fs.mkdirSync(outdir, { recursive: true });
+  fs.writeFileSync(path.join(outdir, "frame-400x300.rgba"), reference);
+}
+
+// the mouse: drag with the left button rotates
+before = viewer.pixels();
+core._atomeye_wasm_mouse(1, 200, 150, 1, 1, 0, 1000);
+core._atomeye_wasm_mouse(0, 230, 160, 1, 1, 0, 1016);
+core._atomeye_wasm_mouse(0, 260, 170, 1, 1, 0, 1032);
+check("drag repaints", viewer.step() === true && different(before, viewer.pixels()) > 1000);
+core._atomeye_wasm_mouse(2, 260, 170, 1, 0, 0, 1048);
+viewer.step();
+before = viewer.pixels();
+core._atomeye_wasm_mouse(0, 300, 200, 1, 0, 0, 1100);
+check("moving without a button does nothing", viewer.step() === false);
+
+// the wheel moves the viewpoint
+core._atomeye_wasm_wheel(200, 150, 1, 0, 2000);
+check("wheel repaints", viewer.step() === true && different(before, viewer.pixels()) > 1000);
+
+// keys: Delete shows the next frame of the file, Insert the previous
+printed.length = 0;
+core._atomeye_wasm_key(keysym("Delete"), 0, 3000);
+viewer.step();
+check("Delete loads the next frame", printed.some((l) => /frame 1 of 2/.test(l)),
+      printed.find((l) => /frame \d of/.test(l)) || "");
+check("frame() loads a frame by number", viewer.frame(0) === "" &&
+      printed.some((l) => /frame 0 of 2/.test(l)));
+
+// a key whose command asks for an argument: the page is asked
+before = viewer.pixels();
+core._atomeye_wasm_key(keysym("KeyD"), 0, 4000);
+viewer.step();
+check("commands can ask for arguments", questions.length === 1, questions[0] || "");
+
+// colouring by a per-atom property
+before = viewer.pixels();
+check("colour by property", viewer.command("aux_property_coloring 0") === "" &&
+      different(before, viewer.pixels()) > 1000);
+
+// captures land in the in-memory filesystem
+viewer.command("capture_png shot.png");
+const png = viewer.readFile("shot.png");
+check("capture_png", png.length > 1000 && png[1] === 0x50 && png[2] === 0x4e && png[3] === 0x47,
+      `${png.length} bytes`);
+
+// resizing
+viewer.resize(320, 240);
+check("resize", viewer.width === 320 && viewer.height === 240 &&
+      viewer.pixels().length === 4 * 320 * 240 && drawn(viewer.pixels()) > 3000);
+
+// another configuration
+printed.length = 0;
+const water = `3
+Lattice="8 0 0 0 8 0 0 0 8" Properties=species:S:1:pos:R:3 pbc="T T T"
+O 4.0 4.0 4.0
+H 4.76 4.59 4.0
+H 3.24 4.59 4.0
+`;
+check("load another configuration", viewer.load(water) === "" &&
+      printed.some((l) => /got 3 atoms/.test(l)) && drawn(viewer.pixels()) > 100);
+
+// no windows to close or open in a browser
+check("close is refused", /not supported/.test(viewer.command("close")));
+check("still alive", viewer.command("rotate 1 0.2") === "" && drawn(viewer.pixels()) > 100);
+
+viewer.destroy();
+fs.rmSync(stage, { recursive: true, force: true });
+console.log(failures ? `${failures} test(s) failed` : "all tests passed");
+process.exit(failures ? 1 : 0);

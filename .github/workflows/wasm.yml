@@ -1,0 +1,65 @@
+name: wasm
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+env:
+  EMSDK_VERSION: "7.0.1"
+
+jobs:
+  wasm:
+    name: WebAssembly viewer and notebook widget
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libpng-dev libjpeg-dev libpcre2-dev
+          pip install meson ninja pyleri pillow playwright build pytest \
+            anywidget numpy ase
+      - name: Install the Emscripten SDK
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+      - name: Build the viewer and the widget bundle
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          wasm/build.sh build-wasm
+      - name: Test under Node
+        run: node wasm/test.mjs build-wasm wasm-out
+      - name: Build the native viewer to compare with
+        run: |
+          meson setup build-native -Dwindow_system=none -Dline_editor=none \
+            -Dlapack=disabled -Dgsl=disabled -Dextxyz=enabled
+          meson compile -C build-native
+          meson test -C build-native --print-errorlogs
+      - name: Compare frames with the native viewer
+        run: python wasm/compare_frames.py build-native/A wasm-out/frame-400x300.rgba
+      - name: Test in headless Chrome
+        run: python wasm/test_browser.py build-wasm
+      - name: Build and test the widget package
+        run: |
+          python -m build --wheel wasm/python
+          pip install wasm/python/dist/*.whl
+          cd wasm/python/tests && python -m pytest -v -rs .
+          unzip -l ../dist/*.whl | grep -q 'atomeye_widget/static/widget.js'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atomeye-wasm
+          path: |
+            build-wasm/atomeye-core.mjs
+            wasm/python/dist/*.whl
+          if-no-files-found: error
