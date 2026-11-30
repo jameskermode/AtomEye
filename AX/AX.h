@@ -65,14 +65,19 @@
 #endif
 #else
 #include <sys/types.h>
-#include "AXcompat.h"
 #endif
+#include <stdio.h>
 #include <png.h>
 #include <zlib.h>
 #include <jpeglib.h>
+#ifndef AX_BACKEND_X11
+/* (after the image libraries, whose headers pull in parts of the Windows */
+/* API that use some of the same names as identifiers)                   */
+#include "AXcompat.h"
+#endif
 /* Ju Li's C performance libraries */
 #include <Scalar.h>
-#include <IO.h>
+#include <IOlib.h>
 #include <Timer.h>
 
 

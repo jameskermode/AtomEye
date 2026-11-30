@@ -7,6 +7,9 @@
 /**************************************/
 
 #include "Timer.h"
+#ifdef _WIN32
+#include "win32select.h"
+#endif
 
 
 /* Return a string like "Wed Jun 30 21:49:08 1993" */

@@ -22,4 +22,11 @@ grep -q 'reading from "si.xyz" frame 0 of 2' smoke.log
 grep -q 'got 64 atoms' smoke.log
 test -s frame1.png
 test -s frame0_force.png
+# the same file with Windows (CR LF) line endings
+sed 's/$/\r/' si.xyz > crlf.xyz
+printf 'capture_png crlf.png\nquit\n' > crlf.script
+"$A" -nowindow -f=crlf.script crlf.xyz:1 < /dev/null > crlf.log 2>&1 || { cat crlf.log; exit 1; }
+grep -q 'reading from "crlf.xyz" frame 1 of 2' crlf.log
+grep -q 'got 64 atoms' crlf.log
+test -s crlf.png
 echo "smoke test passed"

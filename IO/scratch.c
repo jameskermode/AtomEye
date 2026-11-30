@@ -6,7 +6,7 @@
 /* Dec.12, 1999  Ju Li <liju99@mit.edu> */
 /****************************************/
 
-#include "IO.h"
+#include "IOlib.h"
 
 /***********************************************************/
 /* indefinite temporary scratch space: provides fp_scratch */

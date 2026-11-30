@@ -82,7 +82,9 @@ static void extxyz_build_index (char *fname)
     extxyz_index.n_frame = 0;
     extxyz_index.offset = NULL;
 
-    fp = extxyz_fopen(fname, "r");
+    /* binary mode: offsets into a file read in text mode cannot be    */
+    /* trusted on Windows; lines ending in CR LF are read all the same */
+    fp = extxyz_fopen(fname, "rb");
     if (fp == NULL)
         pe ("Config_load_extxyz: cannot open \"%s\".\n", fname);
     while (1)
@@ -240,9 +242,10 @@ void Config_load_extxyz_filename (char *fname, FILE *info, Alib_Declare_Config)
 
     strncpy (buf, fname, sizeof(buf)-1);
     buf[sizeof(buf)-1] = EOS;
-    framestr = buf;
-    nfname = strsep(&framestr, ":");
-    if (framestr == NULL) framestr = "first";
+    nfname = buf;
+    framestr = Config_extxyz_frame_separator (buf);
+    if (framestr != NULL) *framestr++ = EOS;
+    else framestr = "first";
 
     extxyz_build_index (nfname);
     n_frame = extxyz_index.n_frame;
@@ -282,7 +285,7 @@ void Config_load_extxyz_filename (char *fname, FILE *info, Alib_Declare_Config)
     Fprintf(info, "Config_load_extxyz: reading from \"%s\" frame %d of %d\n",
             nfname, extxyz_frame, n_frame);
 
-    fp = extxyz_fopen(nfname, "r");
+    fp = extxyz_fopen(nfname, "rb");
     if (fp == NULL)
         pe ("Config_load_extxyz: cannot open \"%s\".\n", nfname);
     if (extxyz_fseek(fp, extxyz_index.offset[extxyz_frame], SEEK_SET) != 0)

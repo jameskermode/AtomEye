@@ -5,7 +5,7 @@
 /* history.                                                            */
 /***********************************************************************/
 
-#include "IO.h"
+#include "IOlib.h"
 
 #ifdef AX_NO_LINE_EDITOR
 

@@ -71,6 +71,90 @@ jobs:
           cd tests && python test_ase.py && python test_process.py | tee process.out
           grep -q 'ASE plugin tested' process.out
 
+  windows:
+    name: windows (${{ matrix.window_system }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {window_system: sdl3, tests: 2}
+          - {window_system: none, tests: 1}
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      # native Windows binaries built with MinGW-w64 (not the MSYS2/Cygwin
+      # POSIX layer): they run without MSYS2 given the DLLs next to them
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            zip
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-libjpeg-turbo
+            mingw-w64-ucrt-x86_64-pcre2
+            mingw-w64-ucrt-x86_64-sdl3
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-pip
+            mingw-w64-ucrt-x86_64-python-numpy
+            mingw-w64-ucrt-x86_64-python-scipy
+            mingw-w64-ucrt-x86_64-python-matplotlib
+      - name: Install Python packages
+        run: |
+          pip install --break-system-packages pyleri
+          pip install --break-system-packages --no-deps ase
+      - name: Configure
+        run: >
+          meson setup build -Dextxyz=enabled -Dlapack=disabled -Dgsl=disabled
+          -Dwindow_system=${{ matrix.window_system }}
+      - name: Build
+        run: meson compile -C build
+      - name: Check that it is a native Windows program
+        run: |
+          ldd build/A.exe
+          ! ldd build/A.exe | grep -qi 'msys-2.0.dll\|cygwin'
+      - name: Test
+        run: |
+          set -o pipefail
+          meson test -C build --print-errorlogs | tee test.out
+          grep -Eq '^Ok: +${{ matrix.tests }}' test.out
+      - name: Drive the viewer from Python through a pipe
+        timeout-minutes: 5
+        env:
+          PYTHONPATH: Python
+        run: ATOMEYE_BINARY="$PWD/build/A.exe" python tests/test_process.py
+      - name: Open a real window
+        if: matrix.window_system == 'sdl3'
+        timeout-minutes: 3
+        run: sh tests/window.sh build/A.exe
+      - name: Collect the viewer and its DLLs
+        run: |
+          mkdir atomeye-windows
+          cp build/A.exe atomeye-windows/
+          ldd build/A.exe | grep -i '/ucrt64/' | awk '{print $3}' | xargs -I{} cp {} atomeye-windows/
+          ls -l atomeye-windows
+      - name: Run it outside MSYS2
+        shell: cmd
+        run: |
+          cd atomeye-windows
+          copy ..\tests\si.xyz . && copy ..\tests\smoke.script .
+          A.exe -nowindow -f=smoke.script si.xyz:1 < NUL
+          if not exist frame1.png exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atomeye-windows-${{ matrix.window_system }}
+          path: atomeye-windows
+
   macos:
     name: macos (${{ matrix.window_system }})
     runs-on: macos-latest

@@ -3266,3 +3266,13 @@ int main (int argc, char *argv[])
     return (0);
 }
 #endif /* _concat */
+
+
+/* In "file.xyz:frame", return where the ":" before the frame is, or */
+/* NULL. Not just the first colon: "C:\\data\\file.xyz:3" on Windows.  */
+char *Config_extxyz_frame_separator (char *fname)
+{
+    char *p, *start = fname;
+    for (p=fname; (p=strstr(p, ".xyz")) != NULL; p+=4) start = p + 4;
+    return (strchr(start, ':'));
+} /* end Config_extxyz_frame_separator() */

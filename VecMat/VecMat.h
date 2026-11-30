@@ -10,7 +10,7 @@
 #ifndef _VecMat_h
 #define _VecMat_h
 
-#include <IO.h>
+#include <IOlib.h>
 #include <Scalar.h>
 
 /* local static memory / global static.. dynamic memory hierarchy */

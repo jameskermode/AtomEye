@@ -17,5 +17,6 @@ io_src = files(
   'gnuplot.c',
   # empty unless there is no line-editing library
   'lineedit.c',
+  'win32compat.c',
 )
 io_inc = include_directories('.')

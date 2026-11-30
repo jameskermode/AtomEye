@@ -6,7 +6,7 @@
 /* Dec.12, 1999 Ju Li <liju99@mit.edu> */
 /***************************************/
 
-#include "IO.h"
+#include "IOlib.h"
 
 /* Miscellaneous IO routines */
 
@@ -365,6 +365,9 @@ FILE *Fopen (char filename[], char operations[])
 {
     char *p, *buf;
     FILE *file;
+#ifdef _WIN32
+    if (!strcmp(filename, "/dev/null")) filename = "NUL";
+#endif
     if ( (strchr(filename, DIRECTORY_SEPARATOR) != NULL) &&
          (strchr(operations, 'w') != NULL) )
     {
@@ -1392,6 +1395,10 @@ void main()
 /* fork out a child process running slave_work_till_die() */
 void spinoff( void (*slave_work_till_die)() )
 {
+#ifdef _WIN32
+    printf ("error: spinoff: not supported on Windows\n");
+    exit(1);
+#else
     int pid;
     if ( (pid = fork()) < 0 )
     {
@@ -1403,6 +1410,7 @@ void spinoff( void (*slave_work_till_die)() )
         slave_work_till_die();
         exit(0);
     }
+#endif
     return;
 } /* end spinoff() */
 

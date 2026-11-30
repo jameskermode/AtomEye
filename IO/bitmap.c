@@ -6,7 +6,7 @@
 /* Dec.12, 1999 Ju Li <liju99@mit.edu> */
 /***************************************/
 
-#include "IO.h"
+#include "IOlib.h"
 
 /**************************************************/
 /* Bitmap object: as if b[], which is char array, */

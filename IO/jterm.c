@@ -6,7 +6,9 @@
 /* Dec.12, 1999  Ju Li <liju99@mit.edu> */
 /****************************************/
 
-#include "IO.h"
+#include "IOlib.h"
+
+#ifndef _WIN32  /* fork() and pipes: see win32compat.c for stand-ins */
 
 /*****************************************************************/
 /* Dumb terminal emulation based on a tiny hack of XFree86 3.3.5 */
@@ -305,3 +307,5 @@ void main()
     printf ("you've get your stdout back\n");
 }
 #endif  /* _Jterm_TEST */
+
+#endif /* !_WIN32 */

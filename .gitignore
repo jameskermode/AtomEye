@@ -14,3 +14,4 @@ __pycache__/
 # built by wasm/build.sh
 /wasm/python/atomeye_widget/static/
 /wasm/python/dist/
+/subprojects/.wraplock
