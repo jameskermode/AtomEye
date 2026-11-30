@@ -533,6 +533,9 @@ FILE *Fopen (char filename[], char operations[]);
 /* Location of EOS in string q */
 #define strend(q) ((q)+strlen(q))
 
+/* return the number of nonblank blocks in a string */
+int nonblankcount(char *s);
+
 /* Same as strstr() except there is no distinction in case */
 char *strcasestr (const char *haystack, const char *needle);
 

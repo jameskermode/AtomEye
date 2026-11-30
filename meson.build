@@ -256,6 +256,13 @@ test('smoke', smoke,
   timeout: 120,
 )
 
+# Colour patch files with user-defined bonds, and typed-in thresholds
+test('usr', find_program('tests/usr.sh'),
+  args: [viewer, have_extxyz ? 'extxyz' : 'no-extxyz'],
+  workdir: meson.current_build_dir(),
+  timeout: 120,
+)
+
 # The interactive prompt, tab completion and history, through a
 # pseudo-terminal (so not on Windows).
 if have_extxyz and host_machine.system() != 'windows'

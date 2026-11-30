@@ -267,6 +267,41 @@ There is now a new `absolute` option to the `rcut_patch` command, which allows t
 
 will set the cutoff for Si--Si bonds to 2.4 A.
 
+### Colour patch files and user-defined bonds
+
+`load_atom_color [file]` (F12) reads a colour patch file, by default
+`<configuration>.usr` (for `traj.xyz:3` and every other frame of it,
+`traj.usr`). A patch with that name is also applied whenever the
+configuration is loaded. Each line is one of
+
+    radius                      next atom: new radius
+    r g b                       next atom: new colour
+    r g b radius                next atom: both
+    index r g b radius          the atom with this index (from 0)
+    i j r g b radius            a bond between atoms i and j
+
+Colours are 0-1 (or 0-255) and radii are in the units of the standard
+atomic radii. If the file has rows for only the first *m* atoms, without
+indices, and *m* divides the number of atoms, the pattern is repeated.
+
+As soon as a patch defines bonds, they replace the bonds AtomEye works out
+from the neighbour list, until a patch without bonds is loaded or the
+cutoffs are changed with `rcut_patch`. They follow the atoms from frame to
+frame. `change_atom_r_ratio` and `change_bond_radius` scale the radii that
+are there, so radii set by a patch keep their proportions.
+
+### Typing in colour thresholds
+
+`typein_auxiliary_threshold [lower upper]` (Shift-T when colouring by a
+property) sets both thresholds of the colour scale at once, asking for them
+if they are not given. Thresholds set by hand stay fixed when other
+configurations are loaded, until they are reset (Ctrl-R) or another
+property is chosen.
+
+(These two features, and a fix to `V3axialrotate`, come from the later
+version of AtomEye 3 preserved in
+[ray-shan/atomeye3-mac-m1](https://github.com/ray-shan/atomeye3-mac-m1).)
+
 ## Mac OS X Application
 
 The `AtomEye.app.template` directory holds an old AppleScript 'droplet' wrapper that lets XYZ files be opened from the Finder. To use it, copy the template to `AtomEye.app` and copy the built `A` binary to `AtomEye.app/Contents/MacOS/A`. It has not been tested on current macOS.

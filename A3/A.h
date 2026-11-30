@@ -80,6 +80,7 @@ typedef struct
     int auxiliary_thresholds_saturation;
     /* 0:invisible if outside thresholds */
     int auxiliary_thresholds_rigid; /* 0: floating thresholds */
+    int old_auxiliary_idx; /* which property the thresholds were last set for (+100) */
     int parallel_projection; /* parallel / perspective projections */
     int glob_advance; /* how fast the file list advances */
     Filter_Plane fp[AX_3D_MAX_FILTER_PLANE]; /* sidekick of AX_3D.fp */
@@ -146,11 +147,24 @@ void select_fbasename (char *raw);
 
 /* primitives.c */
 extern int temporary_disable_bond;
+/* n[iw].bond_mode: 0 for no bonds, otherwise where they come from:     */
+/* the neighbour list, or the user's colour patch file (*.usr), with    */
+/* the two atoms of bond k in CylinderAtoms[2*k], CylinderAtoms[2*k+1]. */
+#define BOND_MODE_AUTO 1
+#define BOND_MODE_USER 2
+extern int *CylinderAtoms;
+/* The bonds are shared by all windows, so whether they are the user's */
+/* is a property of the bonds, not of a window.                         */
+#define USER_BONDS (CylinderAtoms != NULL)
+/* after a configuration has been loaded: (re)make the bonds and apply */
+/* the colour patch file named after it, if there is one               */
+void Config_to_3D_Bonds_after_load (int iw);
 void Config_to_3D_Balls (double atom_r_ratio);
 void Config_to_3D_Bonds (double bond_radius);
 void Config_to_3D_Arrows (int arrow_idx, double scale_factor, double head_height, double head_width, double up[3], int overlay, double colors[3]);
-bool change_atom_r_ratio (double atom_r_ratio);
-bool change_bond_radius (double bond_radius);
+/* multiply all atom radii / bond radii by this factor */
+bool change_atom_r_ratio (double atom_r_ratio_change);
+bool change_bond_radius (double bond_radius_change);
 void hook_to_cylinder (int k, double *hook);
 void reload_config (int iw, bool term_input_filename);
 void script_animate (int iw);
@@ -158,7 +172,10 @@ bool set_glob_advance (int iw);
 bool config_advance (int iw, int how_much);
 bool config_advance_first (int iw);
 bool config_advance_last (int iw);
-bool load_atom_color_from_file (int iw);
+/* load a colour patch file: atom colours and radii, and bonds */
+bool load_atom_color_from_file (int iw, char *fname);
+bool load_atom_color (int iw);
+bool typein_auxiliary_threshold (int iw);
 
 /* viewport.c */
 bool foo_advance (int iw, double delta);

@@ -35,6 +35,8 @@ void Config_to_3D_Bonds (double bond_radius)
 {
     register int i,j;
     AX_Float ds[3], DS[3];
+    /* bonds from the neighbour list replace any the user defined */
+    Free (CylinderAtoms);
     AX_3D_Cylinders_Realloc (C, N->idx[np]);
     for (i=0; i<np; i++)
         for (j=N->idx[i]; j<N->idx[i+1]; j++)
@@ -147,22 +149,24 @@ void Config_to_3D_Arrows(int arrow_idx, double scale_factor, double head_height,
   }
 }
 
-bool change_atom_r_ratio (double atom_r_ratio)
+/* Scale the radii that are there, so that radii set by a colour patch */
+/* file (load_atom_color_from_file) keep their proportions.           */
+bool change_atom_r_ratio (double atom_r_ratio_change)
 {
     register int i;
     for (i=0; i<B->n_balls; i++)
-        B->BALL[i].radius = ATOM_Radius(ct->Z[(int)tp[i]]) * atom_r_ratio;
+        B->BALL[i].radius *= atom_r_ratio_change;
     return (TRUE);
 } /* end change_atom_r_ratio() */
 
 
 /* Invisibility flag of AX_3D_Cylinders is radius <= 0 */
-bool change_bond_radius (double bond_radius)
+bool change_bond_radius (double bond_radius_change)
 {
     register int j;
-    for (j=0; j<N->idx[np]; j++)
-        if (C->CYLINDER[j].radius > 0)
-            C->CYLINDER[j].radius = bond_radius;
+    /* (hidden bonds have negative radii, and stay hidden) */
+    for (j=0; j<C->n_cylinders; j++)
+        C->CYLINDER[j].radius *= bond_radius_change;
     return (TRUE);
 } /* end change_bond_radius() */
 
@@ -277,16 +281,19 @@ void reload_config (int iw, bool term_input_filename)
     else for (i=0; i<np; i++) V3mM3 ( &(s[DIMENSION*i]), H, B->BALL[i].x );
 
     atom_xtal_origin (n[iw].xtal_origin);
-    if (!n[iw].auxiliary_thresholds_rigid)
-    {
-        for (i=0; i<CONFIG_num_auxiliary; i++)
+    /* rigid thresholds stay, unless they were never set */
+    for (i=0; i<CONFIG_num_auxiliary; i++)
+        if ((!n[iw].auxiliary_thresholds_rigid) ||
+            (n[iw].auxiliary_threshold[i][0]==n[iw].auxiliary_threshold[i][1]))
             reset_auxiliary_threshold(iw,i);
-        for (i=0; i<MAX_GEO_MEASURES; i++)
-            if (geolist[i].has_evaluated)
+    for (i=0; i<MAX_GEO_MEASURES; i++)
+        if (geolist[i].has_evaluated)
+            if ((!n[iw].auxiliary_thresholds_rigid) ||
+                (n[iw].auxiliary_threshold[CONFIG_MAX_AUXILIARY+i][0] ==
+                 n[iw].auxiliary_threshold[CONFIG_MAX_AUXILIARY+i][1]))
                 reset_auxiliary_threshold(iw,CONFIG_MAX_AUXILIARY+i);
-    }
-    if (!temporary_disable_bond) Config_to_3D_Bonds (n[iw].bond_radius);
     select_fbasename (config_fname);
+    Config_to_3D_Bonds_after_load (iw);
     if ((n[iw].xtal_mode) && (n[iw].color_mode == COLOR_MODE_COORD))
         assign_coordination_color(iw);
     else if (n[iw].color_mode == COLOR_MODE_AUXILIARY)
@@ -394,7 +401,7 @@ void script_animate (int iw)
     printf ("%d frames saved.\n\n", frames);
     if (temporary_disable_bond)
     {
-        Config_to_3D_Bonds (n[iw].bond_radius);
+        if (!USER_BONDS) Config_to_3D_Bonds (n[iw].bond_radius);
         if (n[iw].bond_mode)
         {
             bond_xtal_origin_update (iw);
@@ -500,74 +507,259 @@ bool config_advance_last (int iw)
 
 #define COLOR_LINESIZE 1024
 /* Load color/radii file for atoms */
-bool load_atom_color_from_file (int iw)
+bool load_atom_color_from_file (int iw, char *fname)
 {
-    char fname[MAX_FILENAME_SIZE], buf[COLOR_LINESIZE];
+    char buf[COLOR_LINESIZE];
     FILE *fp;
-    int m, j, k, items;
+    int i, j, k, m, items, len=0, indexed=0;
     double c[4];
+    AX_Float ds[3], DS[3];
 
-    xterm_get_focus(iw); clear_stdin_buffer();
-    sprintf (buf, "%s.clr", fbasename);
-    strcpy(fname,readline_gets("\nLoad color properties from",buf));
-    xterm_release_focus(iw);
-    if (Freadable(fname))
-    {
-        fp = ROpen(fname);
-        for (m=0; ; m++)
-            if (fgets(buf,COLOR_LINESIZE,fp))
-            {
-                if (m >= np)
-                {
-                    printf ("\n** %s has more rows than atoms **\n", fname);
-                    return (FALSE);
-                }
-                items = sscanf (buf, "%lf %lf %lf %lf", c, c+1, c+2, c+3);
-                if (items == 1)
-                {
-                    c[3] = c[0];
-                    c[0] = B->BALL[m].r;
-                    c[1] = B->BALL[m].g;
-                    c[2] = B->BALL[m].b;
-                }
-                else if (items == 3)
-                    c[3] = B->BALL[m].radius / n[iw].atom_r_ratio;
-                if (c[0]>1) c[0]/=255;
-                if (c[1]>1) c[1]/=255;
-                if (c[2]>1) c[2]/=255;
-                AX_3D_AssignRGB(B->BALL[m], c[0], c[1], c[2]);
-                B->BALL[m].radius = c[3] * n[iw].atom_r_ratio;
-            }
-            else if (m < np) 
-            {
-                if (m == 0)
-                {
-                    printf ("\n** %s has no data **\n", fname);
-                    return (FALSE);
-                }
-                else if ( ISFACTOR (m, np) )
-                { /* make a bold guess */
-                    for (j=m; j<np; j++)
-                    {
-                        k = j % m;
-                        AX_3D_AssignRGB (B->BALL[j], B->BALL[k].r,
-                                         B->BALL[k].g, B->BALL[k].b);
-                        B->BALL[j].radius = B->BALL[k].radius;
-                    }
-                }
-                else printf ("\n** premature ending of %s **\n", fname);
-                bond_atom_color_update (iw);
-                return (TRUE);
-            }
-            else break;
-    }
-    else
+    if (!Freadable(fname))
     {
         printf ("\n** %s: **\n", fname);
         printf ("** This file is unreadable! **\n");
         return (FALSE);
     }
-    bond_atom_color_update (iw);
+    else printf ("\nReading user-defined color patch from \"%s\".\n\n", fname);
+    
+    fp = ROpen(fname);
+    m = j = 0;
+    while (fgets(buf,COLOR_LINESIZE,fp))
+    {
+        /* without the line ending, which is not a blank */
+        buf[strcspn(buf, "\r\n")] = EOS;
+        items = nonblankcount(buf);
+        if (items == 0) continue;
+        if ( (items == 1) || (items == 3) || (items == 4) || (items == 5) )
+        {
+            if (m >= np)
+            {
+                printf ("\n**atoms overflow: %s **\n", fname);
+                continue;
+            }
+            if (items == 1)
+            {
+                if (sscanf (buf, "%lf", c+3) != 1) goto unreadable;
+                c[0] = B->BALL[m].r;
+                c[1] = B->BALL[m].g;
+                c[2] = B->BALL[m].b;
+            }
+            else if (items == 3)
+            {
+                if (sscanf (buf, "%lf %lf %lf", c, c+1, c+2) != 3)
+                    goto unreadable;
+                c[3] = B->BALL[m].radius / n[iw].atom_r_ratio;
+            }
+            else if (items == 4)
+            {
+                if (sscanf (buf, "%lf %lf %lf %lf", c, c+1, c+2, c+3) != 4)
+                    goto unreadable;
+            }
+            else if (items == 5)
+            {
+                if (sscanf (buf, "%d %lf %lf %lf %lf",
+                            &k, c, c+1, c+2, c+3) != 5) goto unreadable;
+                indexed = 1;
+                if ( OUW(k,np) )
+                {
+                    printf ("The line %s\n"
+                            "contains atom index out of range (0, %d)\n",
+                            buf, np-1);
+                    continue;
+                }
+                m = k;
+            }
+            if (c[0]>1) c[0]/=255;
+            if (c[1]>1) c[1]/=255;
+            if (c[2]>1) c[2]/=255;
+            AX_3D_AssignRGB (B->BALL[m], c[0], c[1], c[2]);
+            B->BALL[m].radius = c[3] * n[iw].atom_r_ratio;
+            if ((items == 1) || (items == 3) || (items == 4)) m++;
+        }
+        else if (items == 6)
+        {
+            if (sscanf (buf, "%d %d %lf %lf %lf %lf",
+                        &i, &k, c, c+1, c+2, c+3) != 6) goto unreadable;
+            if ( OUW(i,np) || OUW(k,np) )
+            {
+                printf ("The line %s\n"
+                        "contains atom index out of range (0, %d)\n",
+                        buf, np-1);
+                continue;
+            }
+            if (c[0]>1) c[0]/=255;
+            if (c[1]>1) c[1]/=255;
+            if (c[2]>1) c[2]/=255;
+            if (j >= len)
+            {
+                if (len==0) len = 1024;
+                else len *= 2;
+                AX_3D_Cylinders_Realloc (C, len);
+                REALLOC(load_atom_color_from_file, CylinderAtoms, 2*len, int);
+            }
+            V3EQV ( B->BALL[i].x, C->CYLINDER[j].x0 );
+            V3SUB ( &s[DIMENSION*k], &s[DIMENSION*i], ds );
+            V3IMAGE ( ds, DS );
+            V3mM3 ( DS, H, C->CYLINDER[j].axis );
+            AX_V3NORMALIZE ( C->CYLINDER[j].axis, C->CYLINDER[j].axis[3] );
+            AX_3D_AssignRGB( C->CYLINDER[j], c[0], c[1], c[2] );
+            if (V3NEED_IMAGE(ds))
+            {
+                C->CYLINDER[j].g = -c[1];
+                C->CYLINDER[j].radius = -c[3];
+            }
+            else C->CYLINDER[j].radius = c[3];
+            CylinderAtoms[2*j]   = i;
+            CylinderAtoms[2*j+1] = k;
+            j++;
+        }
+        else
+        {
+            printf ("\n**number of items (%d) must be 1,3,4,5 or 6 **\n",
+                    items);
+            continue;
+        }
+        continue;
+      unreadable:
+        printf ("The line %s\nis not numbers.\n", buf);
+    }
+
+    fclose (fp);
+
+    if (j>0)
+    {
+        n[iw].bond_mode = BOND_MODE_USER;
+        AX_3D_Cylinders_Realloc (C, j);
+        REALLOC(load_atom_color_from_file, CylinderAtoms, 2*j, int);
+        bzero ((void *)(coordination), np*sizeof(short));
+        for (j=0; j<C->n_cylinders; j++)
+        {
+            coordination[CylinderAtoms[2*j]]++;
+            coordination[CylinderAtoms[2*j+1]]++;
+        }
+        geo_clear_has_evaluated_flags();
+    }
+    else if (USER_BONDS)
+    { /* a patch without bonds: back to those of the neighbour list */
+        if (n[iw].bond_mode) n[iw].bond_mode = BOND_MODE_AUTO;
+        Config_to_3D_Bonds (n[iw].bond_radius);
+        bond_xtal_origin_update (iw);
+    }
+
+    /* Rows for the first m atoms only, with m a factor of the number */
+    /* of atoms: repeat them (not if atoms were given by index).      */
+    if ( (m > 0) && (np > m) && !indexed )
+        if ( ISFACTOR (m, np) )
+        { /* make a bold guess */
+            for (j=m; j<np; j++)
+            {
+                k = j % m;
+                AX_3D_AssignRGB (B->BALL[j], B->BALL[k].r,
+                                 B->BALL[k].g, B->BALL[k].b);
+                B->BALL[j].radius = B->BALL[k].radius;
+            }
+            if (n[iw].bond_mode == BOND_MODE_USER)
+            {
+                len = C->n_cylinders;
+                for (j=0; j<len; j++)
+                    if ( (CylinderAtoms[2*j]   >= m) ||
+                         (CylinderAtoms[2*j+1] >= m) ) goto outofbounds;
+                AX_3D_Cylinders_Realloc (C, len*(np/m));
+                REALLOC(load_atom_color_from_file,
+                        CylinderAtoms, 2*len*(np/m), int);
+                for (j=len; j<C->n_cylinders; j++)
+                {
+                    i = CylinderAtoms[2*(j%len)]   + (j/len)*m;
+                    k = CylinderAtoms[2*(j%len)+1] + (j/len)*m;
+                    CylinderAtoms[2*j]   = i;
+                    CylinderAtoms[2*j+1] = k;
+                    coordination[i]++;
+                    coordination[k]++;
+                    V3EQV ( B->BALL[i].x, C->CYLINDER[j].x0 );
+                    V3SUB ( &s[DIMENSION*k], &s[DIMENSION*i], ds );
+                    V3IMAGE ( ds, DS );
+                    V3mM3 ( DS, H, C->CYLINDER[j].axis );
+                    AX_V3NORMALIZE ( C->CYLINDER[j].axis,
+                                     C->CYLINDER[j].axis[3] );
+                    c[0] = C->CYLINDER[j%len].r;
+                    /* (negative when the original crosses the cell) */
+                    c[1] = fabs(C->CYLINDER[j%len].g);
+                    c[2] = C->CYLINDER[j%len].b;
+                    c[3] = fabs(C->CYLINDER[j%len].radius);
+                    AX_3D_AssignRGB( C->CYLINDER[j], c[0], c[1], c[2] );
+                    if (V3NEED_IMAGE(ds))
+                    {
+                        C->CYLINDER[j].g = -c[1];
+                        C->CYLINDER[j].radius = -c[3];
+                    }
+                    else C->CYLINDER[j].radius = c[3];
+                }
+            }
+        }
+  outofbounds: /* found bonds outside of small set */
+
+    if (USER_BONDS) bond_xtal_origin_update (iw);
+    else bond_atom_color_update (iw);
     return (TRUE);
+
 } /* end load_atom_color_from_file() */
+
+
+/* The atoms have moved: point the user's bonds at them again. Returns */
+/* FALSE if the bonds no longer fit the configuration.                 */
+static bool user_bonds_refresh (void)
+{
+    int i, j, k;
+    AX_Float ds[3], DS[3];
+    for (k=0; k<C->n_cylinders; k++)
+        if ( OUW(CylinderAtoms[2*k],np) || OUW(CylinderAtoms[2*k+1],np) )
+            return (FALSE);
+    for (k=0; k<C->n_cylinders; k++)
+    {
+        i = CylinderAtoms[2*k];
+        j = CylinderAtoms[2*k+1];
+        V3EQV ( B->BALL[i].x, C->CYLINDER[k].x0 );
+        V3SUB ( &s[DIMENSION*j], &s[DIMENSION*i], ds );
+        V3IMAGE ( ds, DS );
+        V3mM3 ( DS, H, C->CYLINDER[k].axis );
+        AX_V3NORMALIZE ( C->CYLINDER[k].axis, C->CYLINDER[k].axis[3] );
+    }
+    return (TRUE);
+} /* end user_bonds_refresh() */
+
+
+void Config_to_3D_Bonds_after_load (int iw)
+{
+    char fname[MAX_FILENAME_SIZE], *p;
+    if (USER_BONDS && !user_bonds_refresh())
+    {
+        Free (CylinderAtoms);
+        if (n[iw].bond_mode) n[iw].bond_mode = BOND_MODE_AUTO;
+    }
+    if (!USER_BONDS && !temporary_disable_bond)
+        Config_to_3D_Bonds (n[iw].bond_radius);
+    /* a colour patch named after the configuration is applied to it */
+    /* ("traj.xyz:3" and every other frame of it: "traj.usr") */
+    snprintf (fname, sizeof(fname)-4, "%s", fbasename);
+    if ((p = Config_extxyz_frame_separator(fname))) *p = EOS;
+    if ((p = strstr(fname, ".xyz")) && (p[4] == EOS)) *p = EOS;
+    strcat (fname, ".usr");
+    if (Fexists(fname) && !temporary_disable_bond)
+        load_atom_color_from_file (iw, fname);
+    else if (USER_BONDS) bond_xtal_origin_update (iw);
+    return;
+} /* end Config_to_3D_Bonds_after_load() */
+
+
+/* Load color/radii for atoms */
+bool load_atom_color (int iw)
+{
+    char fname[MAX_FILENAME_SIZE], buf[COLOR_LINESIZE];
+    xterm_get_focus(iw); clear_stdin_buffer();
+    sprintf (buf, "%s.usr", fbasename);
+    strcpy(fname,readline_gets("\nLoad color properties from",buf));
+    xterm_release_focus(iw);
+    return( load_atom_color_from_file (iw, fname) );
+} /* end load_atom_color() */
 #undef COLOR_LINESIZE

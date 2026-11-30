@@ -27,6 +27,9 @@ double *V3axialrotate (double axis[3], double theta, double v[3], double w[3])
     cosine = cos(theta);
     sine   = sin(theta);
     V3ADDMULMUL (cosine,v, sine,vertical, w);
+    /* the component along the axis is unchanged */
+    sine = (1 - cosine) * V3DOT(v,axis) / SQUARE(axislength);
+    V3ADDmuL (sine, axis, w);
     return (w);
 } /* end V3axialrotate() */
 

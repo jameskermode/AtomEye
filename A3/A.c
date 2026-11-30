@@ -30,6 +30,7 @@ AX_3D_Balls B[1]={{0}}; /* invisibility flag of AX_3D_Balls: red < 0 */
 /* invisibility flag of AX_3D_Cylinders: radius<=0 */
 AX_3D_Cylinders C[1]={{0}};
 AX_3D_Lines arrows[1] = {{0}};
+int *CylinderAtoms=NULL;
 /* from this application */
 char fbasename[MAX_FILENAME_SIZE];
 char config_fname[MAX_FILENAME_SIZE];
@@ -247,7 +248,7 @@ bool treatevent (int iw)
                     return (load_auxiliary_from_file(iw));
                 case XK_F12:
                     if (AXCTRL(iw)) return (set_glob_advance(iw));
-                    else return (load_atom_color_from_file(iw));
+                    else return (load_atom_color(iw));
                 case XK_Tab:
                     if (n[iw].parallel_projection)
                         return(parallel_to_perspective(iw));
@@ -432,9 +433,11 @@ bool treatevent (int iw)
                                    [n[iw].auxiliary_idx][0],
                                    n[iw].auxiliary_threshold
                                    [n[iw].auxiliary_idx][1]);
+                        n[iw].auxiliary_thresholds_rigid = 1;
                         return(color_encode_auxiliary(iw));
                     }
-                    change_atom_r_ratio(n[iw].atom_r_ratio*=(1+n[iw].delta));
+                    n[iw].atom_r_ratio *= (1+n[iw].delta);
+                    change_atom_r_ratio(1+n[iw].delta);
                     return(TRUE);
                 case XK_Page_Down:
                     if ( (n[iw].color_mode == COLOR_MODE_AUXILIARY) &&
@@ -465,9 +468,11 @@ bool treatevent (int iw)
                                    [n[iw].auxiliary_idx][0],
                                    n[iw].auxiliary_threshold
                                    [n[iw].auxiliary_idx][1]);
+                        n[iw].auxiliary_thresholds_rigid = 1;
                         return (color_encode_auxiliary(iw));
                     }
-                    change_atom_r_ratio(n[iw].atom_r_ratio/=(1+n[iw].delta));
+                    n[iw].atom_r_ratio /= (1+n[iw].delta);
+                    change_atom_r_ratio(1./(1+n[iw].delta));
                     return (TRUE);
                 case XK_k:
                     if (n[iw].color_mode != COLOR_MODE_COORD)
@@ -500,6 +505,11 @@ bool treatevent (int iw)
                                n[iw].auxiliary_thresholds_rigid?"OFF":"ON");
                         return (FALSE);
                     }
+                    else if ( (n[iw].color_mode == COLOR_MODE_AUXILIARY) &&
+                              (AXSHFT(iw)) )
+                    {
+                        return (typein_auxiliary_threshold(iw));
+                    }
                     else return(xtal_origin_goto(iw));
                 case XK_z:
                     return(xtal_origin_zero(iw));
@@ -528,7 +538,8 @@ bool treatevent (int iw)
                                 rcut_patch[rcut_patch_item].rcut);
                         return (apply_rcut_patch(iw));
                     }
-                    change_bond_radius(n[iw].bond_radius*=(1+n[iw].delta));
+                    n[iw].bond_radius *= (1+n[iw].delta);
+                    change_bond_radius(1+n[iw].delta);
                     return (TRUE);
                 case XK_End:
                     if (AXSHFT(iw))
@@ -546,7 +557,8 @@ bool treatevent (int iw)
                                 rcut_patch[rcut_patch_item].rcut);
                         return (apply_rcut_patch(iw));
                     }
-                    change_bond_radius(n[iw].bond_radius/=(1+n[iw].delta));
+                    n[iw].bond_radius /= (1+n[iw].delta);
+                    change_bond_radius(1./(1+n[iw].delta));
                     return (TRUE);
                 case XK_r:
                     if ( AXCTRL(iw) &&
@@ -554,6 +566,7 @@ bool treatevent (int iw)
                     {
                         i = n[iw].auxiliary_idx;
                         reset_auxiliary_threshold(iw,i);
+                        n[iw].auxiliary_thresholds_rigid = 0;
                         printf("\nAuxiliary[%d] = %s [%s]'s thresholds have "
                                "been reset:\nThresholds now = [%g, %g].\n\n",
                                i, CONFIG_auxiliary_name[i],
@@ -871,6 +884,8 @@ void thread_start (void *icopy)
             ((H[2][2] < 0)?1:0) * H[2][2];
         look_at_the_anchor(iw);
         if (np < 256) perspective_to_parallel(iw);
+        /* apply the colour patch file named after the configuration */
+        Config_to_3D_Bonds_after_load (iw);
 #ifndef ATOMEYE_LIB
 #ifdef USE_CUI
         /* -1: there is deliberately no terminal window to manage */

@@ -18,10 +18,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.x"
       - name: Install cibuildwheel
@@ -44,7 +44,7 @@ jobs:
         run: |
           ls -l wheelhouse
           for w in wheelhouse/*.whl; do python -m zipfile -l "$w" | grep -v dist-info; break; done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wheels-${{ matrix.os }}
           path: wheelhouse/*.whl
@@ -75,7 +75,7 @@ jobs:
           cp tests/smoke.script try/
           (cd try && "./$bundle/A" -nowindow -f=smoke.script "$bundle/example.xyz:1" < /dev/null > log 2>&1 && test -s frame1.png) || { cat try/log; exit 1; }
           echo "BUNDLE=$bundle" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: runner.os == 'Linux'
         with:
           name: ${{ env.BUNDLE }}

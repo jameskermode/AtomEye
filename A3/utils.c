@@ -550,7 +550,8 @@ bool bgcolor_change (int iw)
 void bond_atom_color_update (int iw)
 {
     register int i,j;
-    if (temporary_disable_bond) return;
+    /* (the user's bonds have their own colours) */
+    if (temporary_disable_bond || USER_BONDS) return;
     for (i=0; i<np; i++)
         for (j=N->idx[i]; j<N->idx[i+1]; j++)
             if ( (B->BALL[i].r >= 0) && (B->BALL[N->list[j]].r >= 0) )
@@ -659,6 +660,12 @@ bool color_encode_auxiliary (int iw)
         AX_cmap (n[iw].auxiliary_cmap, x, &r, &g, &b);
         AX_3D_AssignRGB(B->BALL[i], r, g, b);
     }
+    /* thresholds fixed for one property do not carry over to another */
+    if ( n[iw].auxiliary_idx != n[iw].old_auxiliary_idx - 100 )
+    {
+        n[iw].auxiliary_thresholds_rigid = 0;
+        n[iw].old_auxiliary_idx = n[iw].auxiliary_idx + 100;
+    }
     if (n[iw].bond_mode)
     {
         bond_xtal_origin_update(iw);
@@ -703,7 +710,7 @@ bool load_auxiliary_from_file (int iw)
                 for (i=j=0; ;)
                 {
                     while ( ISNOTDIGIT(buf[i]) && (buf[i]!='.') &&
-                            (buf[i]!=EOS) ) i++;
+                            (buf[i]!='-') && (buf[i]!=EOS) ) i++;
                     if (buf[i] == EOS)
                     {
                         if (m==0)
@@ -1281,3 +1288,36 @@ void atom_stack_insert (int iw, int atom)
     n[iw].atom_stack[0] = atom;
     return;
 } /* end atom_stack_insert() */
+
+
+/* Type in the thresholds of the property that colours the atoms */
+bool typein_auxiliary_threshold (int iw)
+{
+    double threshold[2];
+    char danswer[MAX_FILENAME_SIZE], *answer;
+    if (n[iw].color_mode != COLOR_MODE_AUXILIARY)
+    {
+        printf ("Must be in AUXILIARY color mode to change "
+                "auxiliary thresholds manually.\n");
+        return(FALSE);
+    }
+    xterm_get_focus(iw); clear_stdin_buffer();
+    threshold[0] = n[iw].auxiliary_threshold[n[iw].auxiliary_idx][0];
+    threshold[1] = n[iw].auxiliary_threshold[n[iw].auxiliary_idx][1];
+    sprintf (danswer, "%g %g", threshold[0], threshold[1]);
+    answer = readline_gets
+        (str3("\n", 
+              OUW(n[iw].auxiliary_idx,CONFIG_num_auxiliary) ? 
+              geolist[n[iw].auxiliary_idx-CONFIG_MAX_AUXILIARY].token : 
+              CONFIG_auxiliary_name[n[iw].auxiliary_idx], " thresholds"),
+         danswer);
+    sscanf (answer, "%lf %lf", threshold+0, threshold+1);
+    xterm_release_focus(iw);
+    if ( (threshold[0] == n[iw].auxiliary_threshold[n[iw].auxiliary_idx][0]) &&
+         (threshold[1] == n[iw].auxiliary_threshold[n[iw].auxiliary_idx][1]) )
+        return(FALSE);
+    n[iw].auxiliary_threshold[n[iw].auxiliary_idx][0] = threshold[0];
+    n[iw].auxiliary_threshold[n[iw].auxiliary_idx][1] = threshold[1];
+    n[iw].auxiliary_thresholds_rigid = 1;
+    return (color_encode_auxiliary(iw));
+} /* end typein_auxiliary_threshold() */
