@@ -24,7 +24,7 @@ esac
 out=$(mktemp -d)
 server=
 why="a check without a message (run with sh -x)"
-trap 'st=$?; [ -n "$server" ] && kill $server 2>/dev/null; if [ $st -ne 0 ] && [ $st -ne 77 ]; then echo "--- the end of the last log:"; tail -n 12 "$(ls -t "$out"/here/*.log | head -n 1)"; echo "--- FAILED: $why"; fi; rm -rf "$out"' EXIT
+trap 'st=$?; [ -n "$server" ] && kill $server 2>/dev/null; if [ $st -ne 0 ] && [ $st -ne 77 ]; then echo "--- the end of the last log:"; tail -n 12 "$(ls -t "$out"/here/*.log | head -n 1)"; echo "--- FAILED: $why"; fi; cd /; rm -rf "$out" 2>/dev/null || true; exit $st' EXIT
 cd "$out"
 mkdir bin there tmp here "there/my dir" there/run
 export TMPDIR="$out/tmp"
@@ -139,7 +139,7 @@ SCRIPT
 (sleep 1; tail -n +67 "$tests/si.xyz" >> grow.xyz) &
 "$A" -nowindow -f=watch.script grow.xyz < /dev/null > watch.log 2>&1
 wait
-cmp xyz1.png watch_after.png || { why="watch did not show the new frame ($(grep -c "Config_load_arrays" watch.log) loads, $(cmp -l xyz1.png watch_after.png | wc -l) bytes differ, before: $(cmp -l watch_before.png watch_after.png | wc -l))"; exit 1; }
+cmp xyz1.png watch_after.png || { grep -n "watch\|Config_load_arrays\|png\|frame" watch.log | tail -n 20; why="watch did not show the new frame ($(grep -c "Config_load_arrays" watch.log) loads, $(cmp -l xyz1.png watch_after.png | wc -l) bytes differ, before: $(cmp -l watch_before.png watch_after.png | wc -l))"; exit 1; }
 if cmp -s watch_before.png watch_after.png; then echo "watch: nothing changed"; exit 1; fi
 
 # watch: the newest of a numbered sequence
