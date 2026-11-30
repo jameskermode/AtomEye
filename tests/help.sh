@@ -17,7 +17,7 @@ cd "$out"
 cp "$tests/si.xyz" .
 
 # PNG files have their width and height at bytes 16 to 23
-size() { od -A n -t u1 -j 16 -N 8 "$1" | awk '{print $1*16777216+$2*65536+$3*256+$4 "x" $5*16777216+$6*65536+$7*256+$8}'; }
+size() { od -A n -t u1 -j 16 -N 8 "$1" | awk 'NF {print $1*16777216+$2*65536+$3*256+$4 "x" $5*16777216+$6*65536+$7*256+$8}'; }
 
 cat > help.script <<'SCRIPT'
 resize 300 280
