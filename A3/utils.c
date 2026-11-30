@@ -270,7 +270,8 @@ static void CaptureResize (int iw, int new_resolution, CaptureSwitch *cs)
     /* if (AX_size[iw].width & 1) AX_size[iw].width ^= 1; */
     /* since we bypass X-server, there is no 4-byte alignment problem */
     AX_resizewindow(iw,False);
-    if (AX_image_videomode)
+    /* (offscreen, without a display, there is no window to keep it from) */
+    if (AX_image_videomode && AX_display[iw])
     { /* I do not want the large snapshot in Window */
         cs->new_pixmap = XCreatePixmap
             ( AX_display[iw],
@@ -296,7 +297,7 @@ static void CaptureRecover (int iw, CaptureSwitch *cs)
 {
     if (cs->scale == 1) return;
     AX_size[iw] = cs->old_size;
-    if (AX_image_videomode)
+    if (AX_image_videomode && AX_display[iw])
     { /* no, we do not do this often. Recover Window as Drawable */
         XFreeGC (AX_display[iw], AX_gc[iw]);
         XFreePixmap (AX_display[iw], cs->new_pixmap);
