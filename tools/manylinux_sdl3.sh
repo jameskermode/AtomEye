@@ -17,10 +17,29 @@ dnf -y install libpng-devel libjpeg-turbo-devel libedit-devel gsl-devel \
     wayland-devel wayland-protocols-devel libxkbcommon-devel \
     mesa-libEGL-devel mesa-libGL-devel \
     libX11-devel libXext-devel libXcursor-devel libXi-devel libXrandr-devel \
-    libXfixes-devel libXrender-devel libXScrnSaver-devel dbus-devel
-# window decorations on desktops that leave them to the program (GNOME)
-dnf -y install epel-release || true
-dnf -y install libdecor-devel || echo "libdecor not available: no client-side decorations"
+    libXfixes-devel libXrender-devel libXScrnSaver-devel libXtst-devel \
+    dbus-devel pango-devel cairo-devel
+
+# libdecor draws the title bar on desktops that leave window decorations
+# to the program (GNOME). SDL loads it at run time from the system if it
+# is there, and needs it here only to be built with support for it; this
+# distribution has no package, so build it. Carry on without if that fails.
+LIBDECOR_TAG=${LIBDECOR_TAG:-0.2.2}
+PY=/opt/python/cp313-cp313/bin
+if "$PY/python" -m pip install --quiet meson ninja &&
+   git clone --depth 1 --branch "$LIBDECOR_TAG" \
+       https://gitlab.freedesktop.org/libdecor/libdecor.git /tmp/libdecor &&
+   PATH="$PY:$PATH" meson setup /tmp/libdecor/build /tmp/libdecor \
+       --prefix=/usr/local --libdir=lib64 --buildtype=release \
+       -Ddemo=false -Dgtk=disabled > /tmp/libdecor-setup.log 2>&1 &&
+   PATH="$PY:$PATH" meson install -C /tmp/libdecor/build > /dev/null 2>&1
+then
+    echo "libdecor $LIBDECOR_TAG built"
+else
+    tail -n 20 /tmp/libdecor-setup.log 2>/dev/null || true
+    echo "libdecor could not be built: no client-side window decorations"
+fi
+export PKG_CONFIG_PATH=/usr/local/lib64/pkgconfig
 
 git clone --depth 1 --branch "$SDL_TAG" https://github.com/libsdl-org/SDL.git /tmp/SDL
 cmake -S /tmp/SDL -B /tmp/SDL/build -DCMAKE_BUILD_TYPE=Release \
