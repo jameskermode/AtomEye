@@ -33,7 +33,8 @@ output"), and, after clicking on the view to give it the keyboard, the
 usual keys (`b` bonds, `k` coordination colouring, `Delete`/`Insert` next
 and previous frame, ...).
 
-`examples/marimo_demo.py` in the source tree is a small marimo app.
+`examples/marimo_demo.py` in the source tree is a small marimo app; it
+runs in your browser at <https://jameskermode.github.io/AtomEye/>.
 
 The JavaScript bundle `atomeye_widget/static/widget.js` is built from the
 C sources with Emscripten: see `wasm/README.md` in the source tree.

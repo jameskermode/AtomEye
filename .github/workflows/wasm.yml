@@ -4,6 +4,7 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_dispatch:
 
 env:
   EMSDK_VERSION: "7.0.1"
@@ -56,6 +57,29 @@ jobs:
           pip install wasm/python/dist/*.whl
           cd wasm/python/tests && python -m pytest -v -rs .
           unzip -l ../dist/*.whl | grep -q 'atomeye_widget/static/widget.js'
+      # The marimo example as a static site: Python itself (Pyodide), ASE
+      # and the widget, installed from the wheel next to the notebook, all
+      # run in the visitor's browser.
+      - name: Export the marimo demo as a WASM notebook
+        run: |
+          pip install marimo uv
+          marimo export html-wasm wasm/examples/marimo_demo.py -o site --mode run
+          mkdir -p site/public
+          cp wasm/python/dist/*.whl site/public/
+          (cd site/public && ls *.whl > wheel.txt && cat wheel.txt)
+          rm -f site/CLAUDE.md
+          touch site/.nojekyll
+      - name: Test the exported notebook in headless Chrome
+        run: python wasm/test_site.py site site.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-screenshot
+          path: site.png
+          if-no-files-found: ignore
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
       - uses: actions/upload-artifact@v4
         with:
           name: atomeye-wasm
@@ -63,3 +87,20 @@ jobs:
             build-wasm/atomeye-core.mjs
             wasm/python/dist/*.whl
           if-no-files-found: error
+
+  # https://jameskermode.github.io/AtomEye/
+  pages:
+    name: Publish the demo on GitHub Pages
+    needs: wasm
+    # (run the workflow by hand on master to publish again)
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,15 +1,54 @@
 import marimo
 
+__generated_with = "0.26.0"
 app = marimo.App(width="medium")
 
 
 @app.cell
-def _():
+async def _():
+    import sys
+
     import marimo as mo
+
+    # As a WASM notebook (e.g. the copy on GitHub Pages) Python runs in the
+    # browser, and the widget is installed from the wheel published next
+    # to the notebook; public/wheel.txt has its file name.
+    if "pyodide" in sys.modules:
+        import micropip
+        from pyodide.http import pyfetch
+
+        public = str(mo.notebook_location() / "public")
+        wheel = (await (await pyfetch(public + "/wheel.txt")).string()).strip()
+        await micropip.install(["ase", public + "/" + wheel])
+    installed = True
+    return installed, mo
+
+
+@app.cell
+def _(installed):
+    assert installed
     import numpy as np
     from ase.build import bulk
     from atomeye_widget import AtomEyeWidget
-    return AtomEyeWidget, bulk, mo, np
+    return AtomEyeWidget, bulk, np
+
+
+@app.cell
+def _(mo):
+    mo.md(
+        """
+        # AtomEye in the browser
+
+        [AtomEye](https://github.com/jameskermode/AtomEye) compiled to
+        WebAssembly, as a [marimo](https://marimo.io) widget driven from
+        [ASE](https://ase-lib.org). Drag to rotate, Shift-drag to
+        translate, use the wheel to move in and out, and right-click an
+        atom for information about it (under "AtomEye output"). Click on
+        the view to give it the keyboard: `b` toggles bonds, `Delete` and
+        `Insert` step through the frames.
+        """
+    )
+    return
 
 
 @app.cell
