@@ -92,3 +92,89 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sh .github/release.sh wheelhouse/*.whl $(ls *.tar.gz 2>/dev/null)
+
+  # The viewer on its own with the SDL3 backend, which runs on Wayland
+  # without X11 (and on X11 too). Built like the wheels, in a manylinux
+  # container, with SDL3 compiled from source there; only the standalone
+  # bundle is kept, as the wheel would have the same name as the X11 one.
+  linux-sdl3:
+    name: standalone SDL3 viewer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write   # to attach the bundle to a release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - name: Install cibuildwheel
+        run: python -m pip install cibuildwheel
+      - name: Build
+        env:
+          CIBW_BUILD: "cp313-manylinux_*"
+          CIBW_BEFORE_ALL_LINUX: "sh {project}/tools/manylinux_sdl3.sh"
+          CIBW_ENVIRONMENT_LINUX: "PKG_CONFIG_PATH=/usr/local/lib64/pkgconfig"
+          CIBW_CONFIG_SETTINGS_LINUX: "setup-args=-Dwindow_system=sdl3 setup-args=-Dline_editor=libedit"
+        run: python -m cibuildwheel --output-dir wheelhouse
+      - name: Standalone viewer bundle
+        run: |
+          arch=$(uname -m)
+          wheel=$(ls wheelhouse/*.whl | head -n 1)
+          bundle=atomeye-linux-sdl3-$arch
+          mkdir -p "$bundle/atomeye"
+          python -m zipfile -e "$wheel" unpacked
+          ls unpacked/atomeye.libs
+          ls unpacked/atomeye.libs | grep -q 'libSDL3'
+          # the binary finds its libraries in ../../atomeye.libs
+          cp -r unpacked/atomeye/bin "$bundle/atomeye/"
+          cp -r unpacked/atomeye.libs "$bundle/"
+          chmod +x "$bundle/atomeye/bin/A"
+          ln -s atomeye/bin/A "$bundle/A"
+          cp tests/si.xyz "$bundle/example.xyz"
+          printf '%s\n' 'AtomEye viewer for Linux (SDL3), built from https://github.com/jameskermode/AtomEye' \
+            '' 'Unpack anywhere and run:   ./A example.xyz' \
+            'Needs glibc 2.28 or later. Uses Wayland if there is a Wayland session,' \
+            'otherwise X11; SDL_VIDEO_DRIVER=wayland or =x11 forces one of them.' \
+            'One window per process: start another viewer rather than "clone".' > "$bundle/README.txt"
+          tar czf "$bundle.tar.gz" "$bundle"
+          echo "BUNDLE=$bundle" >> "$GITHUB_ENV"
+      - name: Try it from the archive, offscreen and with SDL's dummy driver
+        run: |
+          mkdir try && tar xzf "$BUNDLE.tar.gz" -C try
+          ! ldd "try/$BUNDLE/atomeye/bin/A" | grep -i 'libX11\|not found'
+          sh tests/smoke.sh "try/$BUNDLE/A" extxyz
+          SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software sh tests/window.sh "try/$BUNDLE/A"
+      - name: Open a window on a Wayland compositor, with no X11
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends weston
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless --socket=wl-atomeye > weston.log 2>&1 &
+          for i in 1 2 3 4 5 6 7 8 9 10; do test -S "$XDG_RUNTIME_DIR/wl-atomeye" && break; sleep 1; done
+          test -S "$XDG_RUNTIME_DIR/wl-atomeye" || { cat weston.log; exit 1; }
+          env -u DISPLAY WAYLAND_DISPLAY=wl-atomeye SDL_VIDEO_DRIVER=wayland \
+            sh tests/window.sh "try/$BUNDLE/A"
+          # and it must fail, not fall back to something else, without one
+          if env -u DISPLAY WAYLAND_DISPLAY=no-such SDL_VIDEO_DRIVER=wayland \
+               sh tests/window.sh "try/$BUNDLE/A" > /dev/null 2>&1; then
+            echo "opened a window without a compositor?"; exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.BUNDLE }}
+          path: ${{ env.BUNDLE }}.tar.gz
+      - name: Attach to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sh .github/release.sh "$BUNDLE.tar.gz"

@@ -3,6 +3,7 @@ Builds for trying AtomEye out. Nothing here is on PyPI.
 | You want | Download | Then |
 | --- | --- | --- |
 | The viewer on Linux | `atomeye-linux-x86_64.tar.gz` or `atomeye-linux-aarch64.tar.gz` | unpack; `./A example.xyz`. Needs glibc 2.28 or later and the X11 libraries. |
+| The viewer on Linux with Wayland, without X11 | `atomeye-linux-sdl3-x86_64.tar.gz` or `atomeye-linux-sdl3-aarch64.tar.gz` | unpack; `./A example.xyz`. Needs glibc 2.28 or later. Uses Wayland if there is a Wayland session, otherwise X11. |
 | The viewer on Windows | `atomeye-windows-x86_64.zip` | unpack; in a terminal in that folder, `A.exe example.xyz` |
 | The viewer and Python module on Linux or macOS (Apple silicon) | the `atomeye-…whl` for your Python version and platform | `pip install <file>.whl`; `atomeye file.xyz`, or from Python `ase.visualize.view(atoms, viewer="atomeye")` |
 | The notebook widget (marimo, Jupyter; any platform) | `atomeye_widget-…-py3-none-any.whl` | `pip install <file>.whl`; `from atomeye_widget import AtomEyeWidget` |
