@@ -1029,6 +1029,9 @@ int main (int argc, char *argv[])
     strcpy (xterm_identifier, argv[2]);
     redirect_stderr_to (wOpen(argv[3]));
 #endif
+    /* host:path or a URL: a copy is fetched and shown (remote.c) */
+    if (Remote_localize(config_fname, sizeof(config_fname)) < 0)
+        return (1);
 #ifdef USE_P3D
     if (!p3dp_enabled) {
 #endif

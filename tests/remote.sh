@@ -1,0 +1,196 @@
+#!/bin/sh
+# Configurations from elsewhere (host:path through ssh, URLs through
+# curl), and "watch", which keeps showing the newest of a file that is
+# being written.
+#
+# usage: remote.sh <path to A binary> [extxyz|no-extxyz]
+#
+# There is no other computer here: a stand-in for ssh, first on the PATH,
+# runs what it is asked to in a directory that plays the home directory
+# there, and a web server of Python's serves the same directory.
+set -e
+A=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+tests=$(cd "$(dirname "$0")" && pwd)
+if [ "$2" = "no-extxyz" ]; then
+    echo "built without Extended XYZ support, skipping"
+    exit 77
+fi
+# (a shell script cannot stand in for ssh.exe: on Windows only "watch"
+# and URLs are tested)
+windows=
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) windows=yes;;
+esac
+out=$(mktemp -d)
+server=
+trap 'st=$?; [ -n "$server" ] && kill $server 2>/dev/null; if [ $st -ne 0 ] && [ $st -ne 77 ]; then tail -n 15 "$out"/here/*.log 2>/dev/null; fi; rm -rf "$out"' EXIT
+cd "$out"
+mkdir bin there tmp here "there/my dir" there/run
+export TMPDIR="$out/tmp"
+export FAKE_REMOTE_HOME="$out/there" FAKE_SSH_LOG="$out/ssh.asked"
+cat > bin/ssh <<'SSH'
+#!/bin/sh
+while [ $# -gt 0 ]; do case "$1" in -T|-n) shift;; *) break;; esac; done
+host=$1; shift
+echo "$host: $*" >> "$FAKE_SSH_LOG"
+if [ "$host" = "nowhere" ]; then echo "ssh: Could not resolve hostname nowhere" >&2; exit 255; fi
+cd "$FAKE_REMOTE_HOME" && HOME=$FAKE_REMOTE_HOME exec sh -c "$*"
+SSH
+chmod +x bin/ssh
+PATH="$out/bin:$PATH"
+cp "$tests/si.xyz" there/si.xyz
+cp "$tests/si.xyz" "there/my dir/it's here.xyz"
+cp "$tests/fe.cfg" there/run/00001.cfg
+cp "$tests/si.xyz" "$tests/fe.cfg" here/
+cd here
+
+# what the same files give when they are here
+cat > local.script <<'SCRIPT'
+capture_png xyz1.png
+load_config fe.cfg
+capture_png cfg.png
+quit
+SCRIPT
+"$A" -nowindow -f=local.script si.xyz:1 < /dev/null > local.log 2>&1
+
+if [ -z "$windows" ]; then
+# through ssh: at the start with a frame, by command, with a name that
+# needs quoting at the other end, and from the home directory there
+cat > ssh.script <<'SCRIPT'
+capture_png ssh_xyz1.png
+load_config someone@there.example:run/00001.cfg
+capture_png ssh_cfg.png
+load_config there.example:my dir/it's here.xyz:1
+capture_png ssh_quoted.png
+load_config there.example:~/si.xyz:1
+capture_png ssh_home.png
+load_config nowhere:si.xyz
+load_config there.example:not/there.xyz
+capture_png ssh_after_errors.png
+quit
+SCRIPT
+"$A" -nowindow -f=ssh.script there.example:si.xyz:1 < /dev/null > ssh.log 2>&1
+for f in xyz1 cfg; do
+    cmp $f.png ssh_$f.png || { echo "$f through ssh differs"; exit 1; }
+done
+cmp xyz1.png ssh_quoted.png || { echo "a name with a space and a quote"; exit 1; }
+cmp xyz1.png ssh_home.png || { echo "a name starting with ~/"; exit 1; }
+cmp xyz1.png ssh_after_errors.png || { echo "the viewer did not carry on after a failure"; exit 1; }
+grep -q "Fetching there.example:si.xyz" ssh.log
+grep -q "nowhere:si.xyz" ssh.log && grep -q "ssh could not get it (status 255)" ssh.log
+grep -q "there.example:not/there.xyz" ssh.log
+grep -q "^someone@there.example: cat 'run/00001.cfg'$" "$FAKE_SSH_LOG"
+test -z "$(ls "$TMPDIR")" || { echo "copies were left behind:"; ls -R "$TMPDIR"; exit 1; }
+
+# a file here whose name looks like host:path is a file here
+cp fe.cfg "odd:name.cfg"
+printf 'capture_png direct.png\nquit\n' > direct.script
+"$A" -nowindow -f=direct.script fe.cfg < /dev/null > direct.log 2>&1
+printf 'capture_png odd.png\nquit\n' > odd.script
+: > "$FAKE_SSH_LOG"
+"$A" -nowindow -f=odd.script "odd:name.cfg" < /dev/null > odd.log 2>&1
+cmp direct.png odd.png || { echo "a local file with a colon in its name"; exit 1; }
+test ! -s "$FAKE_SSH_LOG" || { echo "ssh was asked for a local file"; exit 1; }
+
+# without ssh at all, it says so
+printf 'quit\n' > quit.script
+if PATH=/nonexistent "$A" -nowindow -f=quit.script there.example:si.xyz < /dev/null > nossh.log 2>&1; then
+    echo "started without the file"; exit 1
+fi
+grep -q 'needs the program "ssh"' nossh.log
+
+# reload_config fetches again
+head -n 66 "$tests/si.xyz" > "$FAKE_REMOTE_HOME/growing.xyz"
+cat > reload.script <<'SCRIPT'
+capture_png reload_before.png
+shell_marker
+reload_config
+load_config_last
+capture_png reload_after.png
+quit
+SCRIPT
+# (the file there grows while the viewer is running: done by the stand-in
+# the second time it is asked)
+cat > "$out/bin/ssh" <<'SSH'
+#!/bin/sh
+while [ $# -gt 0 ]; do case "$1" in -T|-n) shift;; *) break;; esac; done
+shift
+n=$(cat "$FAKE_SSH_LOG.count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_SSH_LOG.count"
+if [ $n -ge 2 ]; then cat "$FAKE_REMOTE_HOME/si.xyz"; else cat "$FAKE_REMOTE_HOME/growing.xyz"; fi
+SSH
+grep -v shell_marker reload.script > r.script
+"$A" -nowindow -f=r.script there.example:growing.xyz < /dev/null > reload.log 2>&1
+cmp xyz1.png reload_after.png || { echo "reload_config did not fetch the file again"; exit 1; }
+if cmp -s reload_before.png reload_after.png; then echo "nothing changed on reload"; exit 1; fi
+
+fi
+
+# watch: a file here that grows by a frame is followed
+head -n 66 "$tests/si.xyz" > grow.xyz
+cat > watch.script <<'SCRIPT'
+watch 0.2
+capture_png watch_before.png
+pause 3
+capture_png watch_after.png
+watch off
+quit
+SCRIPT
+(sleep 1; tail -n +67 "$tests/si.xyz" >> grow.xyz) &
+"$A" -nowindow -f=watch.script grow.xyz < /dev/null > watch.log 2>&1
+wait
+cmp xyz1.png watch_after.png || { echo "watch did not show the new frame"; exit 1; }
+if cmp -s watch_before.png watch_after.png; then echo "watch: nothing changed"; exit 1; fi
+
+# watch: the newest of a numbered sequence
+cp fe.cfg seq001.cfg
+cat > watchseq.script <<'SCRIPT'
+watch 0.2
+pause 3
+capture_png watchseq_after.png
+quit
+SCRIPT
+printf 'load_config water.pdb\ncapture_png pdb.png\nquit\n' > pdb.script
+cp "$tests/water.pdb" . && "$A" -nowindow -f=pdb.script si.xyz < /dev/null > pdb.log 2>&1
+# (a second configuration in CFG format: the first with an atom moved)
+sed 's/^0.000000 0.000000 0.000000$/0.050000 0.050000 0.050000/' fe.cfg > moved.cfg
+printf 'capture_png moved.png\nquit\n' > moved.script
+"$A" -nowindow -f=moved.script moved.cfg < /dev/null > moved.log 2>&1
+(sleep 1; cp moved.cfg seq002.cfg) &
+"$A" -nowindow -f=watchseq.script seq001.cfg < /dev/null > watchseq.log 2>&1
+wait
+cmp moved.png watchseq_after.png || { echo "watch did not show the new file of the sequence"; exit 1; }
+
+# a URL, through curl
+python=$(command -v python3 || command -v python || true)
+if command -v curl > /dev/null && [ -n "$python" ]; then
+    "$python" -u -m http.server --bind 127.0.0.1 --directory "$out/there" 0 > "$out/server.out" 2>&1 &
+    server=$!
+    port=
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        port=$(sed -n 's/.*port \([0-9][0-9]*\).*/\1/p' "$out/server.out" | head -n 1)
+        [ -n "$port" ] && break
+        sleep 0.25
+    done
+    if [ -n "$port" ]; then
+        cat > url.script <<SCRIPT
+capture_png url_xyz1.png
+load_config http://127.0.0.1:$port/run/00001.cfg?download=1
+capture_png url_cfg.png
+load_config http://127.0.0.1:$port/missing.xyz
+capture_png url_after_error.png
+quit
+SCRIPT
+        env -u http_proxy -u HTTP_PROXY -u all_proxy -u ALL_PROXY NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 \
+            "$A" -nowindow -f=url.script "http://127.0.0.1:$port/si.xyz:1" < /dev/null > url.log 2>&1
+        cmp xyz1.png url_xyz1.png || { echo "a URL with a frame"; exit 1; }
+        cmp cfg.png url_cfg.png || { echo "a URL by command"; exit 1; }
+        cmp cfg.png url_after_error.png || { echo "the viewer did not carry on after a URL that is not there"; exit 1; }
+        grep -q "curl could not get it" url.log
+    else
+        echo "(no web server: URLs not tested)"
+    fi
+else
+    echo "(no curl or python: URLs not tested)"
+fi
+[ -n "$windows" ] || test -z "$(ls "$TMPDIR")" || { echo "copies were left behind:"; ls -R "$TMPDIR"; exit 1; }
+echo "remote and watch tests passed"

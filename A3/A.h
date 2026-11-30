@@ -181,6 +181,12 @@ bool typein_auxiliary_threshold (int iw);
 void help_show (int iw);
 void help_hide (int iw);
 int help_is_shown (int iw);
+
+/* remote.c: configurations fetched by ssh or curl */
+int Remote_localize (char *name, int size);
+int Remote_refresh (const char *name);
+const char *Remote_origin (const char *name);
+
 void help_paint (int iw);
 
 /* viewport.c */

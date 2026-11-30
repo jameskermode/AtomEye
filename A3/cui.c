@@ -3013,6 +3013,10 @@ static bool proc_load_config(int iw, char *instr, char **outstr)
     V3mM3 (n[iw].hook, HI, hook_s);
 
     strncpy(fname, instr, sizeof(fname));
+    fname[sizeof(fname)-1] = 0;
+    /* host:path or a URL: a copy is fetched and shown */
+    if (Remote_localize(fname, sizeof(fname)) < 0)
+        return FALSE;
     strcpy(config_fname,fname);
 
 #ifdef USE_P3D
@@ -3166,6 +3170,9 @@ static bool proc_load_config_advance(int iw, char *instr, char **outstr)
   return FALSE;
 #endif
     *outstr = "parameter error";
+    /* a copy of a file elsewhere is fetched again */
+    if (instr && strstr(instr, "reload"))
+        Remote_refresh(config_fname);
     if (strstr(config_fname, ".xyz")) {
       // Remove trailing frame number from current filename 
       // and append instruction "forward", "backward", "first" or "last"
@@ -3199,6 +3206,126 @@ static bool proc_load_config_advance(int iw, char *instr, char **outstr)
         return proc_load_config(iw, buf, outstr);
       }
     }
+    return FALSE;
+}
+
+/***********************************************************************/
+/* "watch": keep showing the newest of a file that is being written -  */
+/* the last frame of an Extended XYZ file, the last of a numbered      */
+/* sequence of files otherwise - looking every so many seconds. A      */
+/* file here is read again once it has stopped changing between two    */
+/* looks; a copy of a file elsewhere is fetched again at each look.    */
+/***********************************************************************/
+#define WATCH_SECONDS        1.
+#define WATCH_SECONDS_REMOTE 10.
+static struct {
+    double interval, next;      /* 0: not watching */
+    char name[MAX_FILENAME_SIZE];
+    long long size, mtime;      /* of what is shown */
+    long long new_size, new_mtime;
+    int pending;
+} watch[AX_MAXWIN];
+
+/* where the frame of an Extended XYZ name starts, or its end */
+static char *watch_frame(char *name)
+{
+    char *p = strstr(name, ".xyz") ? Config_extxyz_frame_separator(name) : NULL;
+    return p ? p : name + strlen(name);
+}
+
+/* the file to look at, and its size and time; FALSE if it is not there */
+static bool watch_stat(char *name, long long *size, long long *mtime)
+{
+    struct stat st;
+    strcpy(name, config_fname);
+    if (strstr(name, ".xyz")) *watch_frame(name) = 0;
+    else Numerically_sorted_glob_last(name);
+    if (stat(name, &st) != 0) return FALSE;
+    *size = (long long) st.st_size;
+    *mtime = (long long) st.st_mtime;
+    return TRUE;
+}
+
+/* what is shown now is what there is */
+static void watch_seen(int iw)
+{
+    watch[iw].pending = 0;
+    if (!watch_stat(watch[iw].name, &watch[iw].size, &watch[iw].mtime))
+        watch[iw].name[0] = 0;
+}
+
+/* a file that ends in the middle of a line is still being written */
+static bool watch_complete(char *name)
+{
+    FILE *fp = fopen(name, "rb");
+    int c = '\n';
+    if (!fp) return FALSE;
+    if (fseek(fp, -1L, SEEK_END) == 0) c = fgetc(fp);
+    fclose(fp);
+    return c == '\n';
+}
+
+/* TRUE when it is time to show the file again */
+static bool watch_changed(int iw)
+{
+    char name[MAX_FILENAME_SIZE];
+    long long size, mtime;
+    double now;
+    if (watch[iw].interval <= 0) return FALSE;
+    now = cui_wtime();
+    if (now < watch[iw].next) return FALSE;
+    watch[iw].next = now + watch[iw].interval;
+    if (Remote_origin(config_fname)) {
+        if (Remote_refresh(config_fname) <= 0) return FALSE;
+        strcpy(name, config_fname);
+        *watch_frame(name) = 0;
+        return watch_complete(name);
+    }
+    if (!watch_stat(name, &size, &mtime)) return FALSE;
+    if (!strcmp(name, watch[iw].name) && size == watch[iw].size &&
+        mtime == watch[iw].mtime) {
+        watch[iw].pending = 0;
+        return FALSE;
+    }
+    if (!watch[iw].pending || size != watch[iw].new_size ||
+        mtime != watch[iw].new_mtime) {
+        /* changed since the last look: see whether it stays so */
+        watch[iw].pending = 1;
+        watch[iw].new_size = size;
+        watch[iw].new_mtime = mtime;
+        return FALSE;
+    }
+    return watch_complete(name);
+}
+
+static bool proc_watch(int iw, char *instr, char **outstr)
+{
+    double seconds = 0;
+    bool remote = Remote_origin(config_fname) != NULL;
+    *outstr = NULL;
+    if (!instr) instr = "";
+    instr = blank_advance(instr);
+    if (!*instr)
+        seconds = (watch[iw].interval > 0) ? 0 :
+            remote ? WATCH_SECONDS_REMOTE : WATCH_SECONDS;
+    else if (!strncmp(instr, "off", 3))
+        seconds = 0;
+    else if (sscanf(instr, "%lf", &seconds) != 1 || seconds < 0) {
+        *outstr = cui_show_syntax;
+        return FALSE;
+    }
+    if (seconds > 0 && seconds < 0.1) seconds = 0.1;
+    watch[iw].interval = seconds;
+    watch[iw].next = cui_wtime() + seconds;
+    if (seconds > 0) {
+        watch_seen(iw);
+        sprintf(buf, "watching %s every %g s",
+                remote ? Remote_origin(config_fname) : watch[iw].name,
+                seconds);
+    }
+    else
+        strcpy(buf, "not watching");
+    *outstr = buf;
     return FALSE;
 }
 
@@ -4188,6 +4315,7 @@ static struct aec atomeye_commands[] = {
 
     {AEC_NP(load_config),                CUI_ARG_REQUIRED, NULL},
     {"reload_config",       proc_load_config_advance,    "reload", NULL},
+    {"watch",               proc_watch, "", "[seconds|off]"},
   /*{AEC_NP(load_config_advance),        CUI_ARG_REQUIRED, NULL},*/
     {"load_config_forward", proc_load_config_advance,   "forward", NULL},
     {"load_config_backward",proc_load_config_advance,   "backward", NULL},
@@ -4340,7 +4468,7 @@ int cui_run_command(int iw, char *line, char **outstr) {
 }
 
 
-bool cui_treatevent(int iw)
+static bool cui_treatevent_commands(int iw)
 {
     bool result = FALSE;
     static int firsttime = 1;
@@ -4503,6 +4631,40 @@ bool cui_treatevent(int iw)
         select(0, NULL, NULL, NULL, &timeout);
     }
     return result;
+}
+
+
+/* Things that happen without a command or a key: a file dropped on */
+/* the window, and a watched file that has changed.                  */
+static bool cui_treatevent_files(int iw)
+{
+    char name[MAX_FILENAME_SIZE], *outstr = NULL;
+    bool result = FALSE;
+    if (AX_take_dropped_file(name, sizeof(name))) {
+        printf("\nLoading \"%s\"\n", name);
+        result = proc_load_config(iw, name, &outstr);
+    }
+    if (watch_changed(iw)) {
+        outstr = NULL;
+        if (strstr(config_fname, ".xyz")) {
+            strcpy(name, config_fname);
+            *watch_frame(name) = 0;
+            strcat(name, ":last");
+        }
+        else {
+            strcpy(name, config_fname);
+            Numerically_sorted_glob_last(name);
+        }
+        result = proc_load_config(iw, name, &outstr) || result;
+        watch_seen(iw);
+    }
+    return result;
+}
+
+bool cui_treatevent(int iw)
+{
+    bool files = cui_treatevent_files(iw);
+    return cui_treatevent_commands(iw) || files;
 }
 
 
@@ -5452,6 +5614,9 @@ int atomeyelib_init(int argc, char *argv[], Atomeyelib_atoms *data)
     strcpy (xterm_identifier, argv[2]);
     redirect_stderr_to (wOpen(argv[3]));
 #endif
+    /* host:path or a URL: a copy is fetched and shown */
+    if (Remote_localize(config_fname, sizeof(config_fname)) < 0)
+        return (1);
 #ifdef USE_P3D
     if (!p3dp_enabled) {
 #endif

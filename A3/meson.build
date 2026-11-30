@@ -14,5 +14,6 @@ viewer_src = files(
   'cui.c',
   'cui_AX.c',
   'help.c',
+  'remote.c',
 )
 viewer_inc = include_directories('.')

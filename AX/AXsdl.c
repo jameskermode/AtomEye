@@ -303,6 +303,11 @@ static void AXB_translate (struct AXB_Window *w, SDL_Event *e)
             /* the viewer checks the window size on every Expose */
             AXB_enqueue (w, Expose);
             break;
+        case SDL_EVENT_DROP_FILE:
+            /* a file dragged onto the window: the viewer opens it */
+            AX_set_dropped_file (e->drop.data);
+            AXB_enqueue (w, Expose);
+            break;
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         case SDL_EVENT_QUIT:
             if ((event = AXB_enqueue(w, ClientMessage)) == NULL) break;

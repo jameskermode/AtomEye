@@ -263,6 +263,13 @@ test('help', find_program('tests/help.sh'),
   timeout: 120,
 )
 
+# Configurations fetched by ssh (a stand-in) and curl, and "watch"
+test('remote', find_program('tests/remote.sh'),
+  args: [viewer, have_extxyz ? 'extxyz' : 'no-extxyz'],
+  workdir: meson.current_build_dir(),
+  timeout: 180,
+)
+
 # Colour patch files with user-defined bonds, and typed-in thresholds
 test('usr', find_program('tests/usr.sh'),
   args: [viewer, have_extxyz ? 'extxyz' : 'no-extxyz'],
