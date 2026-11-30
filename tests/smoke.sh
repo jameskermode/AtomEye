@@ -22,6 +22,15 @@ grep -q 'reading from "si.xyz" frame 0 of 2' smoke.log
 grep -q 'got 64 atoms' smoke.log
 test -s frame1.png
 test -s frame0_force.png
+# Encapsulated PostScript: the picture as JPEG data inside a small program
+printf 'resize 200 160\ncapture_eps shot.eps\nquit\n' > eps.script
+"$A" -nowindow -f=eps.script si.xyz:0 < /dev/null > eps.log 2>&1 || { cat eps.log; exit 1; }
+head -n 1 shot.eps | grep -q '^%!PS-Adobe-3.0 EPSF-3.0'
+grep -q '^%%BoundingBox: 20 20 [0-9]* [0-9]*$' shot.eps
+grep -q '/DCTDecode filter' shot.eps
+test "$(tail -n 1 shot.eps)" = '%%EOF'
+test "$(wc -c < shot.eps)" -gt 10000
+
 # the same file with Windows (CR LF) line endings
 sed 's/$/\r/' si.xyz > crlf.xyz
 printf 'capture_png crlf.png\nquit\n' > crlf.script
