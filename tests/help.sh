@@ -11,7 +11,8 @@ if [ "$2" = "no-extxyz" ]; then
     exit 77
 fi
 out=$(mktemp -d)
-trap 'rm -rf "$out"' EXIT
+# on failure, say what was produced
+trap 'st=$?; if [ $st -ne 0 ] && [ $st -ne 77 ]; then ls -l "$out"; for f in "$out"/*.png; do echo "$f $(size "$f")"; done; cat "$out/help.log"; fi; rm -rf "$out"' EXIT
 cd "$out"
 cp "$tests/si.xyz" .
 
