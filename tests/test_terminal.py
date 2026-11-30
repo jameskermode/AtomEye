@@ -79,13 +79,20 @@ send('no_such_command\n')
 assert read_until(rb'unknown command'), buf[-200:]
 
 os.write(fd, b'quit\n')
-end = time.time() + 10
+end = time.time() + 20
 status = None
 while time.time() < end:
     done, status = os.waitpid(pid, os.WNOHANG)
     if done:
         break
-    time.sleep(0.1)
+    # keep reading: on macOS a process cannot exit until what it wrote to
+    # its terminal has been read
+    ready, _, _ = select.select([fd], [], [], 0.1)
+    if ready:
+        try:
+            os.read(fd, 65536)
+        except OSError:
+            pass
 else:
     raise AssertionError('the viewer did not exit')
 assert status == 0, status
