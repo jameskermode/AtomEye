@@ -62,7 +62,7 @@ jobs:
       # run in the visitor's browser.
       - name: Export the marimo demo as a WASM notebook
         run: |
-          pip install marimo
+          pip install marimo uv
           marimo export html-wasm wasm/examples/marimo_demo.py -o site --mode run
           mkdir -p site/public
           cp wasm/python/dist/*.whl site/public/
