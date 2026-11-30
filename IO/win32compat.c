@@ -4,6 +4,7 @@
 #ifdef _WIN32
 
 #define WIN32_LEAN_AND_MEAN
+#include <ctype.h>
 #include <windows.h>
 #include <psapi.h>
 #include <io.h>
@@ -44,13 +45,42 @@ static int compare_names (const void *a, const void *b)
     return (strcmp(*(char * const *)a, *(char * const *)b));
 }
 
+/* Whether a name matches a pattern of ordinary characters, "?", "*" */
+/* and "[0-9]" (which is what numbered sequences of files are looked  */
+/* for with, and which the wildcards of Windows do not have).         */
+static int glob_match (const char *pattern, const char *name)
+{
+    for (; *pattern; pattern++, name++)
+    {
+        if (*pattern == '*')
+        {
+            for (; ; name++)
+            {
+                if (glob_match(pattern+1, name)) return (1);
+                if (*name == 0) return (0);
+            }
+        }
+        if (*name == 0) return (0);
+        if (!strncmp(pattern, "[0-9]", 5))
+        {
+            if ((*name < '0') || (*name > '9')) return (0);
+            pattern += 4;
+        }
+        else if ( (*pattern != '?') &&
+                  (tolower((unsigned char)*pattern) !=
+                   tolower((unsigned char)*name)) )
+            return (0);
+    }
+    return (*name == 0);
+}
+
 int glob (const char *pattern, int flags,
           int (*errfunc)(const char *path, int err), glob_t *pglob)
 {
     struct _finddata_t entry;
     intptr_t handle;
     const char *p, *base = pattern;
-    char **names, *name;
+    char **names, *name, *wild, *w;
     size_t dirlen, first;
 
     if (!(flags & GLOB_APPEND))
@@ -63,11 +93,20 @@ int glob (const char *pattern, int flags,
         if ((*p == '/') || (*p == '\\') || (*p == ':')) base = p + 1;
     dirlen = (size_t) (base - pattern);
 
-    handle = _findfirst (pattern, &entry);
+    /* ask Windows with "?" for each "[0-9]", and check its answers */
+    wild = (char *) malloc (strlen(pattern) + 1);
+    if (wild == NULL) return (GLOB_NOMATCH);
+    for (p=pattern, w=wild; *p; )
+        if (!strncmp(p, "[0-9]", 5)) { *w++ = '?'; p += 5; }
+        else *w++ = *p++;
+    *w = 0;
+    handle = _findfirst (wild, &entry);
+    free (wild);
     if (handle == -1) return (GLOB_NOMATCH);
     do
     {
         if (!strcmp(entry.name, ".") || !strcmp(entry.name, "..")) continue;
+        if (!glob_match(base, entry.name)) continue;
         names = (char **) realloc (pglob->gl_pathv,
                                    (pglob->gl_pathc + 2) * sizeof(char *));
         name = (char *) malloc (dirlen + strlen(entry.name) + 1);
