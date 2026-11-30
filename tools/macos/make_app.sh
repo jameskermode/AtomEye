@@ -33,5 +33,11 @@ iconutil -c icns "$set_dir" -o "$app/Contents/Resources/AtomEye.icns"
 
 dylibbundler -od -b -x "$app/Contents/MacOS/A" \
     -d "$app/Contents/Frameworks" -p @executable_path/../Frameworks/ > /dev/null
+# (dylibbundler can add the same search path twice, which dyld refuses)
+for f in "$app/Contents/MacOS/A" "$app"/Contents/Frameworks/*.dylib; do
+    while [ "$(otool -l "$f" | grep -c 'path @executable_path/../Frameworks/ ')" -gt 1 ]; do
+        install_name_tool -delete_rpath @executable_path/../Frameworks/ "$f" 2> /dev/null
+    done
+done
 codesign --force --deep --sign - "$app"
 echo "$app"
