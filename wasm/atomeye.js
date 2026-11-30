@@ -228,11 +228,22 @@ function createHelp(canvas, onClose) {
 
 const WORK = "/work";
 
+// What a new viewer does first, as a script of AtomEye commands (as the
+// desktop viewer runs ~/.A): atoms at a third of their usual size and
+// bonds drawn, so that the structure can be seen straight away rather
+// than a block of touching spheres. The "startup" option replaces it; an
+// empty string gives AtomEye's own defaults.
+export const DEFAULT_STARTUP = `change_atom_r_ratio -2
+toggle_bond_mode
+`;
+
 // Options:
 //   canvas    where to draw; without one nothing is shown, but everything
 //             else works (pixels(), command(), ...), e.g. under Node
 //   xyz       extended XYZ text of one or more frames to start with
 //   frame     which frame to show first (default 0)
+//   startup   AtomEye commands to run first (default DEFAULT_STARTUP:
+//             smaller atoms, bonds shown; "" for AtomEye's own defaults)
 //   width, height   size in pixels (default 600 x 450)
 //   onPrint   called with each line the viewer prints (default console.log)
 //   prompt    (question, default) => answer, for commands that ask for
@@ -303,13 +314,24 @@ export async function createViewer(options = {}) {
       const path = writeConfig(xyz);
       if (!started) {
         core._atomeye_wasm_resize(width, height);
+        const startup = typeof options.startup === "string"
+          ? options.startup : DEFAULT_STARTUP;
+        const args = ["-nostdin"];
+        if (startup.trim()) {
+          core.FS.writeFile(`${WORK}/startup`, startup.trim() + "\n");
+          args.push(`-f=${WORK}/startup`);
+        }
         try {
-          core.callMain(["-nostdin", `${path}:${frame}`]);
+          core.callMain([...args, `${path}:${frame}`]);
         } catch (e) {
           return `AtomEye could not start: ${e.message || e}`;
         }
         if (core._atomeye_wasm_step() < 0)
           return "AtomEye could not read the configuration";
+        // the startup script runs a command per step: finish it before
+        // anything is shown
+        for (let i = startup.split("\n").length + 2; i > 0; i--)
+          core._atomeye_wasm_step();
         started = true;
         draw();
         return "";

@@ -45,7 +45,7 @@ def _(mo):
         translate, use the wheel to move in and out, and right-click an
         atom for information about it (under "AtomEye output"). Click on
         the view to give it the keyboard: `b` toggles bonds, `Delete` and
-        `Insert` step through the frames.
+        `Insert` step through the frames, and `?` lists all the shortcuts.
         """
     )
     return
@@ -67,7 +67,7 @@ def _(AtomEyeWidget, bulk, mo, np):
     frame = mo.ui.slider(0, len(frames) - 1, label="frame")
     colour = mo.ui.dropdown(["element", "displacement", "coordination"],
                             value="element", label="colour by")
-    bonds = mo.ui.checkbox(label="bonds")
+    bonds = mo.ui.checkbox(value=True, label="bonds")
     return bonds, colour, frame, viewer
 
 
@@ -95,8 +95,9 @@ def _(colour, viewer):
 
 @app.cell
 def _(bonds, viewer):
-    # (toggles, so only act when the checkbox and the viewer disagree)
-    if bonds.value != getattr(viewer.widget, "_bonds_shown", False):
+    # (toggles, so only act when the checkbox and the viewer disagree;
+    # the widget shows bonds to begin with)
+    if bonds.value != getattr(viewer.widget, "_bonds_shown", True):
         viewer.widget._bonds_shown = bonds.value
         viewer.widget.run_command("toggle_bond_mode")
     return

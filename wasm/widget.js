@@ -64,6 +64,7 @@ async function render({ model, el }) {
       canvas,
       width: model.get("width"),
       height: model.get("height"),
+      startup: model.get("startup"),   // null: the viewer's default
       onPrint: print,
     });
   } catch (e) {

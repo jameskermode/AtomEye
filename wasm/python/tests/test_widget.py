@@ -25,6 +25,8 @@ def test_widget_state():
     w = AtomEyeWidget(XYZ + XYZ, frame=1, width=320, height=240,
                       commands=["toggle_bond_mode"])
     assert (w.n_frames, w.frame, w.width, w.height) == (2, 1, 320, 240)
+    assert w.startup is None            # the viewer's default
+    assert AtomEyeWidget(XYZ, startup="").startup == ""
     w.frame = -2
     assert w.frame == 0
     with pytest.raises(Exception):
