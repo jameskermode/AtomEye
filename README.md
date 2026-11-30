@@ -26,27 +26,30 @@ AtomEye can be built for three window systems, chosen with
 - `none`: no window system at all. The viewer then only renders
   offscreen, driven by scripts, standard input or the Python module.
 
-Common dependencies are libpng, libjpeg, readline, GSL headers,
-LAPACK/BLAS, and for Extended XYZ support PCRE2 plus Python with the
-`pyleri` package (only used at build time). `x11` adds libX11, libXext
+Common dependencies are libpng, libjpeg, a line-editing library
+(libedit or GNU readline), GSL headers, LAPACK/BLAS, and for Extended
+XYZ support PCRE2 plus Python with the `pyleri` package (only used at
+build time). `x11` adds libX11, libXext
 and libXpm; `sdl3` adds SDL3.
 
 On Debian/Ubuntu:
 
     sudo apt install build-essential pkg-config libpng-dev libjpeg-dev \
-        libreadline-dev libgsl-dev liblapack-dev libblas-dev libpcre2-dev
+        libedit-dev libgsl-dev liblapack-dev libblas-dev libpcre2-dev
     sudo apt install libx11-dev libxext-dev libxpm-dev   # for x11
     sudo apt install libsdl3-dev                         # for sdl3
     pip install meson ninja pyleri
 
 On macOS (Apple Silicon or Intel) with [Homebrew](https://brew.sh):
 
-    brew install pkgconf gsl libpng jpeg-turbo readline pcre2
+    brew install pkgconf gsl libpng jpeg-turbo pcre2
     brew install sdl3                  # for sdl3: native windows
     brew install --cask xquartz        # for x11
     pip install meson ninja pyleri
-    # Homebrew's keg-only readline and jpeg-turbo (and XQuartz, for x11)
-    export PKG_CONFIG_PATH="$(brew --prefix readline)/lib/pkgconfig:$(brew --prefix jpeg-turbo)/lib/pkgconfig:/opt/X11/lib/pkgconfig"
+    # Homebrew's keg-only jpeg-turbo (and XQuartz, for x11)
+    export PKG_CONFIG_PATH="$(brew --prefix jpeg-turbo)/lib/pkgconfig:/opt/X11/lib/pkgconfig"
+
+The libedit that is part of macOS is used for line editing.
 
 Then build the standalone viewer, `build/A`:
 
@@ -57,6 +60,9 @@ Then build the standalone viewer, `build/A`:
 Options (`meson setup build -Dname=value`):
 
 - `window_system` (`x11`, `sdl3` or `none`): see above.
+- `line_editor` (`auto`, `libedit` or `readline`): the library behind
+  the command prompt. `auto` prefers libedit, which is BSD licensed;
+  GNU readline is GPL, which matters if you redistribute binaries.
 - `extxyz` (`auto`, `enabled` or `disabled`): Extended XYZ support.
   With `auto` it is left out if the submodule, PCRE2 or pyleri is missing.
 - `python` (`enabled` or `disabled`, the default): also build the Python
@@ -74,13 +80,14 @@ with ASE. The tests render offscreen, so they need no display. With
 - `A -nowindow -f=script.txt config.xyz` renders offscreen with any
   window system, and with no display at all.
 - The SDL3 viewer has one window, so the `clone` and `new` commands are
-  not available, and from Python only one windowed viewer per process
-  can be used (any number with `nowindow=True`). On macOS a window can
-  only be opened from the main thread, so from Python use
-  `nowindow=True` there.
+  not available. From Python, `atomeye.AtomEyeProcess` and the ASE
+  plugin start one viewer process per window, so they are not limited
+  by this. The in-process `atomeye.AtomEyeViewer` can have only one
+  window with SDL, and on macOS none (a window can only be opened from
+  the main thread): use `AtomEyeProcess`, or `nowindow=True`.
 - Windows are not yet scaled for HiDPI ("Retina") displays.
-- On macOS only one viewer per Python process works at present, with
-  any window system.
+- On macOS only one in-process `AtomEyeViewer` per Python process works
+  at present; `AtomEyeProcess` has no such limit.
 
 ## Binaries
 
@@ -103,10 +110,56 @@ installs only the module, not the standalone `A` binary. For
 development, `meson setup build -Dpython=enabled` builds both in one
 build directory.
 
-The module exports a viewer class, `atomeye.AtomEyeViewer` and a convenience 
-function `atomeye.view()`. Both take an ASE `Atoms` object or a list of
-them. Every per-atom array in `atoms.arrays` is available for colouring
-and arrows, e.g. `atomeye.view(atoms, property='force0')`.
+`pip install .` also installs the standalone viewer inside the package,
+and an `atomeye` command that runs it (`atomeye traj.xyz:last`). Use
+`pip install . -Csetup-args=-Dwindow_system=sdl3` to choose the window
+system.
+
+Binary wheels for Linux (x86_64 and aarch64, X11) and macOS (arm64,
+SDL3) are built by the `wheels` GitHub Actions workflow and attached to
+each run as artifacts. They bundle the shared libraries the viewer
+needs, and use libedit rather than GNU readline.
+
+### With ASE
+
+Once installed, AtomEye is an [ASE](https://wiki.fysik.dtu.dk/ase/)
+viewer plugin:
+
+    from ase.build import bulk
+    from ase.visualize import view
+
+    atoms = bulk("Si", cubic=True) * (4, 4, 4)
+    view(atoms, viewer="atomeye")
+
+A list of `Atoms` is loaded as a trajectory, and extra keyword arguments
+such as `property="force0"` are passed on. The window stays open after
+Python exits.
+
+### Two ways to drive the viewer from Python
+
+- `atomeye.AtomEyeProcess(atoms)` runs the viewer as a **separate
+  process**, driven through a pipe. This is what the ASE plugin uses. It
+  works with every window system, including native windows on macOS,
+  allows any number of viewers, and a viewer that fails cannot take
+  Python down with it. Commands are synchronous and errors from the
+  viewer are raised as exceptions.
+- `atomeye.AtomEyeViewer(atoms)`, or the convenience function
+  `atomeye.view(atoms)`, runs the viewer **in the Python process** on
+  its own thread. It adds callbacks when atoms are clicked and
+  `get_visible()`, but see the limitations noted above for SDL and
+  macOS.
+
+Both take an ASE `Atoms` object or a list of them, and share the same
+command methods (`capture`, `resize`, `aux_property_coloring`,
+`draw_arrows`, ...). Every per-atom array in `atoms.arrays` is
+available for colouring and arrows. Pass `nowindow=True` to render
+offscreen.
+
+    import atomeye
+    v = atomeye.AtomEyeProcess(atoms, nowindow=True)
+    v.aux_property_coloring("force0")
+    v.capture("forces.png")
+    v.close()
 
 ## Jupyter notebooks
 

@@ -28,8 +28,14 @@
 #include <sys/errno.h>
 #include <sys/param.h>
 #include <sys/resource.h>
+/* Line editing for the command prompt: BSD libedit through its */
+/* readline-compatible interface, or GNU readline.              */
+#ifdef HAVE_LIBEDIT
+#include <editline/readline.h>
+#else
 #include <readline/readline.h>
 #include <readline/history.h>
+#endif
 #include <glob.h>
 extern char *xmalloc ();
 

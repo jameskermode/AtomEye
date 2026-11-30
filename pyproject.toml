@@ -17,7 +17,47 @@ ase = ["ase"]
 [project.urls]
 Homepage = "https://github.com/jameskermode/AtomEye"
 
+# ase.visualize.view(atoms, viewer="atomeye")
+[project.entry-points."ase.visualize"]
+atomeye = "atomeye:VIEWER_ENTRYPOINT"
+
+# `atomeye config.xyz` runs the standalone viewer bundled in the wheel
+[project.scripts]
+atomeye = "atomeye:main"
+
 [tool.meson-python.args]
-# the wheel holds only the Python module, not the standalone `A` binary
+# The wheel holds the Python package, with the standalone viewer `A`
+# inside it as atomeye/bin/A: that is what atomeye.AtomEyeProcess, the
+# ASE viewer plugin and the `atomeye` command run.
 setup = ["-Dpython=enabled"]
 install = ["--tags=python-runtime"]
+
+# Binary wheels, built in CI by .github/workflows/wheels.yml. The shared
+# libraries the viewer needs are bundled by auditwheel and delocate.
+[tool.cibuildwheel]
+build = "cp310-* cp311-* cp312-* cp313-* cp314-*"
+skip = "*-musllinux_* *_i686"
+build-verbosity = 1
+test-requires = ["ase"]
+# offscreen tests of the installed wheel: the bundled viewer binary, the
+# ASE viewer plugin and the in-process extension module
+test-command = "python {project}/tests/test_process.py && python {project}/tests/test_ase.py"
+
+[tool.cibuildwheel.linux]
+manylinux-x86_64-image = "manylinux_2_28"
+manylinux-aarch64-image = "manylinux_2_28"
+# X11 on Linux: libX11 and libXext are part of the manylinux baseline, so
+# the wheel uses the system's copies. Line editing is libedit (BSD), not
+# GNU readline, so that no GPL library is bundled.
+config-settings = { setup-args = ["-Dwindow_system=x11", "-Dline_editor=libedit"] }
+before-all = [
+    "dnf -y install dnf-plugins-core",
+    "dnf config-manager --set-enabled powertools || dnf config-manager --set-enabled crb || true",
+    "dnf -y install libX11-devel libXext-devel libXpm-devel libpng-devel libjpeg-turbo-devel libedit-devel gsl-devel lapack-devel blas-devel pcre2-devel",
+]
+
+[tool.cibuildwheel.macos]
+# SDL3 on macOS: native windows, with SDL bundled into the wheel. Line
+# editing uses the libedit that is part of macOS.
+config-settings = { setup-args = ["-Dwindow_system=sdl3", "-Dline_editor=libedit"] }
+before-all = "brew install pkgconf gsl libpng jpeg-turbo pcre2 sdl3"

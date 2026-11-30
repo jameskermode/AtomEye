@@ -873,7 +873,9 @@ void thread_start (void *icopy)
         if (np < 256) perspective_to_parallel(iw);
 #ifndef ATOMEYE_LIB
 #ifdef USE_CUI
-        if (cui_xterm_win) xterm_win = cui_xterm_win;
+        /* -1: there is deliberately no terminal window to manage */
+        if (cui_xterm_win == (Window)-1) xterm_win = 0;
+        else if (cui_xterm_win) xterm_win = cui_xterm_win;
         else
 #endif
         xterm_win = AXIdentifyWIN(iw,xterm_identifier);

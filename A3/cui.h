@@ -88,7 +88,7 @@ void cui_AX_closewindow(int iw);
 #define XMapWindow(display, w)\
             ((display&&w) ? XMapWindow(display, w) : 0)
 #define XIconifyWindow(display, w, screen_number)\
-            (display ? XIconifyWindow(display, w,screen_number) : (Status)0)
+            ((display&&w) ? XIconifyWindow(display, w,screen_number) : (Status)0)
 
 #define CUI_AX(IW, type, value) (AX_display[IW] ? (value) : (type)0)
 #define CUI_TITLE(iw) ((!cui_enabled||iw!=cui_iw) ? AX_title[iw] :\

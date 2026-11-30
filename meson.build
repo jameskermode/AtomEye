@@ -38,13 +38,32 @@ else
 endif
 add_project_arguments(backend_args, language: 'c')
 
-# readline has a pkg-config file on most systems; Homebrew's is keg-only, so
-# point PKG_CONFIG_PATH at $(brew --prefix readline)/lib/pkgconfig there.
-readline_dep = dependency('readline', required: false)
-if not readline_dep.found()
-  readline_dep = cc.find_library('readline', has_headers: ['readline/readline.h'])
+# Line editing for the command prompt. libedit (BSD licensed, and part of
+# macOS) provides the readline interface the code uses; GNU readline is
+# GPL, which matters when binaries are redistributed, e.g. in wheels.
+line_editor = get_option('line_editor')
+editor_dep = dependency('', required: false)
+if line_editor != 'readline'
+  editor_dep = dependency('libedit', required: false)
+  if not editor_dep.found()
+    editor_dep = cc.find_library('edit', has_headers: ['editline/readline.h'],
+                                 required: line_editor == 'libedit')
+  endif
+  if editor_dep.found()
+    line_editor = 'libedit'
+    add_project_arguments('-DHAVE_LIBEDIT', language: 'c')
+  endif
 endif
-deps += readline_dep
+if not editor_dep.found()
+  line_editor = 'readline'
+  # Homebrew's readline is keg-only, so point PKG_CONFIG_PATH at
+  # $(brew --prefix readline)/lib/pkgconfig there.
+  editor_dep = dependency('readline', required: false)
+  if not editor_dep.found()
+    editor_dep = cc.find_library('readline', has_headers: ['readline/readline.h'])
+  endif
+endif
+deps += editor_dep
 
 # LAPACK/BLAS for the dense eigensolvers in VecMat
 if host_machine.system() == 'darwin'
@@ -139,6 +158,18 @@ core_lib = static_library('atomeyecore',
   dependencies: deps,
 )
 
+# With the Python module, the viewer is installed inside the Python package
+# (where wheel repair tools can bundle its shared libraries); otherwise in
+# the usual bin directory.
+if get_option('python').enabled()
+  py = import('python').find_installation(pure: false)
+  viewer_install_dir = py.get_install_dir() / 'atomeye' / 'bin'
+  viewer_install_tag = 'python-runtime'
+else
+  viewer_install_dir = get_option('bindir')
+  viewer_install_tag = 'runtime'
+endif
+
 viewer = executable('A',
   viewer_src,
   include_directories: core_inc + [viewer_inc],
@@ -146,6 +177,8 @@ viewer = executable('A',
   link_with: core_lib,
   dependencies: deps,
   install: true,
+  install_dir: viewer_install_dir,
+  install_tag: viewer_install_tag,
 )
 
 # ----------------------------------------------------------------------- tests
@@ -157,6 +190,15 @@ test('smoke', smoke,
   workdir: meson.current_build_dir(),
   timeout: 120,
 )
+
+# The interactive prompt, tab completion and history, through a
+# pseudo-terminal (so not on Windows).
+if have_extxyz and host_machine.system() != 'windows'
+  test('terminal', import('python').find_installation('python3'),
+    args: [files('tests/test_terminal.py'), viewer],
+    timeout: 120,
+  )
+endif
 
 # With SDL, also exercise the window, presentation and event code using
 # SDL's "dummy" video driver, which needs no display either.
@@ -174,7 +216,6 @@ endif
 # through the C API in A3/atomeyelib.h rather than from a terminal.
 
 if get_option('python').enabled()
-  py = import('python').find_installation(pure: false)
   numpy_dep = dependency('numpy')
 
   core_lib_embedded = static_library('atomeyecore_embedded',
@@ -203,7 +244,7 @@ if get_option('python').enabled()
     install: true,
     install_tag: 'python-runtime',
   )
-  py.install_sources('Python/atomeye.py')
+  py.install_sources('Python/atomeye/__init__.py', subdir: 'atomeye')
 
   test('ase', py,
     args: [files('tests/test_ase.py')],
@@ -213,8 +254,23 @@ if get_option('python').enabled()
   )
 endif
 
+# The viewer as a separate process, driven from Python through a pipe; this
+# needs only the standalone binary, not the extension module.
+if get_option('python').enabled() and have_extxyz
+  test('process', py,
+    args: [files('tests/test_process.py')],
+    env: {
+      'PYTHONPATH': meson.current_source_dir() / 'Python',
+      'ATOMEYE_BINARY': viewer.full_path(),
+    },
+    depends: viewer,
+    timeout: 300,
+  )
+endif
+
 summary({
   'Window system backend': backend,
+  'Line editor': line_editor,
   'Extended XYZ (extxyz)': have_extxyz,
   'Python module': get_option('python').enabled(),
 }, bool_yn: true)
