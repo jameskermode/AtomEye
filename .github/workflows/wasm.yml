@@ -92,7 +92,8 @@ jobs:
   pages:
     name: Publish the demo on GitHub Pages
     needs: wasm
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    # (run the workflow by hand on master to publish again)
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       pages: write
