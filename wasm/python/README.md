@@ -16,7 +16,8 @@ w                                   # in marimo: mo.ui.anywidget(w)
 ```
 
 `AtomEyeWidget` takes an `ase.Atoms`, a list of them (a trajectory) or
-Extended XYZ text.
+Extended XYZ text. The package also registers itself as an ASE viewer:
+`ase.visualize.view(atoms, viewer="atomeye_widget")` returns the widget.
 
 - `w.frame = 5` shows another frame of a trajectory; `w.show(atoms)` shows
   something new, keeping the view.

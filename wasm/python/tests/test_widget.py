@@ -62,6 +62,22 @@ def test_ase_atoms():
     assert AtomEyeWidget(atoms).n_frames == 1
 
 
+def test_ase_viewer_plugin():
+    pytest.importorskip("ase.utils.plugins")
+    from importlib.metadata import entry_points
+    from ase.build import bulk
+    from ase.visualize import view
+    if not [e for e in entry_points(group="ase.visualize")
+            if e.name == "atomeye_widget"]:
+        pytest.skip("atomeye-widget is not installed")
+    atoms = bulk("Cu", cubic=True)
+    w = view(atoms, viewer="atomeye_widget", repeat=(2, 2, 2), width=300)
+    assert isinstance(w, AtomEyeWidget)
+    assert w.xyz.startswith("32\n") and w.width == 300
+    w = view([atoms, atoms], viewer="atomeye_widget", frame=1)
+    assert (w.n_frames, w.frame) == (2, 1)
+
+
 def test_bundle_is_packaged():
     bundle = pathlib.Path(atomeye_widget.__file__).parent / "static" / "widget.js"
     if not bundle.exists():

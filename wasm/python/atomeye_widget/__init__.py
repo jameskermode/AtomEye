@@ -22,7 +22,7 @@ import anywidget
 import traitlets
 
 __version__ = "0.1.0.dev0"
-__all__ = ["AtomEyeWidget", "to_extxyz"]
+__all__ = ["AtomEyeWidget", "to_extxyz", "view_atomeye_widget"]
 
 _STATIC = pathlib.Path(__file__).parent / "static"
 
@@ -202,3 +202,42 @@ class AtomEyeWidget(anywidget.AnyWidget):
         """Ask the browser for the view as a PNG. It arrives in `png`
         shortly afterwards (observe the trait to be told when)."""
         self.send({"type": "capture"})
+
+
+# ----------------------------------------------------------------------
+# ASE viewer plugin:
+#
+#   from ase.visualize import view
+#   view(atoms, viewer="atomeye_widget")
+#
+# ASE finds VIEWER_ENTRYPOINT through the "ase.visualize" entry point
+# declared in pyproject.toml, and calls view_atomeye_widget().
+# ----------------------------------------------------------------------
+
+def view_atomeye_widget(atoms, data=None, repeat=None, **kwargs):
+    """Show `atoms` (an Atoms object or a list of them) in a notebook.
+
+    This is the function behind
+    ``ase.visualize.view(atoms, viewer="atomeye_widget")``. It returns an
+    :class:`AtomEyeWidget`, which a notebook shows when it is the value of
+    a cell (in marimo, wrap it: ``mo.ui.anywidget(view(...))``). Keyword
+    arguments are passed on to :class:`AtomEyeWidget`. `data` (a volumetric
+    dataset) is not supported and is ignored.
+    """
+    if repeat is not None:
+        if hasattr(atoms, "get_chemical_symbols"):
+            atoms = atoms.repeat(repeat)
+        else:
+            atoms = [a.repeat(repeat) for a in atoms]
+    return AtomEyeWidget(atoms, **kwargs)
+
+
+try:
+    from ase.utils.plugins import ExternalViewer
+except ImportError:      # ASE not installed, or too old to have viewer plugins
+    pass
+else:
+    VIEWER_ENTRYPOINT = ExternalViewer(
+        desc="View atoms in a notebook using AtomEye (WebAssembly)",
+        module="atomeye_widget",
+    )
