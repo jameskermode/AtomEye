@@ -4,17 +4,12 @@
 #
 # usage: smoke.sh <path to A binary> [extxyz|no-extxyz]
 #
-# Needs an X display, e.g. `xvfb-run -a meson test -C build`; exits with
-# status 77 (skipped) if there isn't one.
+# Rendering is offscreen (-nowindow), so no display is needed.
 set -e
 A=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 tests=$(cd "$(dirname "$0")" && pwd)
 if [ "$2" = "no-extxyz" ]; then
     echo "built without Extended XYZ support, skipping"
-    exit 77
-fi
-if [ -z "$DISPLAY" ]; then
-    echo "no X display, skipping"
     exit 77
 fi
 out=$(mktemp -d)

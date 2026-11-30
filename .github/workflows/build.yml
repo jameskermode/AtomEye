@@ -7,11 +7,16 @@ on:
 
 jobs:
   linux:
+    name: linux (${{ matrix.window_system }}, ${{ matrix.cc }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        cc: [gcc, clang]
+        include:
+          - {window_system: x11,  cc: gcc,   packages: "libx11-dev libxext-dev libxpm-dev", tests: 2}
+          - {window_system: x11,  cc: clang, packages: "libx11-dev libxext-dev libxpm-dev", tests: 2}
+          - {window_system: sdl3, cc: gcc,   packages: "libsdl3-dev", tests: 3}
+          - {window_system: none, cc: gcc,   packages: "", tests: 2}
     env:
       CC: ${{ matrix.cc }}
     steps:
@@ -24,28 +29,48 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libx11-dev libxext-dev libxpm-dev \
-            libpng-dev libjpeg-dev libreadline-dev libgsl-dev liblapack-dev \
-            libblas-dev libpcre2-dev xvfb
+          sudo apt-get install -y pkg-config libpng-dev libjpeg-dev \
+            libreadline-dev libgsl-dev liblapack-dev libblas-dev libpcre2-dev \
+            xvfb ${{ matrix.packages }}
           pip install meson ninja pyleri numpy ase
       - name: Configure
-        run: meson setup build -Dpython=enabled -Dextxyz=enabled
+        run: >
+          meson setup build -Dpython=enabled -Dextxyz=enabled
+          -Dwindow_system=${{ matrix.window_system }}
       - name: Build
         run: meson compile -C build
-      - name: Test
+      - name: Check that no Xlib is linked
+        if: matrix.window_system == 'none'
+        run: |
+          ldd build/A
+          ! ldd build/A | grep -q 'libX11'
+      - name: Test (no display)
         shell: bash
         run: |
           set -o pipefail
-          xvfb-run -a meson test -C build --print-errorlogs | tee test.out
-          # the tests skip themselves without a display: make sure both ran
-          grep -Eq '^Ok: +2' test.out
+          env -u DISPLAY meson test -C build --print-errorlogs | tee test.out
+          grep -Eq '^Ok: +${{ matrix.tests }}' test.out
+      - name: Open a real window under Xvfb
+        if: matrix.window_system == 'sdl3'
+        timeout-minutes: 3
+        run: xvfb-run -a tests/window.sh build/A
       - name: Install with pip and test the installed module
+        if: matrix.window_system == 'x11' && matrix.cc == 'gcc'
         run: |
           pip install .
-          cd tests && xvfb-run -a python test_ase.py
+          cd tests && python test_ase.py
 
   macos:
+    name: macos (${{ matrix.window_system }})
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # X11 client libraries from Homebrew are enough to build;
+          # running that viewer needs an X server such as XQuartz.
+          - {window_system: x11,  packages: "libx11 libxext libxpm", tests: 2}
+          - {window_system: sdl3, packages: "sdl3", tests: 3}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,19 +80,26 @@ jobs:
           python-version: "3.x"
       - name: Install dependencies
         run: |
-          # X11 client libraries from Homebrew are enough to build;
-          # running the viewer needs an X server such as XQuartz.
-          brew install pkgconf libx11 libxext libxpm gsl libpng jpeg-turbo readline pcre2
+          brew install pkgconf gsl libpng jpeg-turbo readline pcre2 ${{ matrix.packages }}
           pip install meson ninja pyleri numpy ase
       - name: Configure
         run: |
           # readline and jpeg-turbo are keg-only in Homebrew
           export PKG_CONFIG_PATH="$(brew --prefix readline)/lib/pkgconfig:$(brew --prefix jpeg-turbo)/lib/pkgconfig"
-          meson setup build -Dpython=enabled -Dextxyz=enabled
+          meson setup build -Dpython=enabled -Dextxyz=enabled \
+            -Dwindow_system=${{ matrix.window_system }}
       - name: Build
         run: meson compile -C build
-      - name: Check binary and module
+      - name: Check binary
+        run: file build/A && otool -L build/A
+      - name: Test (no display needed)
+        shell: bash
         run: |
-          file build/A && otool -L build/A
-          # no X server on the runner, so only check that the module imports
-          PYTHONPATH=build:Python python -c "import atomeye, _atomeye; print(_atomeye.__file__)"
+          set -o pipefail
+          meson test -C build --print-errorlogs | tee test.out
+          grep -Eq '^Ok: +${{ matrix.tests }}' test.out
+      - name: Open a native Cocoa window (informational)
+        if: matrix.window_system == 'sdl3'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: tests/window.sh build/A

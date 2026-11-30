@@ -7,5 +7,9 @@ ax_src = files(
   'Sorter.c',
   'Scan.c',
   '3D.c',
+  # Xlib-free backends; each file is empty unless its backend is selected
+  'AXcompat.c',
+  'AXnone.c',
+  'AXsdl.c',
 )
 ax_inc = include_directories('.')

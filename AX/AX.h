@@ -37,6 +37,18 @@
 #define _AX_USE_SHM
 #endif
 
+/* Window system backend, chosen at build time:                         */
+/*   AX_BACKEND_X11   Xlib, as in the original AtomEye                   */
+/*   AX_BACKEND_SDL3  SDL3: native macOS, Wayland/X11 and Windows        */
+/*   AX_BACKEND_NONE  no window system: scripted, offscreen rendering    */
+/* Without Xlib, AXcompat.h supplies the small part of the Xlib          */
+/* vocabulary (types, events, key symbols and a few calls) that the      */
+/* rest of the code is written in, implemented by the chosen backend.    */
+#if !defined(AX_BACKEND_X11) && !defined(AX_BACKEND_SDL3) && \
+    !defined(AX_BACKEND_NONE)
+#define AX_BACKEND_X11
+#endif
+#ifdef AX_BACKEND_X11
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
@@ -48,6 +60,10 @@
 #include <SunOS/xpm.h>
 #else
 #include <X11/xpm.h>
+#endif
+#else
+#include <sys/types.h>
+#include "AXcompat.h"
 #endif
 #include <png.h>
 #include <zlib.h>

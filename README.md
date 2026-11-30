@@ -16,34 +16,47 @@ submodules, so that the bundled
 
 (or run `git submodule update --init --recursive` in an existing clone).
 
-Dependencies are X11 (with Xext and Xpm), libpng, libjpeg, readline,
-GSL headers, LAPACK/BLAS, and for Extended XYZ support PCRE2 plus
-Python with the `pyleri` package (only used at build time).
+AtomEye can be built for three window systems, chosen with
+`-Dwindow_system=...`:
+
+- `x11` (the default): Xlib, as in the original AtomEye. On macOS this
+  needs [XQuartz](https://www.xquartz.org).
+- `sdl3`: [SDL3](https://libsdl.org), giving native windows on macOS
+  and on Wayland or X11 under Linux, with no X11 libraries needed.
+- `none`: no window system at all. The viewer then only renders
+  offscreen, driven by scripts, standard input or the Python module.
+
+Common dependencies are libpng, libjpeg, readline, GSL headers,
+LAPACK/BLAS, and for Extended XYZ support PCRE2 plus Python with the
+`pyleri` package (only used at build time). `x11` adds libX11, libXext
+and libXpm; `sdl3` adds SDL3.
 
 On Debian/Ubuntu:
 
-    sudo apt install build-essential pkg-config libx11-dev libxext-dev \
-        libxpm-dev libpng-dev libjpeg-dev libreadline-dev libgsl-dev \
-        liblapack-dev libblas-dev libpcre2-dev
+    sudo apt install build-essential pkg-config libpng-dev libjpeg-dev \
+        libreadline-dev libgsl-dev liblapack-dev libblas-dev libpcre2-dev
+    sudo apt install libx11-dev libxext-dev libxpm-dev   # for x11
+    sudo apt install libsdl3-dev                         # for sdl3
     pip install meson ninja pyleri
 
-On macOS (Apple Silicon or Intel) with [Homebrew](https://brew.sh) and
-[XQuartz](https://www.xquartz.org):
+On macOS (Apple Silicon or Intel) with [Homebrew](https://brew.sh):
 
-    brew install --cask xquartz
     brew install pkgconf gsl libpng jpeg-turbo readline pcre2
+    brew install sdl3                  # for sdl3: native windows
+    brew install --cask xquartz        # for x11
     pip install meson ninja pyleri
-    # XQuartz, and Homebrew's keg-only readline and jpeg-turbo
-    export PKG_CONFIG_PATH="/opt/X11/lib/pkgconfig:$(brew --prefix readline)/lib/pkgconfig:$(brew --prefix jpeg-turbo)/lib/pkgconfig"
+    # Homebrew's keg-only readline and jpeg-turbo (and XQuartz, for x11)
+    export PKG_CONFIG_PATH="$(brew --prefix readline)/lib/pkgconfig:$(brew --prefix jpeg-turbo)/lib/pkgconfig:/opt/X11/lib/pkgconfig"
 
 Then build the standalone viewer, `build/A`:
 
-    meson setup build
+    meson setup build -Dwindow_system=sdl3    # or x11, or none
     meson compile -C build
     meson install -C build     # optional
 
 Options (`meson setup build -Dname=value`):
 
+- `window_system` (`x11`, `sdl3` or `none`): see above.
 - `extxyz` (`auto`, `enabled` or `disabled`): Extended XYZ support.
   With `auto` it is left out if the submodule, PCRE2 or pyleri is missing.
 - `python` (`enabled` or `disabled`, the default): also build the Python
@@ -51,8 +64,23 @@ Options (`meson setup build -Dname=value`):
 
 `meson test -C build` loads an Extended XYZ trajectory and writes PNG
 snapshots, and with `-Dpython=enabled` also drives the Python module
-with ASE. The tests need an X display and are skipped without one, so
-on a headless machine use `xvfb-run -a meson test -C build`.
+with ASE. The tests render offscreen, so they need no display. With
+`sdl3` a third test opens a window using SDL's "dummy" video driver.
+
+### Notes on the SDL3 and offscreen builds
+
+- Commands and prompts use the terminal the viewer was started from;
+  no xterm is started or needed. Start `A` from a terminal.
+- `A -nowindow -f=script.txt config.xyz` renders offscreen with any
+  window system, and with no display at all.
+- The SDL3 viewer has one window, so the `clone` and `new` commands are
+  not available, and from Python only one windowed viewer per process
+  can be used (any number with `nowindow=True`). On macOS a window can
+  only be opened from the main thread, so from Python use
+  `nowindow=True` there.
+- Windows are not yet scaled for HiDPI ("Retina") displays.
+- On macOS only one viewer per Python process works at present, with
+  any window system.
 
 ## Binaries
 

@@ -365,7 +365,14 @@ class AtomEyeViewer(object):
         viewers[self._viewer_id] = self
         atomeye_window_id = self._atomeye.open_window(self._module_id, icopy, nowindow)
         #assert atomeye_window_id == self._window_id
+        # the viewer thread reports back through on_new_window(); if it
+        # could not open a window it exits without doing so
+        deadline = time.time() + 30.0
         while not self.is_alive:
+            if time.time() > deadline:
+                del viewers[self._viewer_id]
+                raise RuntimeError('AtomEye viewer did not start: could not open a window? '
+                                   'Try nowindow=True for offscreen rendering.')
             time.sleep(0.1)
         time.sleep(0.3)
         self.set_state(default_state)
