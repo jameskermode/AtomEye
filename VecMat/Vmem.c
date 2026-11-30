@@ -21,7 +21,7 @@ double *Valloc (int n)
     {
         printf ("error: Valloc: attempt to malloc %d "
                 "doubles, or %ld bytes, failed", n,
-                LONG(n)*sizeof(double));
+                ((long)(n))*sizeof(double));
         exit(1);
     }
     return((double *)ptr);
@@ -37,7 +37,7 @@ double *VALLOC (int n)
     {
         printf ("error: VALLOC: attempt to calloc %d "
                 "doubles, or %ld bytes, failed", n,
-                LONG(n)*sizeof(double));
+                ((long)(n))*sizeof(double));
         exit(1);
     }
     return((double *)ptr);
@@ -54,7 +54,7 @@ double *VAlloc (int n, double value)
     {
         printf ("error: VAlloc: attempt to malloc %d doubles\n"
                 "(set to %e), or %ld bytes, failed", n,
-                value, LONG(n)*sizeof(double));
+                value, ((long)(n))*sizeof(double));
         exit(1);
     }
     for (i=0; i<n; i++) ptr[i] = value;
@@ -70,7 +70,7 @@ double *Vrealloc (double *a, int n)
     if (ptr == NULL)
     {
         printf ("error: Vrealloc: attempt to realloc %d\n"
-                "doubles, or %ld bytes, failed", n, LONG(n)*sizeof(double));
+                "doubles, or %ld bytes, failed", n, ((long)(n))*sizeof(double));
         exit(1);
     }
     return((double *)ptr);

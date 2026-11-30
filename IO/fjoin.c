@@ -8,6 +8,8 @@
 
 #include "IO.h"
 
+#ifndef _WIN32  /* fork() and pipes: see win32compat.c for stand-ins */
+
 /* each open pipe of the parent is sucked by one live child */
 static pid_t childpid [NOFILE] = {0};
 
@@ -231,3 +233,5 @@ void main()
     fbrk();  /* free a file handler for the parent and kill a child */
 }
 #endif  /* _ft_TEST */
+
+#endif /* !_WIN32 */

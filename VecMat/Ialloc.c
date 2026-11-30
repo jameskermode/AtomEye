@@ -21,7 +21,7 @@ int *Ialloc (int n)
     {
 	printf ("error: Ialloc: attempt to malloc %d "
 		"ints, or %ld bytes, failed", n,
-		LONG(n)*sizeof(int));
+		((long)(n))*sizeof(int));
 	exit(1);
     }
     return((int *)ptr);
@@ -37,7 +37,7 @@ int *IALLOC (int n)
     {
 	printf ("error: IALLOC: attempt to calloc %d "
 		"ints, or %ld bytes, failed", n,
-		LONG(n)*sizeof(int));
+		((long)(n))*sizeof(int));
 	exit(1);
     }
     return((int *)ptr);
@@ -53,7 +53,7 @@ int *IAlloc (int n, int flag)
     {
 	printf ("error: IAlloc: attempt to malloc %d ints\n"
 		"(set to %d), or %ld bytes, failed", n,
-		flag, LONG(n)*sizeof(int));
+		flag, ((long)(n))*sizeof(int));
 	exit(1);
     }
     for (i=0; i<n; i++) ptr[i] = flag;

@@ -18,7 +18,11 @@
 #include <unistd.h>
 #include <sys/time.h>
 #include <sys/types.h>
+#ifdef _WIN32
+#include "win32compat.h"
+#else
 #include <sys/resource.h>
+#endif
 
 /** Timer.c: **/
 

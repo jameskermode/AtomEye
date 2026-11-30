@@ -8,17 +8,29 @@
 
 #include <sys/fcntl.h>
 #include <sys/types.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
+#ifndef _WIN32
+/* commands over a network port (-listen, -c): not on Windows */
+#include <sys/socket.h>
 #include <sys/un.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <netdb.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <ctype.h>
+#ifdef _WIN32
+#include "win32select.h"   /* last: see there */
+#endif
+
+#ifdef _WIN32
+#define CUI_DEV_NULL "NUL"
+#else
+#define CUI_DEV_NULL "/dev/null"
+#endif
 
 static char buf[CUI_LINEMAX], cmdline[CUI_LINEMAX];
 static char fname[FILENAME_MAX] = "";
@@ -683,8 +695,8 @@ static void cmdfclose(int k)
         if (cmdf[i].fd == STDIN_FILENO) {
             if (cui_detached) {
                 /* nobody is listening any more; see proc_detach() */
-                if (!freopen("/dev/null", "w", stdout)) {}
-                if (!freopen("/dev/null", "w", stderr)) {}
+                if (!freopen(CUI_DEV_NULL, "w", stdout)) {}
+                if (!freopen(CUI_DEV_NULL, "w", stderr)) {}
             }
             else
                 quit = 1;
@@ -3087,8 +3099,7 @@ static bool proc_load_config_advance(int iw, char *instr, char **outstr)
       // Remove trailing frame number from current filename 
       // and append instruction "forward", "backward", "first" or "last"
       strcpy (buf, config_fname);
-      p = buf;
-      strsep(&p, ":");
+      if ((p = Config_extxyz_frame_separator(buf))) *p = 0;
       strcat(buf, ":");
       strcat(buf, instr);
       if(strcmp(instr,"forward") == 0 || strcmp(instr,"backward") == 0)
@@ -3878,6 +3889,10 @@ static bool proc_change_shear_strain_subtract_mean
 
 static bool proc_open_port(int iw, char *instr, char **outstr)
 {
+#ifdef _WIN32
+    *outstr = "not supported on Windows";
+    return FALSE;
+#else
     *outstr = NULL;
     if (listen_fd < 0 && (listen_fd=socket(PF_INET, SOCK_STREAM, 0)) != -1) {
         int i, port_from = CUI_PORT_FROM, port_to = CUI_PORT_TO;
@@ -3911,6 +3926,7 @@ static bool proc_open_port(int iw, char *instr, char **outstr)
         }
     }
     return FALSE;
+#endif
 }
 
 
@@ -4439,6 +4455,7 @@ bool cui_treatevent(int iw)
                 }
             }
         }
+#ifndef _WIN32
         if (IS_MANAGER && listen_fd >= 0 && FD_ISSET(listen_fd, &rfds)) {
             struct sockaddr_in inet_address;
             int j, fd;
@@ -4455,6 +4472,7 @@ bool cui_treatevent(int iw)
                 cui_send(CUI_PROTOCOL_OK,   cmdf[j].fp);
             }
         }
+#endif
     }
     else {
         struct timeval timeout = CUI_TIMEOUT;
@@ -4902,6 +4920,11 @@ static void terminal_treatline(char *line)
 
 static int cui_terminal(void)
 {
+#ifdef _WIN32
+    fprintf(stderr, "connecting to another viewer is not supported "
+                    "on Windows\n");
+    return 1;
+#else
     int fd, port = CUI_PORT_FROM;
     char host[CUI_LINEMAX] = "localhost";
     char buf[CUI_LINEMAX];
@@ -4983,6 +5006,7 @@ static int cui_terminal(void)
     }
 
     return 0;
+#endif
 }
 
 struct co {

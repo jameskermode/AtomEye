@@ -16,18 +16,22 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
-#include <termios.h>
 #include <unistd.h>
 #include <signal.h>
 #include <limits.h>
 #include <ctype.h>
-#include <sys/wait.h>
 #include <sys/types.h>
-#include <sys/file.h>
 #include <sys/stat.h>
-#include <sys/errno.h>
+#ifdef _WIN32
+/* native Windows (MinGW-w64): see win32compat.h */
+#include "win32compat.h"
+#else
+#include <termios.h>
+#include <sys/wait.h>
+#include <sys/file.h>
 #include <sys/param.h>
 #include <sys/resource.h>
+#endif
 /* Line editing for the command prompt: BSD libedit through its */
 /* readline-compatible interface, or GNU readline.              */
 #if defined(AX_NO_LINE_EDITOR)
@@ -52,7 +56,9 @@ char **rl_completion_matches (const char *text, rl_compentry_func_t *entry);
 #include <readline/readline.h>
 #include <readline/history.h>
 #endif
+#ifndef _WIN32
 #include <glob.h>
+#endif
 extern char *xmalloc ();
 
 /* IO is the base of all Ju Li's C performance libraries */
@@ -151,7 +157,7 @@ typedef double real8;
 #define L1_DATA_BYTES    (16*1024)
 #define L1_CODE_BYTES    (16*1024)
 /* page size: 4 kB */
-#if defined(_CYGWIN)
+#if defined(_CYGWIN) || defined(_WIN32)
 #define PAGE_SHIFT        12
 #define PAGE_SIZE        (1UL << PAGE_SHIFT)
 #else
@@ -236,14 +242,17 @@ typedef char TermString[TERMSIZE];
 #define INT2(x)      ((int2)(x))
 #define INT4(x)      ((int4)(x))
 #define INT8(x)      ((int8)(x))
+#define INT(x)       ((int)(x))
+#ifndef _WIN32
+/* (unused, and on Windows these are the names of types) */
 #define CHAR(x)      ((char)(x))
 #define UCHAR(x)     ((unsigned char)(x))
 #define SHORT(x)     ((short)(x))
 #define USHORT(x)    ((unsigned short)(x))
-#define INT(x)       ((int)(x))
 #define UINT(x)      ((unsigned int)(x))
 #define LONG(x)      ((long)(x))
 #define ULONG(x)     ((unsigned long)(x))
+#endif
 #define REAL4(x)     ((real4)(x))
 #define REAL8(x)     ((real8)(x))
 #define FLOAT(x)     ((float)(x))
@@ -363,7 +372,11 @@ char *Fgets (char *s, int size, FILE *stream);
 #define Gets(s) FGets(s,stdin)
 
 /* clear input stream buffer */
+#ifdef _WIN32
+#define clear_input_stream_buffer(stream) ((void)0)
+#else
 #define clear_input_stream_buffer(stream) tcflush(fileno(stream),TCIFLUSH)
+#endif
 #define clear_stdin_buffer() clear_input_stream_buffer(stdin)
 
 /* Same as fgets() except we replace ^M in the stream by '\n' */
@@ -401,8 +414,8 @@ int freadline_matchheader
 /* return string "1st" for i=1, "2nd" for i=2, "100th" for i=100, etc. */
 char *word_for_order (int i);
 
-#define LETTER_LOWERCASE(c) (ISUPPER(c)?CHAR(c+32):CHAR(c))
-#define LETTER_UPPERCASE(c) (ISLOWER(c)?CHAR(c-32):CHAR(c))
+#define LETTER_LOWERCASE(c) (ISUPPER(c)?(char)((c)+32):(char)(c))
+#define LETTER_UPPERCASE(c) (ISLOWER(c)?(char)((c)-32):(char)(c))
 
 /* Convert a string to all uppercase and return back its pointer */
 char *convert_to_uppercase (char *s);

@@ -1,0 +1,5 @@
+# Shell scripts, test data and viewer scripts must keep Unix line
+# endings in Windows checkouts too.
+* text=auto eol=lf
+*.png binary
+*.jpg binary

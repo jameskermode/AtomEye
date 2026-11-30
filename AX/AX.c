@@ -814,7 +814,7 @@ int AX_save_pixmap_as_png (int iw, int compression_level,
     char *buffer=NULL;
     int i, rshift, gshift, bshift, rmag, gmag, bmag;
     AX_capture(iw);
-    fp = wOpen(file_name);
+    fp = Fopen(file_name, "wb");  /* binary: matters on Windows */
     if (fp == NULL)
         pe ("AX_save_pixmap_as_png: cannot create write handle "
             "for \"%s\".\n", file_name);
@@ -968,7 +968,7 @@ int AX_save_pixmap_as_jpg (int iw, int quality, char *file_name)
     AX_capture(iw);
     cinfo.err = jpeg_std_error(&jerr);
     jpeg_create_compress(&cinfo);
-    if ((outfile = wOpen(file_name)) == NULL)
+    if ((outfile = Fopen(file_name, "wb")) == NULL)
         pe("AX_save_pixmap_as_jpg: cannot open \"%s\"\n", file_name);
     jpeg_stdio_dest(&cinfo, outfile);
     cinfo.image_width = AX_size[iw].width;

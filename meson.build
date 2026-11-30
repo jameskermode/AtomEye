@@ -58,6 +58,10 @@ add_project_arguments(backend_args, language: 'c')
 # macOS) provides the readline interface the code uses; GNU readline is
 # GPL, which matters when binaries are redistributed, e.g. in wheels.
 line_editor = get_option('line_editor')
+if line_editor == 'auto' and host_machine.system() == 'windows'
+  # neither library is usually there; lines are read as they are
+  line_editor = 'none'
+endif
 editor_dep = dependency('', required: false)
 if line_editor == 'none'
   # plain line input from IO/lineedit.c

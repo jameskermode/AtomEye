@@ -127,8 +127,8 @@ void Ilist_statistics
     if (!out) return;
     fprintf (out, "%s %s list: %d entries, %ld bytes allocated,\n",
              compressed?"Compressed":"Uncompressed",
-             name, n, compressed?LONG(n+1+idx[n])*sizeof(int):
-             LONG(2*n+1+idx[2*n])*sizeof(int));
+             name, n, compressed?((long)(n+1+idx[n]))*sizeof(int):
+             ((long)(2*n+1+idx[2*n]))*sizeof(int));
     if (compressed)
     {
         for (i=fluc=max=0,min=HUGE_INT; i<n; i++)

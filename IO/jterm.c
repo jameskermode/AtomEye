@@ -8,6 +8,8 @@
 
 #include "IO.h"
 
+#ifndef _WIN32  /* fork() and pipes: see win32compat.c for stand-ins */
+
 /*****************************************************************/
 /* Dumb terminal emulation based on a tiny hack of XFree86 3.3.5 */
 /* xterm, that pipes your "out" stream to X Window and keyboard  */
@@ -305,3 +307,5 @@ void main()
     printf ("you've get your stdout back\n");
 }
 #endif  /* _Jterm_TEST */
+
+#endif /* !_WIN32 */

@@ -1268,8 +1268,11 @@ class AtomEyeProcess(AtomEyeViewer):
         self._frame %= len(frames)
         self._serial += 1
         # a new name each time: the viewer indexes frames per file
+        # (forward slashes and plain newlines on Windows too: the viewer
+        # looks for the directory of this file, and reads it as it is)
         path = os.path.join(self._tmpdir, 'atoms-%d.xyz' % self._serial)
-        with open(path, 'w') as f:
+        path = path.replace(os.sep, '/')
+        with open(path, 'w', newline='\n') as f:
             for frame in frames:
                 f.write(_extxyz_frame(frame))
         old, self._file = self._file, path

@@ -240,9 +240,10 @@ void Config_load_extxyz_filename (char *fname, FILE *info, Alib_Declare_Config)
 
     strncpy (buf, fname, sizeof(buf)-1);
     buf[sizeof(buf)-1] = EOS;
-    framestr = buf;
-    nfname = strsep(&framestr, ":");
-    if (framestr == NULL) framestr = "first";
+    nfname = buf;
+    framestr = Config_extxyz_frame_separator (buf);
+    if (framestr != NULL) *framestr++ = EOS;
+    else framestr = "first";
 
     extxyz_build_index (nfname);
     n_frame = extxyz_index.n_frame;

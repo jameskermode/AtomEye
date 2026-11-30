@@ -602,6 +602,8 @@ int Config_load_arrays
 (int n_atom, double lattice[3][3], double *shift, int n_property,
  Config_property *property, char *errmsg, FILE *info, Alib_Declare_Config);
 
+/* where the ":" of "file.xyz:frame" is, or NULL; Config.c */
+char *Config_extxyz_frame_separator(char *fname);
 /* Load one frame from a (multi-frame) Extended XYZ file; Extxyz.c */
 #ifdef HAVE_EXTXYZ
 void Config_load_extxyz_filename(char *fname, FILE *info, Alib_Declare_Config);
