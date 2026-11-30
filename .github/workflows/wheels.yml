@@ -35,8 +35,8 @@ jobs:
           # Homebrew libraries are built for this macOS version, so the
           # wheel cannot claim to support anything older.
           echo "MACOSX_DEPLOYMENT_TARGET=$(sw_vers -productVersion | cut -d. -f1).0" >> "$GITHUB_ENV"
-          # readline and jpeg-turbo are keg-only in Homebrew
-          echo "PKG_CONFIG_PATH=$(brew --prefix)/opt/readline/lib/pkgconfig:$(brew --prefix)/opt/jpeg-turbo/lib/pkgconfig" >> "$GITHUB_ENV"
+          # jpeg-turbo is keg-only in Homebrew
+          echo "PKG_CONFIG_PATH=$(brew --prefix)/opt/jpeg-turbo/lib/pkgconfig" >> "$GITHUB_ENV"
       - name: Build and test wheels
         run: python -m cibuildwheel --output-dir wheelhouse
       - name: List wheel contents

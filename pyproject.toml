@@ -47,15 +47,17 @@ test-command = "python {project}/tests/test_process.py && python {project}/tests
 manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
 # X11 on Linux: libX11 and libXext are part of the manylinux baseline, so
-# the wheel uses the system's copies.
-config-settings = { setup-args = "-Dwindow_system=x11" }
+# the wheel uses the system's copies. Line editing is libedit (BSD), not
+# GNU readline, so that no GPL library is bundled.
+config-settings = { setup-args = ["-Dwindow_system=x11", "-Dline_editor=libedit"] }
 before-all = [
     "dnf -y install dnf-plugins-core",
     "dnf config-manager --set-enabled powertools || dnf config-manager --set-enabled crb || true",
-    "dnf -y install libX11-devel libXext-devel libXpm-devel libpng-devel libjpeg-turbo-devel readline-devel gsl-devel lapack-devel blas-devel pcre2-devel",
+    "dnf -y install libX11-devel libXext-devel libXpm-devel libpng-devel libjpeg-turbo-devel libedit-devel gsl-devel lapack-devel blas-devel pcre2-devel",
 ]
 
 [tool.cibuildwheel.macos]
-# SDL3 on macOS: native windows, with SDL bundled into the wheel.
-config-settings = { setup-args = "-Dwindow_system=sdl3" }
-before-all = "brew install pkgconf gsl libpng jpeg-turbo readline pcre2 sdl3"
+# SDL3 on macOS: native windows, with SDL bundled into the wheel. Line
+# editing uses the libedit that is part of macOS.
+config-settings = { setup-args = ["-Dwindow_system=sdl3", "-Dline_editor=libedit"] }
+before-all = "brew install pkgconf gsl libpng jpeg-turbo pcre2 sdl3"

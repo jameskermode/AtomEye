@@ -26,27 +26,30 @@ AtomEye can be built for three window systems, chosen with
 - `none`: no window system at all. The viewer then only renders
   offscreen, driven by scripts, standard input or the Python module.
 
-Common dependencies are libpng, libjpeg, readline, GSL headers,
-LAPACK/BLAS, and for Extended XYZ support PCRE2 plus Python with the
-`pyleri` package (only used at build time). `x11` adds libX11, libXext
+Common dependencies are libpng, libjpeg, a line-editing library
+(libedit or GNU readline), GSL headers, LAPACK/BLAS, and for Extended
+XYZ support PCRE2 plus Python with the `pyleri` package (only used at
+build time). `x11` adds libX11, libXext
 and libXpm; `sdl3` adds SDL3.
 
 On Debian/Ubuntu:
 
     sudo apt install build-essential pkg-config libpng-dev libjpeg-dev \
-        libreadline-dev libgsl-dev liblapack-dev libblas-dev libpcre2-dev
+        libedit-dev libgsl-dev liblapack-dev libblas-dev libpcre2-dev
     sudo apt install libx11-dev libxext-dev libxpm-dev   # for x11
     sudo apt install libsdl3-dev                         # for sdl3
     pip install meson ninja pyleri
 
 On macOS (Apple Silicon or Intel) with [Homebrew](https://brew.sh):
 
-    brew install pkgconf gsl libpng jpeg-turbo readline pcre2
+    brew install pkgconf gsl libpng jpeg-turbo pcre2
     brew install sdl3                  # for sdl3: native windows
     brew install --cask xquartz        # for x11
     pip install meson ninja pyleri
-    # Homebrew's keg-only readline and jpeg-turbo (and XQuartz, for x11)
-    export PKG_CONFIG_PATH="$(brew --prefix readline)/lib/pkgconfig:$(brew --prefix jpeg-turbo)/lib/pkgconfig:/opt/X11/lib/pkgconfig"
+    # Homebrew's keg-only jpeg-turbo (and XQuartz, for x11)
+    export PKG_CONFIG_PATH="$(brew --prefix jpeg-turbo)/lib/pkgconfig:/opt/X11/lib/pkgconfig"
+
+The libedit that is part of macOS is used for line editing.
 
 Then build the standalone viewer, `build/A`:
 
@@ -57,6 +60,9 @@ Then build the standalone viewer, `build/A`:
 Options (`meson setup build -Dname=value`):
 
 - `window_system` (`x11`, `sdl3` or `none`): see above.
+- `line_editor` (`auto`, `libedit` or `readline`): the library behind
+  the command prompt. `auto` prefers libedit, which is BSD licensed;
+  GNU readline is GPL, which matters if you redistribute binaries.
 - `extxyz` (`auto`, `enabled` or `disabled`): Extended XYZ support.
   With `auto` it is left out if the submodule, PCRE2 or pyleri is missing.
 - `python` (`enabled` or `disabled`, the default): also build the Python
@@ -112,7 +118,7 @@ system.
 Binary wheels for Linux (x86_64 and aarch64, X11) and macOS (arm64,
 SDL3) are built by the `wheels` GitHub Actions workflow and attached to
 each run as artifacts. They bundle the shared libraries the viewer
-needs.
+needs, and use libedit rather than GNU readline.
 
 ### With ASE
 

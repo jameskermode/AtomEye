@@ -19,8 +19,6 @@
 #include <string.h>
 #include <unistd.h>
 #include <ctype.h>
-#include <readline/readline.h>
-#include <readline/history.h>
 
 static char buf[CUI_LINEMAX], cmdline[CUI_LINEMAX];
 static char fname[FILENAME_MAX] = "";
@@ -141,6 +139,24 @@ static int cui_recv_print(FILE *fp, FILE *out)
     return -1;
 }
 
+
+static void stdin_gets(char *line);
+
+/* Show a fresh prompt at the terminal: when the viewer is ready, and   */
+/* after each command typed there has been carried out. GNU readline    */
+/* has to be re-initialised and told to redisplay. With libedit the     */
+/* line handler is removed and installed again, which puts the terminal */
+/* back into character-at-a-time mode and draws the prompt.             */
+static void cui_show_prompt(void)
+{
+#ifdef HAVE_LIBEDIT
+    rl_callback_handler_remove();
+    rl_callback_handler_install(CUI_PROMPT, stdin_gets);
+#else
+    rl_initialize();
+    rl_redisplay();
+#endif
+}
 
 static void stdin_gets(char *line)
 {
@@ -4220,8 +4236,7 @@ bool cui_treatevent(int iw)
     if (firsttime && IS_MANAGER) {
         firsttime = 0;
         if (frontend >= 0) {
-            rl_initialize();
-            rl_redisplay();
+            cui_show_prompt();
         }
         else if (cui_stdin)
             cui_send(CUI_PROTOCOL_OK, stdout);
@@ -4348,8 +4363,7 @@ bool cui_treatevent(int iw)
                 if (cmdf[i].fd == frontend) {
                     if (j == 0 && *(s = cui_stripspace(cmdline)))
                         add_history(cmdline);
-                    rl_initialize();
-                    rl_redisplay();
+                    cui_show_prompt();
                 }
             }
         }

@@ -13,10 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {window_system: x11,  cc: gcc,   packages: "libx11-dev libxext-dev libxpm-dev", tests: 3}
-          - {window_system: x11,  cc: clang, packages: "libx11-dev libxext-dev libxpm-dev", tests: 3}
-          - {window_system: sdl3, cc: gcc,   packages: "libsdl3-dev", tests: 4}
-          - {window_system: none, cc: gcc,   packages: "", tests: 3}
+          - {window_system: x11,  cc: gcc,   line_editor: readline, packages: "libx11-dev libxext-dev libxpm-dev libreadline-dev", tests: 4}
+          - {window_system: x11,  cc: clang, line_editor: libedit,  packages: "libx11-dev libxext-dev libxpm-dev libedit-dev", tests: 4}
+          - {window_system: sdl3, cc: gcc,   line_editor: libedit,  packages: "libsdl3-dev libedit-dev", tests: 5}
+          - {window_system: none, cc: gcc,   line_editor: libedit,  packages: "libedit-dev", tests: 4}
     env:
       CC: ${{ matrix.cc }}
     steps:
@@ -30,13 +30,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libpng-dev libjpeg-dev \
-            libreadline-dev libgsl-dev liblapack-dev libblas-dev libpcre2-dev \
+            libgsl-dev liblapack-dev libblas-dev libpcre2-dev \
             xvfb ${{ matrix.packages }}
           pip install meson ninja pyleri numpy ase
       - name: Configure
         run: >
           meson setup build -Dpython=enabled -Dextxyz=enabled
           -Dwindow_system=${{ matrix.window_system }}
+          -Dline_editor=${{ matrix.line_editor }}
       - name: Build
         run: meson compile -C build
       - name: Check that no Xlib is linked
@@ -63,7 +64,7 @@ jobs:
         if: matrix.cc == 'gcc'
         timeout-minutes: 10
         run: |
-          pip install . -Csetup-args=-Dwindow_system=${{ matrix.window_system }}
+          pip install . -Csetup-args=-Dwindow_system=${{ matrix.window_system }} -Csetup-args=-Dline_editor=${{ matrix.line_editor }}
           # the ASE viewer plugin is registered and the viewer binary installed
           python -c "from ase.visualize.viewers import VIEWERS; assert 'atomeye' in VIEWERS"
           python -c "import atomeye; print(atomeye.find_binary())"
@@ -79,8 +80,9 @@ jobs:
         include:
           # X11 client libraries from Homebrew are enough to build;
           # running that viewer needs an X server such as XQuartz.
-          - {window_system: x11,  packages: "libx11 libxext libxpm", tests: 3}
-          - {window_system: sdl3, packages: "sdl3", tests: 4}
+          - {window_system: x11,  line_editor: readline, packages: "libx11 libxext libxpm readline", tests: 4}
+          # libedit is part of macOS
+          - {window_system: sdl3, line_editor: libedit,  packages: "sdl3", tests: 5}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,14 +92,15 @@ jobs:
           python-version: "3.x"
       - name: Install dependencies
         run: |
-          brew install pkgconf gsl libpng jpeg-turbo readline pcre2 ${{ matrix.packages }}
+          brew install pkgconf gsl libpng jpeg-turbo pcre2 ${{ matrix.packages }}
           pip install meson ninja pyleri numpy ase
       - name: Configure
         run: |
           # readline and jpeg-turbo are keg-only in Homebrew
           export PKG_CONFIG_PATH="$(brew --prefix readline)/lib/pkgconfig:$(brew --prefix jpeg-turbo)/lib/pkgconfig"
           meson setup build -Dpython=enabled -Dextxyz=enabled \
-            -Dwindow_system=${{ matrix.window_system }}
+            -Dwindow_system=${{ matrix.window_system }} \
+            -Dline_editor=${{ matrix.line_editor }}
       - name: Build
         run: meson compile -C build
       - name: Check binary

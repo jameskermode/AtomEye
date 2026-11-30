@@ -38,13 +38,32 @@ else
 endif
 add_project_arguments(backend_args, language: 'c')
 
-# readline has a pkg-config file on most systems; Homebrew's is keg-only, so
-# point PKG_CONFIG_PATH at $(brew --prefix readline)/lib/pkgconfig there.
-readline_dep = dependency('readline', required: false)
-if not readline_dep.found()
-  readline_dep = cc.find_library('readline', has_headers: ['readline/readline.h'])
+# Line editing for the command prompt. libedit (BSD licensed, and part of
+# macOS) provides the readline interface the code uses; GNU readline is
+# GPL, which matters when binaries are redistributed, e.g. in wheels.
+line_editor = get_option('line_editor')
+editor_dep = dependency('', required: false)
+if line_editor != 'readline'
+  editor_dep = dependency('libedit', required: false)
+  if not editor_dep.found()
+    editor_dep = cc.find_library('edit', has_headers: ['editline/readline.h'],
+                                 required: line_editor == 'libedit')
+  endif
+  if editor_dep.found()
+    line_editor = 'libedit'
+    add_project_arguments('-DHAVE_LIBEDIT', language: 'c')
+  endif
 endif
-deps += readline_dep
+if not editor_dep.found()
+  line_editor = 'readline'
+  # Homebrew's readline is keg-only, so point PKG_CONFIG_PATH at
+  # $(brew --prefix readline)/lib/pkgconfig there.
+  editor_dep = dependency('readline', required: false)
+  if not editor_dep.found()
+    editor_dep = cc.find_library('readline', has_headers: ['readline/readline.h'])
+  endif
+endif
+deps += editor_dep
 
 # LAPACK/BLAS for the dense eigensolvers in VecMat
 if host_machine.system() == 'darwin'
@@ -172,6 +191,15 @@ test('smoke', smoke,
   timeout: 120,
 )
 
+# The interactive prompt, tab completion and history, through a
+# pseudo-terminal (so not on Windows).
+if have_extxyz and host_machine.system() != 'windows'
+  test('terminal', import('python').find_installation('python3'),
+    args: [files('tests/test_terminal.py'), viewer],
+    timeout: 120,
+  )
+endif
+
 # With SDL, also exercise the window, presentation and event code using
 # SDL's "dummy" video driver, which needs no display either.
 if backend == 'sdl3' and have_extxyz
@@ -242,6 +270,7 @@ endif
 
 summary({
   'Window system backend': backend,
+  'Line editor': line_editor,
   'Extended XYZ (extxyz)': have_extxyz,
   'Python module': get_option('python').enabled(),
 }, bool_yn: true)
