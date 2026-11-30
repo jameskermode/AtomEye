@@ -13,6 +13,8 @@ and Jupyter built on those.
 | `python/` | the pure-Python package `atomeye-widget` |
 | `test.mjs` | tests of the WebAssembly viewer, run under Node |
 | `examples/marimo_demo.py` | a marimo app using the widget |
+| `examples/viewer.html` | the viewer on a plain page, with diagnostics; [live](https://jameskermode.github.io/AtomEye/viewer.html) |
+| `debug_overlay.html` | added to the published notebook: `?debug` shows errors on the page |
 
 A live copy of the example, running entirely in the browser (Python
 included, through Pyodide), is at

@@ -1,0 +1,35 @@
+<script>
+/* Added to the exported notebook by the wasm workflow: with ?debug in the
+   address, errors are shown on the page (for browsers without a console). */
+(function () {
+  if (!/[?&]debug\b/.test(location.search)) return;
+  var box;
+  function show(text) {
+    if (!box) {
+      box = document.createElement("pre");
+      box.style.cssText = "position:fixed;left:0;right:0;bottom:0;max-height:45%;overflow:auto;margin:0;" +
+        "padding:6px;background:#fff0f0;color:#a00000;font:11px/1.3 monospace;white-space:pre-wrap;z-index:2147483647";
+      (document.body || document.documentElement).appendChild(box);
+    }
+    box.textContent += text + "\n";
+  }
+  show("debug: " + navigator.userAgent);
+  window.addEventListener("error", function (e) {
+    var where = e.target && e.target !== window && (e.target.src || e.target.href);
+    show(where ? "could not load " + where
+      : "error: " + (e.message || "?") + (e.filename ? " (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : ""));
+  }, true);
+  window.addEventListener("unhandledrejection", function (e) {
+    show("unhandled: " + (e.reason && (e.reason.stack || e.reason.message) || e.reason));
+  });
+  ["error", "warn"].forEach(function (level) {
+    var original = console[level];
+    console[level] = function () {
+      try { show(level + ": " + Array.prototype.map.call(arguments, function (a) {
+        return a && a.stack ? a.stack : typeof a === "object" ? JSON.stringify(a) : String(a); }).join(" ").slice(0, 2000)); } catch (e) {}
+      return original.apply(console, arguments);
+    };
+  });
+  setTimeout(function () { show("debug: 20 s after load, body has " + document.body.innerText.length + " characters of text"); }, 20000);
+})();
+</script>

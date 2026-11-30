@@ -204,24 +204,113 @@ export async function createViewer(options = {}) {
         Math.round(((e.clientY - r.top) * canvas.height) / (r.height || 1)),
       ];
     };
+    const capture = (e) => {
+      canvas.focus({ preventScroll: true });
+      try {
+        if (canvas.setPointerCapture && e.pointerId !== undefined)
+          canvas.setPointerCapture(e.pointerId);
+      } catch (err) { /* the pointer has already gone */ }
+    };
     // DOM buttons 0, 1, 2 are left, middle, right: X buttons 1, 2, 3
     const mouse = (kind) => (e) => {
       if (!started) return;
       const [x, y] = position(e);
       core._atomeye_wasm_mouse(
         kind, x, y, e.button + 1, e.buttons, modifiers(e), e.timeStamp);
-      if (kind === 1) {
-        canvas.focus({ preventScroll: true });
-        if (canvas.setPointerCapture && e.pointerId !== undefined)
-          canvas.setPointerCapture(e.pointerId);
-      }
+      if (kind === 1) capture(e);
       e.preventDefault();
+    };
+
+    // Touch screens. One finger is the left button: drag to rotate. Two
+    // fingers: pinch moves the viewpoint in and out like the wheel, and
+    // dragging both translates like Ctrl-drag. Holding a finger still is
+    // a right-click: information about the atom under it.
+    const CTRL = 2, LONG_PRESS_MS = 600, SLOP = 8, PINCH_STEP = 1.06;
+    const touches = new Map();  // pointerId -> [x, y]
+    let gesture = null, press = null;
+    const cancelPress = () => {
+      if (press) clearTimeout(press.timer);
+      press = null;
+    };
+    const centre = () => {
+      const [a, b] = [...touches.values()];
+      return [Math.round((a[0] + b[0]) / 2), Math.round((a[1] + b[1]) / 2),
+              Math.hypot(a[0] - b[0], a[1] - b[1]) || 1];
+    };
+    const touch = (kind) => (e) => {
+      if (!started) return;
+      const [x, y] = position(e), t = e.timeStamp, m = modifiers(e);
+      e.preventDefault();
+      if (kind === 1) {
+        capture(e);
+        touches.set(e.pointerId, [x, y]);
+        if (touches.size === 1) {
+          core._atomeye_wasm_mouse(1, x, y, 1, 1, m, t);
+          press = {
+            x, y,
+            timer: setTimeout(() => {
+              // let go of the left button, then click the right one
+              core._atomeye_wasm_mouse(2, x, y, 1, 0, 0, t + LONG_PRESS_MS);
+              core._atomeye_wasm_mouse(1, x, y, 3, 2, 0, t + LONG_PRESS_MS + 1);
+              core._atomeye_wasm_mouse(2, x, y, 3, 0, 0, t + LONG_PRESS_MS + 2);
+              press = null;
+              touches.delete(e.pointerId);
+            }, LONG_PRESS_MS),
+          };
+        } else if (touches.size === 2) {
+          cancelPress();
+          // the first finger stops rotating; both now translate
+          const first = [...touches.values()][0];
+          core._atomeye_wasm_mouse(2, first[0], first[1], 1, 0, 0, t);
+          const [cx, cy, distance] = centre();
+          core._atomeye_wasm_mouse(1, cx, cy, 1, 1, CTRL, t);
+          gesture = { distance };
+        }
+      } else if (kind === 0) {
+        if (!touches.has(e.pointerId)) return;
+        touches.set(e.pointerId, [x, y]);
+        if (gesture && touches.size === 2) {
+          const [cx, cy, distance] = centre();
+          core._atomeye_wasm_mouse(0, cx, cy, 1, 1, CTRL, t);
+          while (distance > gesture.distance * PINCH_STEP) {
+            core._atomeye_wasm_wheel(cx, cy, 1, 0, t);
+            gesture.distance *= PINCH_STEP;
+          }
+          while (distance < gesture.distance / PINCH_STEP) {
+            core._atomeye_wasm_wheel(cx, cy, -1, 0, t);
+            gesture.distance /= PINCH_STEP;
+          }
+        } else if (!gesture && touches.size === 1) {
+          if (press && Math.hypot(x - press.x, y - press.y) > SLOP) cancelPress();
+          core._atomeye_wasm_mouse(0, x, y, 1, 1, m, t);
+        }
+      } else {
+        if (!touches.has(e.pointerId)) return;
+        cancelPress();
+        if (gesture) {
+          if (touches.size === 2) {
+            const [cx, cy] = centre();
+            core._atomeye_wasm_mouse(2, cx, cy, 1, 0, CTRL, t);
+          }
+          touches.delete(e.pointerId);
+          // lifting the other finger does nothing more
+          if (touches.size === 0) gesture = null;
+        } else {
+          touches.delete(e.pointerId);
+          core._atomeye_wasm_mouse(2, x, y, 1, 0, m, t);
+        }
+      }
+    };
+    const pointer = (kind) => {
+      const byMouse = mouse(kind), byTouch = touch(kind);
+      return (e) => (e.pointerType === "touch" ? byTouch(e) : byMouse(e));
     };
     canvas.tabIndex = canvas.tabIndex < 0 ? 0 : canvas.tabIndex;
     canvas.style.touchAction = "none";
-    listen(canvas, "pointerdown", mouse(1));
-    listen(canvas, "pointermove", mouse(0));
-    listen(canvas, "pointerup", mouse(2));
+    listen(canvas, "pointerdown", pointer(1));
+    listen(canvas, "pointermove", pointer(0));
+    listen(canvas, "pointerup", pointer(2));
+    listen(canvas, "pointercancel", pointer(2));
     listen(canvas, "contextmenu", (e) => e.preventDefault());
     listen(canvas, "wheel", (e) => {
       if (!started || !e.deltaY) return;

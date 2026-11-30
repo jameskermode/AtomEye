@@ -69,6 +69,20 @@ jobs:
           (cd site/public && ls *.whl > wheel.txt && cat wheel.txt)
           rm -f site/CLAUDE.md
           touch site/.nojekyll
+          # the viewer on its own, with diagnostics shown on the page
+          cp wasm/examples/viewer.html wasm/atomeye.js build-wasm/atomeye-core.mjs site/
+          cp tests/si.xyz site/demo.xyz
+          # index.html?debug shows errors on the page
+          python - <<'PY'
+          import pathlib
+          page = pathlib.Path("site/index.html")
+          overlay = pathlib.Path("wasm/debug_overlay.html").read_text()
+          html = page.read_text()
+          assert "<head>" in html
+          page.write_text(html.replace("<head>", "<head>\n" + overlay, 1))
+          PY
+      - name: Test the plain viewer page, with touch gestures
+        run: python wasm/test_viewer_page.py site
       - name: Test the exported notebook in headless Chrome
         run: python wasm/test_site.py site site.png
       - uses: actions/upload-artifact@v4
