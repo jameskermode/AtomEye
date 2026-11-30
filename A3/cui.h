@@ -57,6 +57,10 @@ double cui_wtime(void);
 int cui_init(int *argc, char ***argv);
 bool cui_treatevent(int iw);
 bool gui_treatevent(int iw);
+int cui_run_command(int iw, char *line, char **outstr);
+#ifdef AX_BACKEND_WASM
+void cui_wasm_started(int iw);
+#endif
 int cui_config_load_A3(Alib_Declare_Config);
 
 /* cui_AX.c */

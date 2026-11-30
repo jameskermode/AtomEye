@@ -15,13 +15,21 @@ fs = import('fs')
 
 # ---------------------------------------------------------------- dependencies
 
-deps = [
-  dependency('threads'),
-  cc.find_library('m', required: false),
-  dependency('libpng'),
-  dependency('libjpeg'),
-  dependency('zlib'),
-]
+is_wasm = host_machine.system() == 'emscripten'
+if is_wasm
+  # Emscripten builds its own ports of these on demand. No threads: a
+  # threaded module needs cross-origin isolation, which notebooks lack.
+  port_args = ['-sUSE_ZLIB=1', '-sUSE_LIBPNG=1', '-sUSE_LIBJPEG=1']
+  deps = [declare_dependency(compile_args: port_args, link_args: port_args)]
+else
+  deps = [
+    dependency('threads'),
+    cc.find_library('m', required: false),
+    dependency('libpng'),
+    dependency('libjpeg'),
+    dependency('zlib'),
+  ]
+endif
 
 # GSL is only used by the spline routines in Scalar, which the viewer does
 # not call, so only its headers matter and it can be left out altogether.
@@ -39,6 +47,8 @@ if backend == 'x11'
 elif backend == 'sdl3'
   deps += dependency('sdl3')
   backend_args = ['-DAX_BACKEND_SDL3']
+elif backend == 'wasm'
+  backend_args = ['-DAX_BACKEND_WASM']
 else
   backend_args = ['-DAX_BACKEND_NONE']
 endif
@@ -195,18 +205,43 @@ else
   viewer_install_tag = 'runtime'
 endif
 
-viewer = executable('A',
+viewer_link_args = []
+viewer_name = 'A'
+if is_wasm
+  # One ES module with the WebAssembly embedded, so that it can be loaded
+  # from anywhere, including a notebook widget. main() is run by the page
+  # (wasm/atomeye.js) once it has written the configuration to the
+  # in-memory filesystem.
+  viewer_name = 'atomeye-core'
+  viewer_link_args = [
+    '-sMODULARIZE=1', '-sEXPORT_ES6=1', '-sEXPORT_NAME=createAtomEyeCore',
+    '-sSINGLE_FILE=1', '-sENVIRONMENT=web,worker,node',
+    '-sINVOKE_RUN=0', '-sEXIT_RUNTIME=0',
+    '-sALLOW_MEMORY_GROWTH=1', '-sSTACK_SIZE=5MB',
+    '-sFORCE_FILESYSTEM=1',
+    '-sEXPORTED_RUNTIME_METHODS=FS,callMain,cwrap,HEAPU8,UTF8ToString',
+  ]
+endif
+
+viewer = executable(viewer_name,
   viewer_src,
   include_directories: core_inc + [viewer_inc],
   c_args: ['-DUSE_CUI'],
+  link_args: viewer_link_args,
   link_with: core_lib,
   dependencies: deps,
+  name_suffix: is_wasm ? 'mjs' : [],
   install: true,
   install_dir: viewer_install_dir,
   install_tag: viewer_install_tag,
 )
 
 # ----------------------------------------------------------------------- tests
+
+# The WebAssembly module is tested from Node instead (wasm/test.mjs)
+if is_wasm
+  subdir_done()
+endif
 
 # The tests render offscreen, so they need no display.
 smoke = find_program('tests/smoke.sh')

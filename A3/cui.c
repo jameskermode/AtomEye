@@ -166,9 +166,24 @@ static void stdin_gets(char *line)
     }
 }
 
+#ifdef AX_BACKEND_WASM
+/* in AX/AXwasm.c: asks the page; the caller frees the answer */
+char *atomeye_wasm_prompt(const char *prompt, const char *danswer);
+/* keep functions the page calls (<emscripten.h> itself clashes with bool) */
+#define EMSCRIPTEN_KEEPALIVE __attribute__((used))
+#endif
+
 static char *gui_readline_gets(int iw, char *prompt, char *danswer)
 {
     static char answer[CUI_LINEMAX] = "";
+#ifdef AX_BACKEND_WASM
+    /* no terminal to ask in: the page asks (see wasm/atomeye.js) */
+    char *reply = atomeye_wasm_prompt(prompt, danswer);
+    strncpy(answer, reply ? reply : danswer, sizeof(answer)-1);
+    answer[sizeof(answer)-1] = 0;
+    free(reply);
+    return answer;
+#endif
     if (AX_display[iw]) {
         if (IS_MANAGER) {
             xterm_get_focus(iw);
@@ -1072,6 +1087,13 @@ static bool proc_close(int iw, char *instr, char **outstr)
 #ifdef ATOMEYE_LIB
   (*atomeyelib_on_close)(atomeyelib_mod_id, iw);
 #endif
+#ifdef AX_BACKEND_WASM
+    /* The canvas belongs to the page, which is also what ends the */
+    /* viewer; there is nothing to close and no thread to leave.   */
+    quit = 0;
+    *outstr = "not supported in the browser";
+    return FALSE;
+#endif
     if (iw == cui_iw)
         proc_next(iw, NULL, outstr);
 
@@ -1180,6 +1202,10 @@ static bool proc_new(int iw, char *instr, char **outstr)
     /* SDL windows and events belong to the main thread, so a second */
     /* window cannot have a thread of its own.                        */
     *outstr = "not supported with the SDL backend: start another viewer";
+    return FALSE;
+#endif
+#ifdef AX_BACKEND_WASM
+    *outstr = "not supported in the browser: add another widget";
     return FALSE;
 #endif
     if (instr && strcmp(instr, "clone") == 0)
@@ -4228,6 +4254,52 @@ static void gui_defaultkey(void)
 
 
 
+/* Run one command line in window iw, as if typed at the prompt. Returns */
+/* whether the scene needs repainting; *outstr is NULL or a message.     */
+int cui_run_command(int iw, char *line, char **outstr) {
+  int result = FALSE, i;
+  struct aec *aecp;
+
+  *outstr = NULL;
+  buf[0] = 0;
+  sscanf(line, "%s", buf);
+
+  if ((aecp = aecp_byname(buf))) {
+    char args[CUI_LINEMAX] = "", *instr = aecp->instr;
+    if (strcmp(aecp->name, "load_script") == 0) {
+      strncpy(fname, CUI_SCRIPT_DEFAULT, sizeof(fname));
+      sscanf(line + strlen(aecp->name), " %s", fname);
+      i = -1;
+      sprintf(args, "%s %d", fname, i);
+      instr = args;
+    }
+    else if (instr) {
+      if (strcmp(instr, CUI_ARG_REQUIRED) == 0)
+	instr = cui_stripspace(line + strlen(aecp->name));
+      else if (strstr(instr, CUI_ARG_REQUIRED)) {
+	strncpy(args, instr, sizeof(args));
+	*strstr(args, CUI_ARG_REQUIRED) = 0;
+	instr = strncat(args,
+			cui_stripspace(line + strlen(aecp->name)),
+			sizeof(args));
+      }
+    }
+    result = (*aecp->proc)(iw, instr, outstr);
+    if (*outstr) {
+      if (*outstr == cui_show_syntax && aecp->syntax) {
+	sprintf(buf, "%s%s %s",
+		cui_show_syntax, aecp->name, aecp->syntax);
+	*outstr = buf;
+      }
+    }
+  }
+  else
+    *outstr = "unknown command";
+
+  return result;
+}
+
+
 bool cui_treatevent(int iw)
 {
     bool result = FALSE;
@@ -5619,46 +5691,7 @@ bool atomeyelib_treatevent(int iw) {
 }
 
 int atomeyelib_run_command(int iw, char *line, char **outstr) {
-  int result, i;
-  struct aec *aecp;
-
-  *outstr = NULL;
-  buf[0] = 0;
-  sscanf(line, "%s", buf);
-
-  if ((aecp = aecp_byname(buf))) {
-    char args[CUI_LINEMAX] = "", *instr = aecp->instr;
-    if (strcmp(aecp->name, "load_script") == 0) {
-      strncpy(fname, CUI_SCRIPT_DEFAULT, sizeof(fname));
-      sscanf(line + strlen(aecp->name), " %s", fname);
-      i = -1;
-      sprintf(args, "%s %d", fname, i);
-      instr = args;
-    }
-    else if (instr) {
-      if (strcmp(instr, CUI_ARG_REQUIRED) == 0)
-	instr = cui_stripspace(line + strlen(aecp->name));
-      else if (strstr(instr, CUI_ARG_REQUIRED)) {
-	strncpy(args, instr, sizeof(args));
-	*strstr(args, CUI_ARG_REQUIRED) = 0;
-	instr = strncat(args,
-			cui_stripspace(line + strlen(aecp->name)),
-			sizeof(args));
-      }
-    }
-    result = (*aecp->proc)(iw, instr, outstr);
-    if (*outstr) {
-      if (*outstr == cui_show_syntax && aecp->syntax) {
-	sprintf(buf, "%s%s %s",
-		cui_show_syntax, aecp->name, aecp->syntax);
-	*outstr = buf;
-      }
-    }
-  }
-  else
-    *outstr = "unknown command";
-
-  return result;
+  return cui_run_command(iw, line, outstr);
 }
 
 void atomeyelib_free_atoms(Atomeyelib_atoms *atoms)
@@ -5822,3 +5855,62 @@ void atomeyelib_get_visible(int *n_shown, int **idx) {
 }
 
 #endif
+
+
+#ifdef AX_BACKEND_WASM
+/***********************************************************************/
+/* WebAssembly: instead of the endless loop of thread_start(), the     */
+/* page calls atomeye_wasm_step() once per animation frame and         */
+/* atomeye_wasm_command() to run commands. See also AX/AXwasm.c.       */
+/***********************************************************************/
+
+static int wasm_iw = -1;
+static int wasm_dirty = 0;
+
+/* called by thread_start() once the window is set up */
+void cui_wasm_started(int iw)
+{
+    wasm_iw = iw;
+    wasm_dirty = 1;
+}
+
+/* Handle what has happened since the last call and repaint if needed. */
+/* Returns the frame counter (atomeye_wasm_frame()), or -1 before the  */
+/* viewer has started.                                                 */
+extern int atomeye_wasm_frame(void);
+EMSCRIPTEN_KEEPALIVE int atomeye_wasm_step(void)
+{
+    int iw = wasm_iw, i, n_event;
+    if (iw < 0) return -1;
+    for (n_event = 0; AXPending(iw) && n_event < 256; n_event++) {
+        AXNextEvent(iw);
+        if (gui_treatevent(iw)) wasm_dirty = 1;
+    }
+    /* scripts started with load_script: one command per frame */
+    for (i = 0; i < CUI_N_FILE; i++)
+        if (cmdf[i].fp) {
+            if (cui_treatevent(iw) && cui_diligence) wasm_dirty = 1;
+            break;
+        }
+    if (wasm_dirty) {
+        wasm_dirty = 0;
+        paint_scene(iw);
+        AX_dump(iw); AX_show(iw);
+    }
+    return atomeye_wasm_frame();
+}
+
+/* Run one command line; returns "" or a message such as an error. */
+EMSCRIPTEN_KEEPALIVE const char *atomeye_wasm_command(const char *line)
+{
+    static char cmd[CUI_LINEMAX];
+    char *outstr = NULL;
+    if (wasm_iw < 0) return "viewer has not started";
+    strncpy(cmd, line, sizeof(cmd)-1);
+    cmd[sizeof(cmd)-1] = 0;
+    if (!*cui_stripspace(cmd)) return "";
+    if (cui_run_command(wasm_iw, cui_stripspace(cmd), &outstr))
+        wasm_dirty = 1;
+    return (outstr ? outstr : "");
+}
+#endif /* AX_BACKEND_WASM */

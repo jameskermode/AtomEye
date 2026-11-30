@@ -1,5 +1,5 @@
-option('window_system', type: 'combo', choices: ['x11', 'sdl3', 'none'], value: 'x11',
-  description: 'Window system: x11 (Xlib), sdl3 (native macOS, Wayland/X11, Windows) or none (offscreen rendering only)')
+option('window_system', type: 'combo', choices: ['x11', 'sdl3', 'none', 'wasm'], value: 'x11',
+  description: 'Window system: x11 (Xlib), sdl3 (native macOS, Wayland/X11, Windows), none (offscreen rendering only) or wasm (WebAssembly; see wasm/)')
 
 option('line_editor', type: 'combo', choices: ['auto', 'libedit', 'readline', 'none'], value: 'auto',
   description: 'Line editing library for the command prompt: libedit (BSD licensed), GNU readline (GPL) or none (plain line input); auto prefers libedit')

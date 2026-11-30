@@ -11,5 +11,6 @@ ax_src = files(
   'AXcompat.c',
   'AXnone.c',
   'AXsdl.c',
+  'AXwasm.c',
 )
 ax_inc = include_directories('.')

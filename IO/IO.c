@@ -1112,6 +1112,14 @@ void main()
 /* change stderr to a different stream */
 void redirect_stderr_to (FILE *fp)
 {
+#if !defined(__GLIBC__) && !defined(__APPLE__) && !defined(_SunOS) && \
+    !defined(_IRIX64) && !defined(_IRIX) && !defined(_HPUX) && !defined(_OSF1)
+    /* stderr cannot be assigned to (musl, Emscripten): redirect the */
+    /* file descriptor underneath it instead                         */
+    fflush (stderr);
+    dup2 (fileno(fp), fileno(stderr));
+    return;
+#else
     fclose (stderr);
 #if ( \
   defined(_SunOS)  ||\
@@ -1125,6 +1133,7 @@ void redirect_stderr_to (FILE *fp)
 #else
     /* stderr is a global variable */
     stderr = fp;
+#endif
 #endif
     return;
 } /* end redirect_stderr_to() */

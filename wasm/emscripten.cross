@@ -1,0 +1,15 @@
+# Meson cross file for the WebAssembly build; see wasm/README.md.
+# Needs the Emscripten SDK on the PATH (source emsdk_env.sh).
+[binaries]
+c = 'emcc'
+ar = 'emar'
+strip = 'emstrip'
+
+[built-in options]
+default_library = 'static'
+
+[host_machine]
+system = 'emscripten'
+cpu_family = 'wasm32'
+cpu = 'wasm32'
+endian = 'little'
