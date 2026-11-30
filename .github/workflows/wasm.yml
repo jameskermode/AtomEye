@@ -75,6 +75,10 @@ jobs:
           # the viewer on its own, with diagnostics shown on the page
           cp wasm/examples/viewer.html wasm/atomeye.js build-wasm/atomeye-core.mjs site/
           cp tests/si.xyz site/demo.xyz
+          # the viewer as an application to put on a tablet's Home Screen
+          mkdir site/app
+          cp wasm/app/* wasm/atomeye.js build-wasm/atomeye-core.mjs site/app/
+          cp tests/si.xyz site/app/demo.xyz
           # index.html?debug shows errors on the page
           python - <<'PY'
           import pathlib
@@ -86,13 +90,17 @@ jobs:
           PY
       - name: Test the plain viewer page, with touch gestures
         run: python wasm/test_viewer_page.py site
+      - name: Test the application page, as on a tablet
+        run: python wasm/test_app.py site/app app.png
       - name: Test the exported notebook in headless Chrome
         run: python wasm/test_site.py site site.png
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: demo-screenshot
-          path: site*.png
+          path: |
+            site*.png
+            app.png
           if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v5
         with:

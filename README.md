@@ -12,8 +12,8 @@ runs in a web browser and in marimo and Jupyter notebooks.
 
 - **Try it in your browser:** <https://jameskermode.github.io/AtomEye/>
   (a marimo notebook, with Python and ASE running in the browser too) or
-  <https://jameskermode.github.io/AtomEye/viewer.html> (the viewer alone;
-  it can open your own `.xyz` files)
+  <https://jameskermode.github.io/AtomEye/app/> (the viewer alone, full
+  screen; it opens your own `.xyz` files and can be installed on a tablet)
 - **Download:** <https://github.com/jameskermode/AtomEye/releases>
 
 ## Download
@@ -127,6 +127,27 @@ It is also an ASE viewer: `view(atoms, viewer="atomeye_widget")`. See
 [`wasm/python/README.md`](wasm/python/README.md), and
 [`wasm/README.md`](wasm/README.md) for the WebAssembly build and for
 using the viewer in a web page of your own.
+
+### On a tablet, or as a web application
+
+<https://jameskermode.github.io/AtomEye/app/> is the viewer filling the
+screen, made for touch: drag to rotate, two fingers to translate, pinch
+to move in and out, hold a finger on an atom for information about it.
+The **?** button lists the keyboard shortcuts, and tapping a key there
+presses it, so nothing needs a keyboard. **Image** saves or shares a
+picture of the view.
+
+- *Install it:* on an iPad choose Share, then "Add to Home Screen"; in
+  Chrome or Edge (Android, desktop) choose "Install app". It then starts
+  like any other application, full screen, and works offline.
+- *Open a file* from the device with **Open**, or by dropping it on the
+  page.
+- *Open a file from the web* with **URL**, or by putting its address in
+  the link: `.../app/?url=https://.../file.xyz&frame=3&commands=toggle_bond_mode`.
+  Such a link can be shared; whoever follows it sees the same
+  configuration. The server holding the file has to allow other sites to
+  read it (CORS): files on GitHub and in gists work, and the address of a
+  file's page on GitHub is understood.
 
 ## Building from source
 
