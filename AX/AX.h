@@ -368,11 +368,8 @@ Visual *AXBestVisual (int iw);
 
 /* jpg2eps.c: */
 
-/**********************************************/
-/* Bundled jpeg2ps (C) 1994-1999 Thomas Merz  */
-/* http://www.pdflib.com/jpeg2ps/. See also   */
-/* /usr/share/ghostscript/6.0/lib/viewjpeg.ps */
-/**********************************************/
+/* Wrap a JPEG file in Encapsulated PostScript; options: "-r dpi". */
+/* Returns the size of the EPS file, or 0 on failure.              */
 int jpg2eps (char *filename_jpg, char *filename_eps, char *options);
 #define AX_EPS_DEF_DPI 300
 #define JPG2EPS(filename_jpg,filename_eps) \
