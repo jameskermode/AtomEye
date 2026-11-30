@@ -219,7 +219,8 @@ if is_wasm
   viewer_name = 'atomeye-core'
   viewer_link_args = [
     '-sMODULARIZE=1', '-sEXPORT_ES6=1', '-sEXPORT_NAME=createAtomEyeCore',
-    '-sSINGLE_FILE=1', '-sENVIRONMENT=web,worker,node',
+    '-sSINGLE_FILE=1', '-sSINGLE_FILE_BINARY_ENCODE=0',
+    '-sENVIRONMENT=web,worker,node',
     '-sINVOKE_RUN=0', '-sEXIT_RUNTIME=0',
     '-sALLOW_MEMORY_GROWTH=1', '-sSTACK_SIZE=5MB',
     '-sFORCE_FILESYSTEM=1',

@@ -14,6 +14,11 @@ and Jupyter built on those.
 | `test.mjs` | tests of the WebAssembly viewer, run under Node |
 | `examples/marimo_demo.py` | a marimo app using the widget |
 
+A live copy of the example, running entirely in the browser (Python
+included, through Pyodide), is at
+<https://jameskermode.github.io/AtomEye/>; it is published by the `wasm`
+workflow from `examples/marimo_demo.py`.
+
 ## Building
 
 With the [Emscripten SDK](https://emscripten.org) activated (`emcc` on the
