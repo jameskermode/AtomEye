@@ -213,6 +213,20 @@ if get_option('python').enabled()
   )
 endif
 
+# The viewer as a separate process, driven from Python through a pipe; this
+# needs only the standalone binary, not the extension module.
+if get_option('python').enabled() and have_extxyz
+  test('process', py,
+    args: [files('tests/test_process.py')],
+    env: {
+      'PYTHONPATH': meson.current_source_dir() / 'Python',
+      'ATOMEYE_BINARY': viewer.full_path(),
+    },
+    depends: viewer,
+    timeout: 300,
+  )
+endif
+
 summary({
   'Window system backend': backend,
   'Extended XYZ (extxyz)': have_extxyz,

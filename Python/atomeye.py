@@ -98,7 +98,7 @@ import atexit
 from math import ceil, log10
 import numpy as np
 
-__all__ = ['AtomEyeViewer', 'view', 'redraw', 'run_command', 'run_script', 'close',
+__all__ = ['AtomEyeViewer', 'AtomEyeProcess', 'find_binary', 'view_atomeye', 'view', 'redraw', 'run_command', 'run_script', 'close',
            'setp', 'save_script', 'toggle_coordination_coloring', 'translate',
            'shift_xtal', 'rotate', 'advance', 'shift_cutting_plane', 'change_bgcolor',
            'change_atom_r_ratio', 'change_bond_radius', 'change_view_angle_amplification',
@@ -1078,6 +1078,402 @@ class AtomEyeViewer(object):
         display(Image(filename=fname))
         os.unlink(fname)
         
+
+
+# ----------------------------------------------------------------------
+# Viewer running as a separate process
+# ----------------------------------------------------------------------
+
+def find_binary():
+    """Return the path of the standalone AtomEye viewer, ``A``.
+
+    Looked for, in order: the ``ATOMEYE_BINARY`` environment variable,
+    the scripts directory of this Python environment (where ``pip install``
+    puts it), and the ``PATH``.
+    """
+    import shutil as _shutil
+    import sysconfig
+    candidates = []
+    if os.environ.get('ATOMEYE_BINARY'):
+        candidates.append(os.environ['ATOMEYE_BINARY'])
+    for scripts in (sysconfig.get_path('scripts'), os.path.dirname(sys.executable)):
+        if scripts:
+            for name in ('A', 'A.exe'):
+                candidates.append(os.path.join(scripts, name))
+    for path in candidates:
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    path = _shutil.which('A')
+    if path:
+        return path
+    raise FileNotFoundError('AtomEye viewer binary "A" not found; set the ATOMEYE_BINARY '
+                            'environment variable to its path')
+
+
+def _extxyz_frame(atoms):
+    """Return one Extended XYZ frame for `atoms` as a string.
+
+    Written here rather than with ase.io so that the cell is padded in
+    non-periodic directions, exactly as the in-process viewer does, and so
+    that only arrays the viewer can show are included.
+    """
+    n = len(atoms)
+    cell = np.array(atoms.get_cell(), dtype=float)
+    pbc = np.asarray(atoms.get_pbc(), dtype=bool)
+    pos = np.asarray(atoms.positions, dtype=float)
+    for i, p in enumerate(pbc):
+        if not p and n > 0:
+            cell[i, i] = max(cell[i, i], max(1.0, 2*(pos[:, i].max() - pos[:, i].min())))
+
+    props = ['species:S:1', 'pos:R:3']
+    columns = [pos]
+    formats = ['%.10g']*3
+    for key, value in atoms.arrays.items():
+        if key == 'positions':
+            continue
+        name = name_map.get(key, key)
+        value = np.asarray(value)
+        if value.ndim == 1:
+            value = value.reshape(n, 1)
+        if value.ndim != 2 or value.shape[0] != n or value.shape[1] == 0:
+            continue
+        if any(c in name for c in ':= "\t\n') or not name:
+            continue
+        kind = value.dtype.kind
+        if kind == 'f':
+            code, fmt = 'R', '%.10g'
+        elif kind in 'iu':
+            code, fmt = 'I', '%d'
+        elif kind == 'b':
+            code, fmt = 'I', '%d'
+            value = value.astype(int)
+        else:
+            continue
+        props.append('%s:%s:%d' % (name, code, value.shape[1]))
+        columns.append(value)
+        formats.extend([fmt]*value.shape[1])
+
+    from io import StringIO
+    body = StringIO()
+    if n > 0:
+        np.savetxt(body, np.column_stack(columns), fmt=' '.join(formats))
+    rows = body.getvalue().splitlines()
+    symbols = atoms.get_chemical_symbols()
+    lattice = ' '.join('%.10g' % x for x in cell.ravel())
+    header = 'Lattice="%s" Properties=%s pbc="%s"' % (
+        lattice, ':'.join(props), ' '.join('T' if p else 'F' for p in pbc))
+    lines = [str(n), header]
+    lines.extend('%s %s' % (sym, row) for sym, row in zip(symbols, rows))
+    return '\n'.join(lines) + '\n'
+
+
+class AtomEyeProcess(AtomEyeViewer):
+    """AtomEye viewer running as a separate process.
+
+    The standalone viewer is started as a child process and driven through
+    a pipe: the configuration is passed as a temporary Extended XYZ file
+    and commands are sent to the viewer's standard input. Compared with
+    the in-process :class:`AtomEyeViewer` this
+
+    * works on every platform and window system, including native windows
+      on macOS, since the viewer owns its own main thread;
+    * allows any number of viewers, and a viewer that fails cannot take
+      the Python process with it;
+    * loads a list of Atoms as one multi-frame file, so the viewer's own
+      keys for stepping through frames work.
+
+    The command methods (:meth:`capture`, :meth:`resize`,
+    :meth:`aux_property_coloring`, :meth:`draw_arrows`, ...) are the same.
+    Commands are synchronous: each one returns when the viewer has carried
+    it out, and :meth:`run_command` returns what the viewer printed.
+    Not available: the click hooks and :meth:`get_visible`.
+
+    Parameters
+    ----------
+    atoms    : :class:`ase.atoms.Atoms` object, or a list of them
+    frame    : initial frame to show, when `atoms` is a list
+    delta    : frame increment used by :meth:`forward` and :meth:`backward`
+    nowindow : if True, render offscreen without opening a window
+    echo     : if True, print each command as it is sent
+    binary   : path of the viewer; by default found with :func:`find_binary`
+    timeout  : seconds to wait for the viewer to answer a command
+    verbose  : if True, let the viewer's diagnostics through to stderr
+    """
+
+    def __init__(self, atoms, frame=0, delta=1, nowindow=False, echo=False,
+                 binary=None, timeout=60.0, verbose=False, **showargs):
+        if atoms is None:
+            raise ValueError('AtomEyeProcess needs atoms to show')
+        self.atoms = atoms
+        self._current_atoms = None
+        self._previous_atoms = None
+        self._frame = frame
+        self.delta = delta
+        self.echo = echo
+        self.block = True
+        self.verbose = verbose
+        self.timeout = timeout
+        self.nowindow = nowindow
+        self.binary = binary or find_binary()
+        self._proc = None
+        self._lines = None
+        self._tmpdir = None
+        self._file = None
+        self._serial = 0
+        self.detached = False
+        self.output = []      # what the viewer printed for the last command
+        self.start()
+        if showargs:
+            self.show(**showargs)
+
+    # -- process management
+
+    @property
+    def is_alive(self):
+        return self._proc is not None and self._proc.poll() is None
+
+    def _frames(self):
+        return list(self.atoms) if _is_trajectory(self.atoms) else [self.atoms]
+
+    def _write(self):
+        """Write self.atoms to a new temporary file and return its path."""
+        frames = self._frames()
+        if not frames:
+            raise ValueError('no atoms to show')
+        self._frame %= len(frames)
+        self._serial += 1
+        # a new name each time: the viewer indexes frames per file
+        path = os.path.join(self._tmpdir, 'atoms-%d.xyz' % self._serial)
+        with open(path, 'w') as f:
+            for frame in frames:
+                f.write(_extxyz_frame(frame))
+        old, self._file = self._file, path
+        if old and os.path.exists(old):
+            os.unlink(old)
+        return path
+
+    def start(self):
+        """Start the viewer process and wait until it is ready."""
+        import queue
+        import subprocess
+        import threading
+        if self.is_alive:
+            return
+        self._tmpdir = tempfile.mkdtemp(prefix='atomeye-')
+        path = self._write()
+        argv = [self.binary]
+        if self.nowindow:
+            argv.append('-nowindow')
+        argv.append('%s:%d' % (path, self._frame))
+        self._proc = subprocess.Popen(
+            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=None if self.verbose else subprocess.DEVNULL,
+            text=True, bufsize=1, cwd=os.getcwd())
+
+        # Drain the viewer's output in a thread, so that it can never
+        # block on a full pipe while Python is busy with something else.
+        self._lines = queue.Queue()
+
+        def reader(stream, lines):
+            for line in stream:
+                lines.put(line.rstrip('\n'))
+            lines.put(None)   # end of output: the viewer has gone
+
+        threading.Thread(target=reader, args=(self._proc.stdout, self._lines),
+                         daemon=True).start()
+        atexit.register(self._atexit)
+        try:
+            self._read_reply()   # the viewer says "ok" once it is ready
+        except RuntimeError as err:
+            self._cleanup()
+            raise RuntimeError('AtomEye viewer did not start: %s' % err) from None
+        self.set_state(default_state)
+
+    def _read_reply(self):
+        """Collect output up to the "ok" or "error" that ends a reply."""
+        import queue
+        out = []
+        deadline = time.time() + self.timeout
+        while True:
+            try:
+                line = self._lines.get(timeout=max(0.0, deadline - time.time()))
+            except queue.Empty:
+                raise RuntimeError('no answer from the viewer after %g s' % self.timeout) from None
+            if line is None:
+                self.output = out
+                raise RuntimeError('the viewer exited\n' + '\n'.join(out[-10:]))
+            if line == 'ok':
+                self.output = out
+                return '\n'.join(out)
+            if line == 'error':
+                self.output = out
+                raise RuntimeError('AtomEye: ' + ('\n'.join(out[-3:]) or 'command failed'))
+            out.append(line)
+
+    def run_command(self, command):
+        """Run a command in the viewer and return what it printed.
+
+        Raises RuntimeError if the viewer reports an error.
+        """
+        command = command.strip()
+        if not command:
+            return ''
+        if not self.is_alive:
+            raise RuntimeError('is_alive is False')
+        if self.echo:
+            print(command)
+        # discard anything printed since the last command (e.g. on clicks)
+        while not self._lines.empty():
+            if self._lines.get_nowait() is None:
+                raise RuntimeError('the viewer exited')
+        try:
+            self._proc.stdin.write(command + '\n')
+            self._proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            raise RuntimeError('the viewer exited') from None
+        return self._read_reply()
+
+    def wait(self):
+        """Commands are synchronous, so there is never anything to wait for."""
+        if not self.is_alive:
+            raise RuntimeError('is_alive is False')
+
+    def wait_closed(self, timeout=None):
+        """Block until the viewer window is closed; return its exit status."""
+        status = self._proc.wait(timeout=timeout)
+        self._cleanup()
+        return status
+
+    def close(self):
+        """Close the viewer and remove its temporary files."""
+        if self.is_alive:
+            try:
+                self._proc.stdin.write('quit\n')
+                self._proc.stdin.flush()
+                self._proc.wait(timeout=5)
+            except Exception:
+                self._proc.kill()
+                self._proc.wait()
+        self._cleanup()
+
+    def detach(self):
+        """Let the viewer window stay open after this Python process exits.
+
+        The viewer then removes its temporary files itself when its window
+        is closed. It can still be driven from Python until then.
+        """
+        self.run_command('detach cleanup')
+        self.detached = True
+
+    def _cleanup(self):
+        if self._proc is not None and self._proc.poll() is None:
+            self._proc.kill()
+            self._proc.wait()
+        if self._tmpdir and os.path.isdir(self._tmpdir):
+            shutil.rmtree(self._tmpdir, ignore_errors=True)
+        self._tmpdir = None
+
+    def _atexit(self):
+        # A detached viewer (see view_atomeye) outlives the Python process,
+        # and still needs its file to reload or step through frames.
+        if self.detached and self.is_alive:
+            return
+        self._cleanup()
+
+    # -- what is shown
+
+    def show(self, atoms=None, property=None, frame=None, arrows=None):
+        """Update what is shown; see :meth:`AtomEyeViewer.show`."""
+        if atoms is not None:
+            self.atoms = atoms
+        if frame is not None:
+            self._frame = frame
+        self.redraw()
+        if property is not None:
+            self.aux_property_coloring(property)
+        if arrows is not None:
+            self.draw_arrows(arrows)
+
+    def redraw(self):
+        """Send the current state of self.atoms to the viewer and redraw."""
+        if not self.is_alive:
+            raise RuntimeError('is_alive is False')
+        path = self._write()
+        self._current_atoms = self.gcat(update=True)
+        self.run_command('load_config %s:%d' % (path, self._frame))
+
+    def set_frame(self, frame):
+        """Show frame `frame` of a list of Atoms."""
+        nframes = len(self._frames())
+        self._frame = frame % nframes
+        self._current_atoms = self.gcat(update=True)
+        self.run_command('load_config %s:%d' % (self._file, self._frame))
+
+    frame = property(AtomEyeViewer.get_frame, set_frame,
+                     doc="Get or set the current frame")
+
+    def get_visible(self):
+        raise NotImplementedError('get_visible() is not available with AtomEyeProcess')
+
+
+# ----------------------------------------------------------------------
+# ASE viewer plugin
+#
+#   from ase.visualize import view
+#   view(atoms, viewer='atomeye')
+#
+# ASE finds VIEWER_ENTRYPOINT through the "ase.visualize" entry point
+# declared in pyproject.toml, and calls view_atomeye().
+# ----------------------------------------------------------------------
+
+class _ViewerHandle:
+    """What view_atomeye() returns: ASE calls wait() for view(block=True)."""
+
+    def __init__(self, viewer):
+        self.viewer = viewer
+
+    def wait(self):
+        return self.viewer.wait_closed()
+
+    def __getattr__(self, name):
+        return getattr(self.viewer, name)
+
+
+def view_atomeye(atoms, data=None, repeat=None, **kwargs):
+    """Show `atoms` (an Atoms object or a list of them) in AtomEye.
+
+    This is the function behind ``ase.visualize.view(atoms, viewer='atomeye')``.
+    The viewer runs as a separate process, and its window stays open after
+    Python exits. Keyword arguments are passed on to :class:`AtomEyeProcess`, so
+    e.g. ``property='force0'`` colours the atoms by an array. `data` (a
+    volumetric dataset) is not supported and is ignored.
+
+    Returns a handle whose ``wait()`` blocks until the window is closed;
+    its ``viewer`` attribute is the :class:`AtomEyeProcess`.
+    """
+    if repeat is not None:
+        if _is_trajectory(atoms):
+            atoms = [a.repeat(repeat) for a in atoms]
+        else:
+            atoms = atoms.repeat(repeat)
+    viewer = AtomEyeProcess(atoms, **kwargs)
+    if not viewer.nowindow:
+        # keep the window open after Python exits; the viewer then removes
+        # its temporary files itself when it is closed
+        viewer.detach()
+    return _ViewerHandle(viewer)
+
+
+try:
+    from ase.utils.plugins import ExternalViewer
+except ImportError:      # ASE not installed, or too old to have viewer plugins
+    pass
+else:
+    VIEWER_ENTRYPOINT = ExternalViewer(
+        desc='View atoms using AtomEye',
+        module='atomeye',
+    )
+
 
 _viewer = None
 

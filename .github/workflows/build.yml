@@ -13,10 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {window_system: x11,  cc: gcc,   packages: "libx11-dev libxext-dev libxpm-dev", tests: 2}
-          - {window_system: x11,  cc: clang, packages: "libx11-dev libxext-dev libxpm-dev", tests: 2}
-          - {window_system: sdl3, cc: gcc,   packages: "libsdl3-dev", tests: 3}
-          - {window_system: none, cc: gcc,   packages: "", tests: 2}
+          - {window_system: x11,  cc: gcc,   packages: "libx11-dev libxext-dev libxpm-dev", tests: 3}
+          - {window_system: x11,  cc: clang, packages: "libx11-dev libxext-dev libxpm-dev", tests: 3}
+          - {window_system: sdl3, cc: gcc,   packages: "libsdl3-dev", tests: 4}
+          - {window_system: none, cc: gcc,   packages: "", tests: 3}
     env:
       CC: ${{ matrix.cc }}
     steps:
@@ -50,15 +50,25 @@ jobs:
           set -o pipefail
           env -u DISPLAY meson test -C build --print-errorlogs | tee test.out
           grep -Eq '^Ok: +${{ matrix.tests }}' test.out
-      - name: Open a real window under Xvfb
-        if: matrix.window_system == 'sdl3'
+      - name: Open real windows under Xvfb
+        if: matrix.window_system != 'none'
         timeout-minutes: 3
-        run: xvfb-run -a tests/window.sh build/A
-      - name: Install with pip and test the installed module
-        if: matrix.window_system == 'x11' && matrix.cc == 'gcc'
+        env:
+          ATOMEYE_BINARY: build/A
+          PYTHONPATH: Python
         run: |
-          pip install .
-          cd tests && python test_ase.py
+          if [ "${{ matrix.window_system }}" = sdl3 ]; then xvfb-run -a tests/window.sh build/A; fi
+          xvfb-run -a python tests/test_process_window.py
+      - name: Install with pip and test the installed package
+        if: matrix.cc == 'gcc'
+        timeout-minutes: 10
+        run: |
+          pip install . -Csetup-args=-Dwindow_system=${{ matrix.window_system }}
+          # the ASE viewer plugin is registered and the viewer binary installed
+          python -c "from ase.visualize.viewers import VIEWERS; assert 'atomeye' in VIEWERS"
+          python -c "import atomeye; print(atomeye.find_binary())"
+          cd tests && python test_ase.py && python test_process.py | tee process.out
+          grep -q 'ASE plugin tested' process.out
 
   macos:
     name: macos (${{ matrix.window_system }})
@@ -69,8 +79,8 @@ jobs:
         include:
           # X11 client libraries from Homebrew are enough to build;
           # running that viewer needs an X server such as XQuartz.
-          - {window_system: x11,  packages: "libx11 libxext libxpm", tests: 2}
-          - {window_system: sdl3, packages: "sdl3", tests: 3}
+          - {window_system: x11,  packages: "libx11 libxext libxpm", tests: 3}
+          - {window_system: sdl3, packages: "sdl3", tests: 4}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,8 +108,13 @@ jobs:
           set -o pipefail
           meson test -C build --print-errorlogs | tee test.out
           grep -Eq '^Ok: +${{ matrix.tests }}' test.out
-      - name: Open a native Cocoa window (informational)
+      - name: Open native Cocoa windows (informational)
         if: matrix.window_system == 'sdl3'
         continue-on-error: true
         timeout-minutes: 3
-        run: tests/window.sh build/A
+        env:
+          ATOMEYE_BINARY: build/A
+          PYTHONPATH: Python
+        run: |
+          tests/window.sh build/A
+          python tests/test_process_window.py

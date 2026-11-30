@@ -17,7 +17,13 @@ ase = ["ase"]
 [project.urls]
 Homepage = "https://github.com/jameskermode/AtomEye"
 
+# ase.visualize.view(atoms, viewer="atomeye")
+[project.entry-points."ase.visualize"]
+atomeye = "atomeye:VIEWER_ENTRYPOINT"
+
 [tool.meson-python.args]
-# the wheel holds only the Python module, not the standalone `A` binary
+# The wheel holds the Python module and the standalone viewer `A`, which
+# lands in the environment's scripts directory and is what
+# atomeye.AtomEyeProcess and the ASE viewer plugin run.
 setup = ["-Dpython=enabled"]
-install = ["--tags=python-runtime"]
+install = ["--tags=python-runtime,runtime"]

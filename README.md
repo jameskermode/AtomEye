@@ -74,13 +74,14 @@ with ASE. The tests render offscreen, so they need no display. With
 - `A -nowindow -f=script.txt config.xyz` renders offscreen with any
   window system, and with no display at all.
 - The SDL3 viewer has one window, so the `clone` and `new` commands are
-  not available, and from Python only one windowed viewer per process
-  can be used (any number with `nowindow=True`). On macOS a window can
-  only be opened from the main thread, so from Python use
-  `nowindow=True` there.
+  not available. From Python, `atomeye.AtomEyeProcess` and the ASE
+  plugin start one viewer process per window, so they are not limited
+  by this. The in-process `atomeye.AtomEyeViewer` can have only one
+  window with SDL, and on macOS none (a window can only be opened from
+  the main thread): use `AtomEyeProcess`, or `nowindow=True`.
 - Windows are not yet scaled for HiDPI ("Retina") displays.
-- On macOS only one viewer per Python process works at present, with
-  any window system.
+- On macOS only one in-process `AtomEyeViewer` per Python process works
+  at present; `AtomEyeProcess` has no such limit.
 
 ## Binaries
 
@@ -103,10 +104,51 @@ installs only the module, not the standalone `A` binary. For
 development, `meson setup build -Dpython=enabled` builds both in one
 build directory.
 
-The module exports a viewer class, `atomeye.AtomEyeViewer` and a convenience 
-function `atomeye.view()`. Both take an ASE `Atoms` object or a list of
-them. Every per-atom array in `atoms.arrays` is available for colouring
-and arrows, e.g. `atomeye.view(atoms, property='force0')`.
+`pip install .` also installs the standalone viewer `A` into the
+environment's scripts directory. Use
+`pip install . -Csetup-args=-Dwindow_system=sdl3` to choose the window
+system.
+
+### With ASE
+
+Once installed, AtomEye is an [ASE](https://wiki.fysik.dtu.dk/ase/)
+viewer plugin:
+
+    from ase.build import bulk
+    from ase.visualize import view
+
+    atoms = bulk("Si", cubic=True) * (4, 4, 4)
+    view(atoms, viewer="atomeye")
+
+A list of `Atoms` is loaded as a trajectory, and extra keyword arguments
+such as `property="force0"` are passed on. The window stays open after
+Python exits.
+
+### Two ways to drive the viewer from Python
+
+- `atomeye.AtomEyeProcess(atoms)` runs the viewer as a **separate
+  process**, driven through a pipe. This is what the ASE plugin uses. It
+  works with every window system, including native windows on macOS,
+  allows any number of viewers, and a viewer that fails cannot take
+  Python down with it. Commands are synchronous and errors from the
+  viewer are raised as exceptions.
+- `atomeye.AtomEyeViewer(atoms)`, or the convenience function
+  `atomeye.view(atoms)`, runs the viewer **in the Python process** on
+  its own thread. It adds callbacks when atoms are clicked and
+  `get_visible()`, but see the limitations noted above for SDL and
+  macOS.
+
+Both take an ASE `Atoms` object or a list of them, and share the same
+command methods (`capture`, `resize`, `aux_property_coloring`,
+`draw_arrows`, ...). Every per-atom array in `atoms.arrays` is
+available for colouring and arrows. Pass `nowindow=True` to render
+offscreen.
+
+    import atomeye
+    v = atomeye.AtomEyeProcess(atoms, nowindow=True)
+    v.aux_property_coloring("force0")
+    v.capture("forces.png")
+    v.close()
 
 ## Jupyter notebooks
 

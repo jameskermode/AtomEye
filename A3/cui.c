@@ -25,6 +25,7 @@
 static char buf[CUI_LINEMAX], cmdline[CUI_LINEMAX];
 static char fname[FILENAME_MAX] = "";
 static int quit = 0;
+static int cui_detached = 0;   /* see proc_detach() */
 static int frontend = -1;
 #define nonvacant(iw) (AX_cid[iw]!=0)
 
@@ -648,8 +649,15 @@ static void cmdfclose(int k)
     for (i = k0; i < k1; i++) {
         if (!cmdf[i].fp) continue;
 
-        if (cmdf[i].fd == STDIN_FILENO)
-            quit = 1;
+        if (cmdf[i].fd == STDIN_FILENO) {
+            if (cui_detached) {
+                /* nobody is listening any more; see proc_detach() */
+                if (!freopen("/dev/null", "w", stdout)) {}
+                if (!freopen("/dev/null", "w", stderr)) {}
+            }
+            else
+                quit = 1;
+        }
         if (cmdf[i].fd == frontend) {
             putchar('\n');
             rl_callback_handler_remove();
@@ -1072,6 +1080,65 @@ static bool proc_close(int iw, char *instr, char **outstr)
       pthread_exit ((void *)NULL);
 
     exit(-1);
+}
+
+/* Keep the window open after the program driving the viewer through   */
+/* a pipe goes away: end of input then no longer means "quit". With    */
+/* the argument "cleanup", the temporary directory holding the current */
+/* configuration is removed when the viewer exits. This is how the     */
+/* Python module leaves a viewer open after Python itself has exited.  */
+static char cui_cleanup_dir[FILENAME_MAX] = "";
+
+static void cui_cleanup_at_exit(void)
+{
+    glob_t g;
+    char pattern[FILENAME_MAX+16];
+    size_t i;
+    if (!cui_cleanup_dir[0]) return;
+    snprintf(pattern, sizeof(pattern), "%s/atoms-*.xyz", cui_cleanup_dir);
+    if (glob(pattern, 0, NULL, &g) == 0) {
+        for (i = 0; i < g.gl_pathc; i++)
+            unlink(g.gl_pathv[i]);
+        globfree(&g);
+    }
+    rmdir(cui_cleanup_dir);   /* only succeeds if nothing else is in it */
+}
+
+static bool proc_detach(int iw, char *instr, char **outstr)
+{
+    extern char config_fname[MAX_FILENAME_SIZE];
+    static int registered = 0;
+    char dir[FILENAME_MAX], *p;
+
+    if (!AX_display[iw]) {
+        *outstr = "there is no window to keep open";
+        return FALSE;
+    }
+    if (instr && strstr(instr, "cleanup")) {
+        /* only ever a directory made by Python's tempfile for us */
+        strncpy(dir, config_fname, sizeof(dir)-1);
+        dir[sizeof(dir)-1] = 0;
+        if ((p = strrchr(dir, '/')) == NULL) {
+            *outstr = "the configuration is not in a temporary directory";
+            return FALSE;
+        }
+        *p = 0;
+        p = strrchr(dir, '/');
+        if (strncmp(p ? p+1 : dir, "atomeye-", strlen("atomeye-")) != 0) {
+            *outstr = "the configuration is not in a temporary directory";
+            return FALSE;
+        }
+        strcpy(cui_cleanup_dir, dir);
+        if (!registered) {
+            atexit(cui_cleanup_at_exit);
+            registered = 1;
+        }
+    }
+    cui_detached = 1;
+    /* writing replies to a reader that has gone must not kill us */
+    signal(SIGPIPE, SIG_IGN);
+    *outstr = NULL;
+    return FALSE;
 }
 
 static bool proc_quit(int iw, char *instr, char **outstr)
@@ -3856,6 +3923,7 @@ static struct aec atomeye_commands[] = {
     {AEC_NP(next), NULL, NULL},
     {AEC_NP(close), NULL, NULL}, {"close_window", proc_close, NULL, NULL},
     {CUI_PROTOCOL_QUIT, proc_quit, NULL, NULL},
+    {AEC_NP(detach), CUI_ARG_REQUIRED, "[cleanup]"},
     {AEC_NP(new), NULL, "[clone]"},
     {"clone", proc_new, "clone", NULL},
     {AEC_NP(resize), CUI_ARG_REQUIRED, "width [height]"},
@@ -4996,6 +5064,11 @@ int cui_init(int *argc, char ***argv)
     /* There is no xterm to start or to look for: commands and prompts */
     /* use the terminal the viewer was started from.                   */
     cui_xterm_win = -1;
+#else
+    /* Driven through a pipe by another program (such as the Python    */
+    /* module): there is no terminal, so do not start an xterm for it. */
+    if (cui_enabled > 0 && cui_stdin && !isatty(STDIN_FILENO))
+        cui_xterm_win = -1;
 #endif
 #ifdef AX_BACKEND_NONE
     /* No window system: always render offscreen, as with -nowindow */
