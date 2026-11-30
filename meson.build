@@ -256,6 +256,13 @@ test('smoke', smoke,
   timeout: 120,
 )
 
+# The keyboard shortcuts list drawn over the scene
+test('help', find_program('tests/help.sh'),
+  args: [viewer, have_extxyz ? 'extxyz' : 'no-extxyz'],
+  workdir: meson.current_build_dir(),
+  timeout: 120,
+)
+
 # Colour patch files with user-defined bonds, and typed-in thresholds
 test('usr', find_program('tests/usr.sh'),
   args: [viewer, have_extxyz ? 'extxyz' : 'no-extxyz'],

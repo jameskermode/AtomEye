@@ -1221,6 +1221,14 @@ Visual *AXBestVisual (int iw)
     int i, nitems_return;
     XVisualInfo *VisualInfoList;
     Visual *BestVisual = NULL;
+    /* The default visual, if it is a true colour one of 24 bits or more: */
+    /* it needs no colormap of its own, and other visuals of the same     */
+    /* depth may order red, green and blue differently from the screen.   */
+    BestVisual = DefaultVisual (AX_display[iw], AX_screen[iw]);
+    AX_depth[iw] = DefaultDepth (AX_display[iw], AX_screen[iw]);
+    if ( BestVisual && (BestVisual->class == TrueColor) &&
+         (AX_depth[iw] >= 24) ) return (BestVisual);
+    BestVisual = NULL;
     AX_depth[iw] = 0;
     if ((VisualInfoList =
          XGetVisualInfo(AX_display[iw], VisualNoMask, NULL, &nitems_return)))

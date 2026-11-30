@@ -947,6 +947,7 @@ void thread_start (void *icopy)
 #endif
         }
         paint_scene(iw);
+        help_paint(iw);  /* the keyboard shortcuts, if asked for */
         AX_dump(iw); AX_show(iw);
         nontrivial_event = FALSE;
     }
