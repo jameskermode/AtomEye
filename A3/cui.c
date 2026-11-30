@@ -334,7 +334,7 @@ static struct gkt gui_key_table[] = {
     {GKT(XK_KP_9),},
 
 /* Auxilliary Functions */
-    {GKT(XK_F1),},
+    {GKT(XK_F1),    RPT6("toggle_help")},
     {GKT(XK_F2),    RPT2("reset_scratch"), RPT4("free_scratch")},
     {GKT(XK_F3),    RPT6("scratch_coloring")},
     {GKT(XK_F4),},
@@ -358,7 +358,7 @@ static struct gkt gui_key_table[] = {
     {GKT(XK_plus),},
     {GKT(XK_comma), "print_atom_info_pair"},
     {GKT(XK_period),"print_atom_info_triplet"},
-    {GKT(XK_slash), "print_atom_info_quartet"},
+    {GKT(XK_slash), "print_atom_info_quartet", "toggle_help"},  /* ? */
     {GKT(XK_0), "select_gear_0",            "cutting_plane_0",
                 "aux_property_coloring_20", "shift_cutting_plane_to_anchor_0",
                 "aux_property_coloring_0",  "delete_cutting_plane_0"},
@@ -425,7 +425,7 @@ static struct gkt gui_key_table[] = {
     {GKT(XK_less),},
     {GKT(XK_equal), RPT4(NULL), RPT2("change_aux_colormap_next")},
     {GKT(XK_greater),},
-    {GKT(XK_question),},
+    {GKT(XK_question), RPT6("toggle_help")},
     {GKT(XK_at),},
     {GKT(XK_bracketleft),},
     {GKT(XK_backslash),},
@@ -1729,6 +1729,15 @@ static bool proc_toggle_parallel_projection(int iw, char *instr, char **outstr)
         return(perspective_to_parallel(iw));
 }
 
+
+/* show or hide the keyboard shortcuts list (help.c) */
+static bool proc_toggle_help(int iw, char *instr, char **outstr)
+{
+    *outstr = NULL;
+    if (help_is_shown(iw)) help_hide(iw);
+    else help_show(iw);
+    return TRUE;
+}
 
 static bool proc_toggle_bond_mode(int iw, char *instr, char **outstr)
 {
@@ -4006,6 +4015,7 @@ static struct aec atomeye_commands[] = {
     {AEC_NP(change_bgcolor), CUI_ARG_REQUIRED, "R G B"},
     {AEC_NP(toggle_parallel_projection), NULL, NULL},
     {AEC_NP(toggle_bond_mode), NULL, NULL},
+    {AEC_NP(toggle_help), NULL, NULL},
     {AEC_NP(toggle_small_cell_mode), NULL, NULL},
     {AEC_NP(draw_arrows), CUI_ARG_REQUIRED, "off | number|name [scale factor] [head height] [head width] [up vector]"},
     {AEC_NP(toggle_coordination_coloring), NULL, NULL},
@@ -4520,6 +4530,11 @@ bool gui_treatevent(int iw)
             WindowUnMapped[iw] = 0;
             return (FALSE);
         case KeyPress:
+            if (help_is_shown(iw)) {
+                /* any key closes the keyboard shortcuts list */
+                help_hide(iw);
+                return (TRUE);
+            }
 	    if (!pointer_in_window)
                 return (FALSE);
             else {
@@ -4547,6 +4562,10 @@ bool gui_treatevent(int iw)
                 return FALSE;
             }
         case ButtonPress:
+            if (help_is_shown(iw)) {
+                help_hide(iw);
+                return (TRUE);
+            }
 #ifdef USE_P3D
             p3dp_bcast_int2(&AX_win_x[iw], &AX_win_y[iw]);
 #endif
@@ -5938,6 +5957,7 @@ EMSCRIPTEN_KEEPALIVE int atomeye_wasm_step(void)
     if (wasm_dirty) {
         wasm_dirty = 0;
         paint_scene(iw);
+        help_paint(iw);
         AX_dump(iw); AX_show(iw);
     }
     return atomeye_wasm_frame();

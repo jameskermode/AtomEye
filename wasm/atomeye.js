@@ -102,7 +102,7 @@ export const SHORTCUTS = [
     [",", "distance between the last two atoms clicked"],
     [".", "angle between the last three"],
     ["/", "dihedral angle of the last four"],
-    ["?", "this list (Esc closes it)"],
+    ["?|F1", "this list (Esc closes it)"],
   ]],
   ["Colouring", [
     ["L", "by element"],
@@ -214,7 +214,7 @@ function createHelp(canvas, onClose) {
     if (e.target === backdrop || e.target === close) onClose();
   });
   panel.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" || e.key === "?") {
+    if (e.key === "Escape" || e.key === "?" || e.key === "F1") {
       onClose();
       e.preventDefault();
     }
@@ -539,7 +539,8 @@ export async function createViewer(options = {}) {
       e.preventDefault();
     }, { passive: false });
     listen(canvas, "keydown", (e) => {
-      if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if ((e.key === "?" || e.key === "F1") &&
+          !e.ctrlKey && !e.altKey && !e.metaKey) {
         viewer.showHelp();
         e.preventDefault();
         e.stopPropagation();

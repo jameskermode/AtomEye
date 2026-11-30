@@ -177,6 +177,12 @@ bool load_atom_color_from_file (int iw, char *fname);
 bool load_atom_color (int iw);
 bool typein_auxiliary_threshold (int iw);
 
+/* help.c: the keyboard shortcuts list drawn over the scene */
+void help_show (int iw);
+void help_hide (int iw);
+int help_is_shown (int iw);
+void help_paint (int iw);
+
 /* viewport.c */
 bool foo_advance (int iw, double delta);
 bool pointer_advance (int iw, int to_x, int to_y);

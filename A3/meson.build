@@ -13,5 +13,6 @@ viewer_src = files(
   'LeastSquareStrain.c',
   'cui.c',
   'cui_AX.c',
+  'help.c',
 )
 viewer_inc = include_directories('.')
