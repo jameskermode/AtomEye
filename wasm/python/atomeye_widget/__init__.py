@@ -129,6 +129,11 @@ class AtomEyeWidget(anywidget.AnyWidget):
         Size of the view in pixels.
     commands : sequence of str
         AtomEye commands to run once the configuration is shown.
+    startup : str, optional
+        AtomEye commands a new view runs before anything else, one per
+        line. By default the atoms are drawn at a third of their usual
+        size and bonds are shown; pass ``""`` for AtomEye's own defaults
+        (full-size atoms, no bonds).
     """
 
     _esm = _STATIC / "widget.js"
@@ -138,12 +143,13 @@ class AtomEyeWidget(anywidget.AnyWidget):
     width = traitlets.Int(600).tag(sync=True)
     height = traitlets.Int(450).tag(sync=True)
     commands = traitlets.List(traitlets.Unicode()).tag(sync=True)
+    startup = traitlets.Unicode(None, allow_none=True).tag(sync=True)
     png = traitlets.Bytes(b"").tag(sync=True)
 
     def __init__(self, atoms=None, *, frame=0, width=600, height=450,
-                 commands=(), **kwargs):
+                 commands=(), startup=None, **kwargs):
         super().__init__(width=width, height=height,
-                         commands=list(commands), **kwargs)
+                         commands=list(commands), startup=startup, **kwargs)
         self.n_frames = 0
         #: (command, message) pairs the viewer has reported, mostly errors
         self.messages = []

@@ -47,4 +47,21 @@ with sync_playwright() as p:
         pg.locator("select").first.select_option("displacement"); pg.wait_for_timeout(3000)
     pg.screenshot(path=shot)
     print("after interaction:", pg.evaluate(FIND))
+    # "?" on the view shows the keyboard shortcuts (inside the widget's
+    # shadow root), covering the page; Esc closes them
+    HELP = """() => { const f = (r) => { let c = [...r.querySelectorAll('.atomeye-help')];
+      for (const e of r.querySelectorAll('*')) if (e.shadowRoot) c = c.concat(f(e.shadowRoot)); return c; };
+      const h = f(document)[0]; if (!h) return null; const r = h.getBoundingClientRect();
+      return {w: Math.round(r.width), h: Math.round(r.height), keys: h.querySelectorAll('kbd').length,
+              color: getComputedStyle(h).backgroundColor}; }"""
+    pg.mouse.click(cx, cy)
+    pg.keyboard.press("Shift+Slash"); pg.wait_for_timeout(500)
+    help_ = pg.evaluate(HELP)
+    print("shortcuts:", help_)
+    pg.screenshot(path=shot.replace(".png", "-shortcuts.png"))
+    if not help_ or help_["keys"] < 80 or help_["w"] < 300 or help_["color"] != "rgb(17, 17, 17)":
+        sys.exit("the keyboard shortcuts did not appear")
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
+    if pg.evaluate(HELP):
+        sys.exit("the keyboard shortcuts did not close")
     b.close()

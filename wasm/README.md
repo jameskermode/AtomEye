@@ -8,7 +8,7 @@ and Jupyter built on those.
 | --- | --- |
 | `emscripten.cross` | Meson cross file |
 | `build.sh` | builds everything below |
-| `atomeye.js` | `createViewer({canvas, xyz, ...})`: canvas, mouse, keys, commands |
+| `atomeye.js` | `createViewer({canvas, xyz, ...})`: canvas, mouse, keys, commands, and the keyboard shortcuts list shown by `?` |
 | `widget.js` | [anywidget](https://anywidget.dev) front-end using `atomeye.js` |
 | `python/` | the pure-Python package `atomeye-widget` |
 | `test.mjs` | tests of the WebAssembly viewer, run under Node |

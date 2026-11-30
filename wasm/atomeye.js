@@ -44,13 +44,206 @@ function modifiers(e) {
   );
 }
 
+// The keyboard shortcuts cheat sheet shown by "?": the default key
+// bindings of AtomEye 3 (the table in A3/cui.c, documented on the AtomEye
+// pages in doc/), less what makes no sense in a browser (more windows,
+// external viewers). Each entry is [keys, what they do]; "|" separates
+// alternatives and "+" keys pressed together.
+export const SHORTCUTS = [
+  ["Mouse and touch", [
+    ["Drag", "rotate"],
+    ["Shift+Drag", "translate (in crystal mode: shift the crystal through its periodic boundaries)"],
+    ["Ctrl+Drag", "translate"],
+    ["Right-drag|Wheel", "move towards or away from the anchor"],
+    ["Right-click", "information about an atom or bond, which becomes the anchor"],
+    ["Touch", "one finger rotates, two translate, pinch moves in and out, hold for information"],
+  ]],
+  ["View", [
+    ["←|→|↑|↓", "rotate"],
+    ["Shift+↑|↓", "rotate in the plane of the screen"],
+    ["Ctrl+←|→|↑|↓", "translate"],
+    ["Ctrl+Shift+↑|↓", "move towards or away"],
+    ["Alt+PgUp|PgDn", "advance the viewpoint"],
+    ["Shift+Home|End", "widen or narrow the view angle"],
+    ["Tab", "parallel or perspective projection"],
+    ["U", "make the view upright again"],
+    ["A", "look at the anchor"],
+    ["W", "put the anchor back at the centre of the cell"],
+    ["G", "move the observer to a position"],
+    ["F|F8", "find an atom by its index"],
+    ["0|…|9", "gear: how much each key press changes things"],
+    ["Ctrl+S", "resize the view"],
+  ]],
+  ["Atoms, bonds and cell", [
+    ["PgUp|PgDn", "larger or smaller atoms"],
+    ["B", "show or hide bonds"],
+    ["Home|End", "thicker or thinner bonds"],
+    ["R", "choose a pair of species to change its bond cutoff; then Ctrl+Home and Ctrl+End change it and Enter finishes"],
+    ["I", "how the cell is drawn"],
+    ["X", "crystal mode on or off (periodic boundaries)"],
+    ["Alt+←|→|↑|↓", "shift the crystal through its periodic boundaries"],
+    ["Alt+Shift+↑|↓", "the same along the third cell vector"],
+    ["T", "put the crystal origin at a position"],
+    ["Z|Shift+Z", "crystal origin at zero, or at the middle of the cell"],
+    ["D", "background colour"],
+  ]],
+  ["Cutting planes", [
+    ["Shift+0|…|9|A|…|F", "define cutting plane 0 to f"],
+    ["Shift+←|→", "move the last plane"],
+    ["Shift+P", "flip it"],
+    ["Shift+I", "how its edge is drawn"],
+    ["Ctrl+Shift+0|…|F", "move that plane to the anchor"],
+    ["Alt+Shift+0|…|F", "delete that plane"],
+  ]],
+  ["Frames and measurements", [
+    ["Delete|Insert", "next or previous frame"],
+    ["Ctrl+Delete|Insert", "last or first frame"],
+    ["F10", "read the configuration again"],
+    [",", "distance between the last two atoms clicked"],
+    [".", "angle between the last three"],
+    ["/", "dihedral angle of the last four"],
+    ["?", "this list (Esc closes it)"],
+  ]],
+  ["Colouring", [
+    ["L", "by element"],
+    ["O", "by element, undoing colour changes"],
+    ["K", "by coordination number"],
+    ["Alt+0|…|9", "by per-atom property 0 to 9"],
+    ["Alt+A|…|F", "by property 10 to 15"],
+    ["Ctrl+G|…|J", "by property 16 to 19"],
+    ["Ctrl+0|…|9", "by property 20 to 29"],
+    ["Ctrl+K|L", "by property 30 or 31"],
+    ["Alt+G", "by local shear strain (Shift+G: with or without the mean)"],
+    ["Alt+H", "by central symmetry (Shift+H: number of neighbours used)"],
+    ["Alt+−|=", "previous or next colour map (Alt+M: choose one)"],
+    ["Shift+PgUp|PgDn", "raise or lower the upper threshold of the colour scale"],
+    ["Ctrl+PgUp|PgDn", "raise or lower the lower threshold"],
+    ["Shift+T", "type in both thresholds"],
+    ["Ctrl+R", "reset the thresholds"],
+    ["Ctrl+T", "keep the thresholds when the configuration changes, or not"],
+    ["Ctrl+A", "hide atoms outside the thresholds, or show them saturated"],
+    ["F3", "scratch colouring: stripes that stay with the atoms (F2: redo them here)"],
+    ["Esc", "take this configuration as the reference for strain"],
+    ["F11|F12", "load per-atom properties, or a colour patch, from a file"],
+  ]],
+];
+
+const SHORTCUTS_NOTE =
+  "Alt can also be Caps Lock. On a laptop without these keys: " +
+  "Fn+↑/↓ is PgUp/PgDn, Fn+←/→ is Home/End and Fn+Backspace is Delete. " +
+  "Click on the view first to give it the keyboard. What the viewer " +
+  "prints (atom information, measurements) appears in its output.";
+
+const SHORTCUTS_CSS = `
+.atomeye-help-backdrop { position: fixed; inset: 0; z-index: 2147483000;
+  background: rgba(0, 0, 0, 0.55); display: flex; align-items: center;
+  justify-content: center; padding: 16px; box-sizing: border-box; }
+.atomeye-help { background: #111; color: #f2f2f2; border-radius: 10px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6); max-width: 1160px;
+  width: 100%; max-height: 100%; overflow: auto; box-sizing: border-box;
+  padding: 18px 22px 16px; outline: none; text-align: left;
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.atomeye-help h2 { margin: 0 0 12px; font-size: 17px; font-weight: 600;
+  color: #fff; display: flex; justify-content: flex-start;
+  gap: 14px; align-items: center; }
+.atomeye-help button { background: none; border: 1px solid #555;
+  color: #ddd; border-radius: 5px; font: 12px/1.5 inherit; font-size: 12px; padding: 1px 9px;
+  cursor: pointer; }
+.atomeye-help button:hover { border-color: #aaa; color: #fff; }
+.atomeye-help-columns { columns: 320px 3; column-gap: 28px; }
+.atomeye-help section { break-inside: avoid; margin: 0 0 14px; }
+.atomeye-help h3 { margin: 0 0 5px; font-size: 11px; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: #9ecbff; }
+.atomeye-help dl { margin: 0; display: grid;
+  grid-template-columns: max-content 1fr; gap: 3px 12px; }
+.atomeye-help dt { white-space: nowrap; text-align: right; color: #888; }
+.atomeye-help dd { margin: 0; color: #e6e6e6; }
+.atomeye-help kbd { display: inline-block; min-width: 1.1em;
+  padding: 0 5px; margin: 0 1px; border: 1px solid #666;
+  border-bottom-width: 2px; border-radius: 4px; background: #262626;
+  color: #fff; text-align: center;
+  font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.atomeye-help p { margin: 4px 0 0; color: #999; font-size: 12px; }
+`;
+
+// Build the cheat sheet in the document (or shadow root) the canvas is in.
+function createHelp(canvas, onClose) {
+  const doc = canvas.ownerDocument;
+  const root = canvas.getRootNode && canvas.getRootNode();
+  const host = root && root !== doc && root.appendChild ? root : doc.body;
+  const el = (tag, className, text) => {
+    const node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const backdrop = el("div", "atomeye-help-backdrop");
+  backdrop.append(el("style", "", SHORTCUTS_CSS));
+  const panel = el("div", "atomeye-help");
+  panel.tabIndex = -1;
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-label", "AtomEye keyboard shortcuts");
+  const title = el("h2", "", "AtomEye keyboard shortcuts");
+  const close = el("button", "", "Esc");
+  close.title = "Close";
+  title.append(close);
+  const columns = el("div", "atomeye-help-columns");
+  for (const [name, entries] of SHORTCUTS) {
+    const section = el("section");
+    section.append(el("h3", "", name));
+    const list = el("dl");
+    for (const [keys, text] of entries) {
+      const dt = el("dt");
+      keys.split("|").forEach((combo, i) => {
+        if (i) dt.append(" ");
+        combo.split("+").forEach((key, j) => {
+          if (j) dt.append("+");
+          // "…" stands for the keys in between, and words are not keys
+          dt.append(key === "…" || /^(Drag|Right-drag|Right-click|Wheel|Touch)$/.test(key)
+            ? key : el("kbd", "", key));
+        });
+      });
+      list.append(dt, el("dd", "", text));
+    }
+    section.append(list);
+    columns.append(section);
+  }
+  panel.append(title, columns, el("p", "", SHORTCUTS_NOTE));
+  backdrop.append(panel);
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop || e.target === close) onClose();
+  });
+  panel.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" || e.key === "?") {
+      onClose();
+      e.preventDefault();
+    }
+    // keys typed here are not for the page behind
+    e.stopPropagation();
+  });
+  host.append(backdrop);
+  panel.focus({ preventScroll: true });
+  return backdrop;
+}
+
 const WORK = "/work";
+
+// What a new viewer does first, as a script of AtomEye commands (as the
+// desktop viewer runs ~/.A): atoms at a third of their usual size and
+// bonds drawn, so that the structure can be seen straight away rather
+// than a block of touching spheres. The "startup" option replaces it; an
+// empty string gives AtomEye's own defaults.
+export const DEFAULT_STARTUP = `change_atom_r_ratio -2
+toggle_bond_mode
+`;
 
 // Options:
 //   canvas    where to draw; without one nothing is shown, but everything
 //             else works (pixels(), command(), ...), e.g. under Node
 //   xyz       extended XYZ text of one or more frames to start with
 //   frame     which frame to show first (default 0)
+//   startup   AtomEye commands to run first (default DEFAULT_STARTUP:
+//             smaller atoms, bonds shown; "" for AtomEye's own defaults)
 //   width, height   size in pixels (default 600 x 450)
 //   onPrint   called with each line the viewer prints (default console.log)
 //   prompt    (question, default) => answer, for commands that ask for
@@ -80,6 +273,7 @@ export async function createViewer(options = {}) {
 
   let started = false, destroyed = false, serial = 0, current = null;
   let shown = -1, raf = 0, context = null, image = null;
+  let help = null;
   const listeners = [];
 
   function writeConfig(xyz) {
@@ -120,13 +314,24 @@ export async function createViewer(options = {}) {
       const path = writeConfig(xyz);
       if (!started) {
         core._atomeye_wasm_resize(width, height);
+        const startup = typeof options.startup === "string"
+          ? options.startup : DEFAULT_STARTUP;
+        const args = ["-nostdin"];
+        if (startup.trim()) {
+          core.FS.writeFile(`${WORK}/startup`, startup.trim() + "\n");
+          args.push(`-f=${WORK}/startup`);
+        }
         try {
-          core.callMain(["-nostdin", `${path}:${frame}`]);
+          core.callMain([...args, `${path}:${frame}`]);
         } catch (e) {
           return `AtomEye could not start: ${e.message || e}`;
         }
         if (core._atomeye_wasm_step() < 0)
           return "AtomEye could not read the configuration";
+        // the startup script runs a command per step: finish it before
+        // anything is shown
+        for (let i = startup.split("\n").length + 2; i > 0; i--)
+          core._atomeye_wasm_step();
         started = true;
         draw();
         return "";
@@ -184,7 +389,21 @@ export async function createViewer(options = {}) {
       return core.FS.readFile(path);
     },
 
+    // The keyboard shortcuts cheat sheet, also shown by "?" on the canvas.
+    showHelp() {
+      if (!canvas || help) return;
+      help = createHelp(canvas, () => viewer.hideHelp());
+    },
+    hideHelp() {
+      if (!help) return;
+      help.remove();
+      help = null;
+      if (canvas) canvas.focus({ preventScroll: true });
+    },
+    get helpShown() { return !!help; },
+
     destroy() {
+      viewer.hideHelp();
       destroyed = true;
       if (raf) cancelAnimationFrame(raf);
       for (const [target, type, handler] of listeners)
@@ -320,6 +539,12 @@ export async function createViewer(options = {}) {
       e.preventDefault();
     }, { passive: false });
     listen(canvas, "keydown", (e) => {
+      if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        viewer.showHelp();
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       const sym = keysym(e.code);
       // leave the browser its own shortcuts (Cmd-R and the like)
       if (!started || !sym || e.metaKey) return;

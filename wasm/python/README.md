@@ -24,9 +24,14 @@ Extended XYZ text. The package also registers itself as an ASE viewer:
 - `w.run_command("toggle_bond_mode")` runs any AtomEye command;
   `w.run_script(text)` several. Per-atom arrays of the `Atoms` are
   available for colouring: `w.aux_property_coloring("charge")`.
+- A new view shows the atoms at a third of their usual size, with bonds,
+  so that the structure is visible. `AtomEyeWidget(atoms, startup="")`
+  gives AtomEye's own defaults (full-size atoms, no bonds), and `startup`
+  can be any AtomEye commands to run first, one per line.
 - `w.capture()` asks the browser for a PNG, which arrives in `w.png`.
 
-The mouse and keyboard work as in AtomEye on the desktop: drag to rotate,
+Press `?` on the view (or the "? shortcuts" button) for a list of the
+keyboard and mouse controls. The mouse and keyboard work as in AtomEye on the desktop: drag to rotate,
 Shift-drag to translate, wheel or right-drag to move in and out,
 right-click an atom for information about it (shown under "AtomEye
 output"); on a touch screen, one finger rotates, two

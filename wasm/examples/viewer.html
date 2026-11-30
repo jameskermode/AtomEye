@@ -41,7 +41,8 @@ window.addEventListener("unhandledrejection", function (e) {
 <p><small>The viewer on its own, as WebAssembly: no Python and no notebook
 (<a href="./">the marimo demo</a> has those).
 Drag to rotate, Shift-drag or two fingers to translate, wheel or pinch to move
-in and out, right-click or hold a finger on an atom for information about it.</small></p>
+in and out, right-click or hold a finger on an atom for information about it.
+Click on the view and press <kbd>?</kbd> for the keyboard shortcuts.</small></p>
 
 <pre id="errors"></pre>
 <canvas id="view" width="600" height="450"></canvas>
@@ -50,6 +51,7 @@ in and out, right-click or hold a finger on an atom for information about it.</s
   <label>Open an Extended XYZ file <input type="file" id="file" accept=".xyz,.extxyz,text/plain"></label>
   <button id="previous">&#9664; frame</button><button id="next">frame &#9654;</button>
   <button id="bonds">bonds</button>
+  <button id="help" title="or press ? on the view">? shortcuts</button>
   <select id="colour"><option value="normal_coloring">colour by element</option>
     <option value="toggle_coordination_coloring">coordination</option></select>
 </div>
@@ -120,6 +122,7 @@ $("command-form").addEventListener("submit", (e) => {
 $("next").addEventListener("click", () => run("load_config_forward"));
 $("previous").addEventListener("click", () => run("load_config_backward"));
 $("bonds").addEventListener("click", () => run("toggle_bond_mode"));
+$("help").addEventListener("click", () => viewer && viewer.showHelp());
 $("colour").addEventListener("change", (e) => run(e.target.value));
 $("file").addEventListener("change", async (e) => {
   const file = e.target.files[0];

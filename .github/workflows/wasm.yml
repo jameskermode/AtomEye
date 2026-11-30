@@ -92,7 +92,7 @@ jobs:
         if: always()
         with:
           name: demo-screenshot
-          path: site.png
+          path: site*.png
           if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v5
         with:

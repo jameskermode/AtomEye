@@ -26,7 +26,8 @@ async function render({ model, el }) {
   canvas.style.outline = "none";
   canvas.style.border = "1px solid rgba(128, 128, 128, 0.4)";
   canvas.title = "AtomEye: drag to rotate, Shift-drag to translate, " +
-    "wheel or right-drag to zoom, right-click an atom for information";
+    "wheel or right-drag to zoom, right-click an atom for information; " +
+    "press ? for the keyboard shortcuts";
   // what the viewer prints (atom information, errors), newest last
   const details = document.createElement("details");
   const summary = document.createElement("summary");
@@ -37,7 +38,16 @@ async function render({ model, el }) {
     "max-height: 12em; overflow: auto; margin: 0; font-size: 11px; " +
     "white-space: pre-wrap; max-width: " + model.get("width") + "px";
   details.append(summary, log);
-  root.append(canvas, details);
+  // for those without a "?" key to hand (touch screens)
+  const helpButton = document.createElement("button");
+  helpButton.type = "button";
+  helpButton.textContent = "? shortcuts";
+  helpButton.title = "Keyboard shortcuts (or press ? on the view)";
+  helpButton.style.cssText =
+    "float: right; margin-top: 2px; font: 12px sans-serif; opacity: 0.7; " +
+    "background: none; border: 1px solid rgba(128, 128, 128, 0.5); " +
+    "border-radius: 4px; padding: 0 6px; cursor: pointer; color: inherit";
+  root.append(canvas, helpButton, details);
   el.append(root);
 
   const lines = [];
@@ -54,6 +64,7 @@ async function render({ model, el }) {
       canvas,
       width: model.get("width"),
       height: model.get("height"),
+      startup: model.get("startup"),   // null: the viewer's default
       onPrint: print,
     });
   } catch (e) {
@@ -61,6 +72,8 @@ async function render({ model, el }) {
     details.open = true;
     return;
   }
+
+  helpButton.addEventListener("click", () => viewer.showHelp());
 
   let shownXyz = null, shownFrame = null, done = 0;
   const report = (line, message) => {

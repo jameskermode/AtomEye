@@ -40,8 +40,10 @@ function drawn(p) {  // pixels that are not the white background
 
 const xyz = fs.readFileSync(path.join(here, "..", "tests", "si.xyz"), "utf8");
 const printed = [], questions = [];
+// (AtomEye's own defaults here, as in the native viewer the frame is
+// compared with; the browser viewer's defaults are tested further down)
 const viewer = await createViewer({
-  xyz, width: 400, height: 300,
+  xyz, width: 400, height: 300, startup: "",
   onPrint: (line) => printed.push(line),
   prompt: (question, answer) => { questions.push(question); return null; },
 });
@@ -124,6 +126,23 @@ check("load another configuration", viewer.load(water) === "" &&
 // no windows to close or open in a browser
 check("close is refused", /not supported/.test(viewer.command("close")));
 check("still alive", viewer.command("rotate 1 0.2") === "" && drawn(viewer.pixels()) > 100);
+
+// the browser viewer's own defaults: smaller atoms, and bonds
+{
+  const classic = await createViewer({ xyz, width: 400, height: 300, startup: "" });
+  const byDefault = await createViewer({ xyz, width: 400, height: 300 });
+  const byHand = await createViewer({ xyz, width: 400, height: 300, startup: "" });
+  byHand.command("change_atom_r_ratio -2");
+  byHand.command("toggle_bond_mode");
+  check("default startup: smaller atoms and bonds",
+        different(classic.pixels(), byDefault.pixels()) > 5000 &&
+        drawn(byDefault.pixels()) < drawn(classic.pixels()) &&
+        different(byHand.pixels(), byDefault.pixels()) === 0,
+        `${drawn(byDefault.pixels())} pixels drawn instead of ${drawn(classic.pixels())}`);
+  const custom = await createViewer({ xyz, width: 400, height: 300,
+                                      startup: "change_bgcolor 0 0 0\n" });
+  check("a startup script of one's own", custom.pixels()[0] === 0 && classic.pixels()[0] === 255);
+}
 
 viewer.destroy();
 fs.rmSync(stage, { recursive: true, force: true });
