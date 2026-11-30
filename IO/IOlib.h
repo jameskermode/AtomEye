@@ -6,6 +6,8 @@
 /* Dec.12, 1999 Ju Li <liju99@mit.edu> */
 /***************************************/
 
+/* (This file was IO.h: on a case-insensitive file system, that name   */
+/* hides the C library's <io.h> on Windows from every other header.)   */
 #ifndef _IO_h
 #define _IO_h
 

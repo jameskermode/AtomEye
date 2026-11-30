@@ -185,7 +185,7 @@ subdir('Atoms')
 subdir('AX')
 subdir('A3')
 
-# The sources include each other's headers as <IO.h>, "Atoms.h" and so on.
+# The sources include each other's headers as <IOlib.h>, "Atoms.h" and so on.
 core_src = timer_src + io_src + scalar_src + vecmat_src + vecmat3_src + atoms_src + ax_src
 core_inc = [timer_inc, io_inc, scalar_inc, vecmat_inc, vecmat3_inc, atoms_inc, ax_inc]
 

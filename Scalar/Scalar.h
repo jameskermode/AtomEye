@@ -12,7 +12,7 @@
 
 #include <math.h>
 #include <time.h>
-#include <IO.h>
+#include <IOlib.h>
 /* GSL is only needed for the spline routines (spline.c), which the */
 /* viewer itself does not use; they are left out without HAVE_GSL.  */
 #ifdef HAVE_GSL

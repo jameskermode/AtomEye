@@ -13,7 +13,7 @@
 #include <math.h>
 #include <Atoms.h>
 #include <Scalar.h>
-#include <IO.h>
+#include <IOlib.h>
 #include <srfftw.h>
 
 /*********************************************************************/

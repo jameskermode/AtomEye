@@ -11,7 +11,7 @@
 #ifndef _Atoms_h
 #define _Atoms_h
 
-#include <IO.h>
+#include <IOlib.h>
 #include <VecMat.h>
 #include <VecMat3.h>
 #include "NIST.h"

@@ -11,7 +11,7 @@
 #ifndef _VecMat3_h
 #define _VecMat3_h
 
-#include <IO.h>
+#include <IOlib.h>
 #include <Scalar.h>
 
 typedef double V3[3];

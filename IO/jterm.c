@@ -6,7 +6,7 @@
 /* Dec.12, 1999  Ju Li <liju99@mit.edu> */
 /****************************************/
 
-#include "IO.h"
+#include "IOlib.h"
 
 #ifndef _WIN32  /* fork() and pipes: see win32compat.c for stand-ins */
 
