@@ -139,6 +139,18 @@ core_lib = static_library('atomeyecore',
   dependencies: deps,
 )
 
+# With the Python module, the viewer is installed inside the Python package
+# (where wheel repair tools can bundle its shared libraries); otherwise in
+# the usual bin directory.
+if get_option('python').enabled()
+  py = import('python').find_installation(pure: false)
+  viewer_install_dir = py.get_install_dir() / 'atomeye' / 'bin'
+  viewer_install_tag = 'python-runtime'
+else
+  viewer_install_dir = get_option('bindir')
+  viewer_install_tag = 'runtime'
+endif
+
 viewer = executable('A',
   viewer_src,
   include_directories: core_inc + [viewer_inc],
@@ -146,6 +158,8 @@ viewer = executable('A',
   link_with: core_lib,
   dependencies: deps,
   install: true,
+  install_dir: viewer_install_dir,
+  install_tag: viewer_install_tag,
 )
 
 # ----------------------------------------------------------------------- tests
@@ -174,7 +188,6 @@ endif
 # through the C API in A3/atomeyelib.h rather than from a terminal.
 
 if get_option('python').enabled()
-  py = import('python').find_installation(pure: false)
   numpy_dep = dependency('numpy')
 
   core_lib_embedded = static_library('atomeyecore_embedded',
@@ -203,7 +216,7 @@ if get_option('python').enabled()
     install: true,
     install_tag: 'python-runtime',
   )
-  py.install_sources('Python/atomeye.py')
+  py.install_sources('Python/atomeye/__init__.py', subdir: 'atomeye')
 
   test('ase', py,
     args: [files('tests/test_ase.py')],

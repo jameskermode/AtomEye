@@ -104,10 +104,15 @@ installs only the module, not the standalone `A` binary. For
 development, `meson setup build -Dpython=enabled` builds both in one
 build directory.
 
-`pip install .` also installs the standalone viewer `A` into the
-environment's scripts directory. Use
+`pip install .` also installs the standalone viewer inside the package,
+and an `atomeye` command that runs it (`atomeye traj.xyz:last`). Use
 `pip install . -Csetup-args=-Dwindow_system=sdl3` to choose the window
 system.
+
+Binary wheels for Linux (x86_64 and aarch64, X11) and macOS (arm64,
+SDL3) are built by the `wheels` GitHub Actions workflow and attached to
+each run as artifacts. They bundle the shared libraries the viewer
+needs.
 
 ### With ASE
 

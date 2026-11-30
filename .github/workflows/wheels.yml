@@ -1,0 +1,50 @@
+name: wheels
+
+# Builds binary wheels with cibuildwheel (configured in pyproject.toml) and
+# uploads them as workflow artifacts. Nothing is published.
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  wheels:
+    name: wheels (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install cibuildwheel
+        run: python -m pip install cibuildwheel
+      - name: Build one Python version only on pull requests
+        if: github.event_name == 'pull_request'
+        run: echo "CIBW_BUILD=cp313-*" >> "$GITHUB_ENV"
+      - name: macOS build settings
+        if: runner.os == 'macOS'
+        run: |
+          # Homebrew libraries are built for this macOS version, so the
+          # wheel cannot claim to support anything older.
+          echo "MACOSX_DEPLOYMENT_TARGET=$(sw_vers -productVersion | cut -d. -f1).0" >> "$GITHUB_ENV"
+          # readline and jpeg-turbo are keg-only in Homebrew
+          echo "PKG_CONFIG_PATH=$(brew --prefix)/opt/readline/lib/pkgconfig:$(brew --prefix)/opt/jpeg-turbo/lib/pkgconfig" >> "$GITHUB_ENV"
+      - name: Build and test wheels
+        run: python -m cibuildwheel --output-dir wheelhouse
+      - name: List wheel contents
+        shell: bash
+        run: |
+          ls -l wheelhouse
+          for w in wheelhouse/*.whl; do python -m zipfile -l "$w" | grep -v dist-info; break; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl

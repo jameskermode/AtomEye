@@ -189,6 +189,14 @@ class MultipleExtMod(object):
         
         # copy the original module to the new package
         shutil.copy(srcpath, self._pkgdir)
+        # In a repaired wheel the module finds its bundled shared libraries
+        # relative to its own location (atomeye.libs from auditwheel,
+        # .dylibs from delocate), so the copy needs them alongside it too.
+        srcdir = os.path.dirname(os.path.abspath(srcpath))
+        for entry in os.listdir(srcdir):
+            if entry.endswith('.libs') or entry.endswith('.dylibs'):
+                os.symlink(os.path.join(srcdir, entry),
+                           os.path.join(self._pkgdir, entry))
         # import the module
         # __import__ returns the package, not the sub-module
         self._pkg = __import__(self._pkgname, globals(), locals(), [self.name])
@@ -1088,18 +1096,21 @@ def find_binary():
     """Return the path of the standalone AtomEye viewer, ``A``.
 
     Looked for, in order: the ``ATOMEYE_BINARY`` environment variable,
-    the scripts directory of this Python environment (where ``pip install``
-    puts it), and the ``PATH``.
+    the copy installed inside this package, the scripts directory of this
+    Python environment, and the ``PATH``.
     """
     import shutil as _shutil
     import sysconfig
     candidates = []
     if os.environ.get('ATOMEYE_BINARY'):
         candidates.append(os.environ['ATOMEYE_BINARY'])
-    for scripts in (sysconfig.get_path('scripts'), os.path.dirname(sys.executable)):
-        if scripts:
+    here = os.path.dirname(os.path.abspath(__file__))
+    dirs = [os.path.join(here, 'bin'), sysconfig.get_path('scripts'),
+            os.path.dirname(sys.executable)]
+    for directory in dirs:
+        if directory:
             for name in ('A', 'A.exe'):
-                candidates.append(os.path.join(scripts, name))
+                candidates.append(os.path.join(directory, name))
     for path in candidates:
         if os.path.isfile(path) and os.access(path, os.X_OK):
             return path
@@ -1108,6 +1119,15 @@ def find_binary():
         return path
     raise FileNotFoundError('AtomEye viewer binary "A" not found; set the ATOMEYE_BINARY '
                             'environment variable to its path')
+
+
+def main():
+    """Run the standalone viewer: the ``atomeye`` command installed with pip.
+
+    All arguments are passed on, e.g. ``atomeye traj.xyz:last``.
+    """
+    binary = find_binary()
+    os.execv(binary, [binary] + sys.argv[1:])
 
 
 def _extxyz_frame(atoms):
