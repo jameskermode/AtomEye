@@ -190,13 +190,18 @@ class MultipleExtMod(object):
         # copy the original module to the new package
         shutil.copy(srcpath, self._pkgdir)
         # In a repaired wheel the module finds its bundled shared libraries
-        # relative to its own location (atomeye.libs from auditwheel,
-        # .dylibs from delocate), so the copy needs them alongside it too.
+        # relative to its own location, so the copy needs them at the same
+        # relative path: atomeye.libs/ from auditwheel on Linux, and
+        # atomeye/.dylibs/ from delocate on macOS.
         srcdir = os.path.dirname(os.path.abspath(srcpath))
         for entry in os.listdir(srcdir):
             if entry.endswith('.libs') or entry.endswith('.dylibs'):
                 os.symlink(os.path.join(srcdir, entry),
                            os.path.join(self._pkgdir, entry))
+        dylibs = os.path.join(srcdir, 'atomeye', '.dylibs')
+        if os.path.isdir(dylibs):
+            os.mkdir(os.path.join(self._pkgdir, 'atomeye'))
+            os.symlink(dylibs, os.path.join(self._pkgdir, 'atomeye', '.dylibs'))
         # import the module
         # __import__ returns the package, not the sub-module
         self._pkg = __import__(self._pkgname, globals(), locals(), [self.name])
