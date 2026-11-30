@@ -8,6 +8,8 @@
 
 #include "Scalar.h"
 
+#ifdef HAVE_GSL
+
 
 /* Allocate and initialize Spline structure based on */
 /* lookup table x[0..N-1],y[0..N-1] and spline type. */
@@ -110,3 +112,5 @@ int main (int argc, char *argv[])
   g interp.ps
 */
 #endif /* _spline_TEST */
+
+#endif /* HAVE_GSL */

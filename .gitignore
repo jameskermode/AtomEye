@@ -6,3 +6,11 @@ __pycache__/
 *.pyc
 *.egg-info/
 .DS_Store
+
+# Meson subprojects are downloaded from their wrap files
+/subprojects/*/
+/subprojects/packagecache/
+
+# built by wasm/build.sh
+/wasm/python/atomeye_widget/static/
+/wasm/python/dist/

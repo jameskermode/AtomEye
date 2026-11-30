@@ -15,5 +15,7 @@ io_src = files(
   'readline.c',
   'filelist.c',
   'gnuplot.c',
+  # empty unless there is no line-editing library
+  'lineedit.c',
 )
 io_inc = include_directories('.')

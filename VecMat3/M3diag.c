@@ -328,6 +328,10 @@ int M3Diag (double A[3][3], double eigval[3], double V[3][3])
         Mprintf ("\n%3M|| %15.8le %15.8le %15.8le |\n ", A[0]);
         exit (1);
     }
+#ifndef HAVE_LAPACK
+    /* without LAPACK, use the self-contained M3diag() above instead */
+    return (M3diag(A, eigval, V));
+#else
     M3EQV (A, V);
     FORTRAN_SYMBOL(dsyev)
         ("V", "U", &N, V[0], &N, eigval, work, &lwork, &info);
@@ -340,6 +344,7 @@ int M3Diag (double A[3][3], double eigval[3], double V[3][3])
     ABS3 (eigval,work);
     V3SORT (work,idx,info);
     return (idx[2]);
+#endif
 } /* end M3Diag() */
 
 #ifdef _M3Diag_TEST

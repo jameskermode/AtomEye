@@ -890,6 +890,11 @@ void thread_start (void *icopy)
     /* Initialisation complete */
     (*atomeyelib_on_new)(atomeyelib_mod_id, iw);
 #endif
+#ifdef AX_BACKEND_WASM
+    /* The browser owns the event loop: see atomeye_wasm_step() in cui.c */
+    cui_wasm_started(iw);
+    return;
+#endif
     for (nontrivial_event = TRUE;;)
     { /* blocking is more CPU efficient */
         while (!nontrivial_event)

@@ -41,11 +41,13 @@
 /*   AX_BACKEND_X11   Xlib, as in the original AtomEye                   */
 /*   AX_BACKEND_SDL3  SDL3: native macOS, Wayland/X11 and Windows        */
 /*   AX_BACKEND_NONE  no window system: scripted, offscreen rendering    */
+/*   AX_BACKEND_WASM  WebAssembly: the embedding page shows the frames   */
+/*                    and feeds in the events (see AXwasm.c)             */
 /* Without Xlib, AXcompat.h supplies the small part of the Xlib          */
 /* vocabulary (types, events, key symbols and a few calls) that the      */
 /* rest of the code is written in, implemented by the chosen backend.    */
 #if !defined(AX_BACKEND_X11) && !defined(AX_BACKEND_SDL3) && \
-    !defined(AX_BACKEND_NONE)
+    !defined(AX_BACKEND_NONE) && !defined(AX_BACKEND_WASM)
 #define AX_BACKEND_X11
 #endif
 #ifdef AX_BACKEND_X11

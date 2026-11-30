@@ -13,8 +13,12 @@
 #include <math.h>
 #include <time.h>
 #include <IO.h>
+/* GSL is only needed for the spline routines (spline.c), which the */
+/* viewer itself does not use; they are left out without HAVE_GSL.  */
+#ifdef HAVE_GSL
 #include <gsl/gsl_errno.h>
 #include <gsl/gsl_spline.h>
+#endif
 
 /** Mathematical Constants **/
 
@@ -766,6 +770,7 @@ void newtonian_integrator_free
 
 /** spline.c: **/
 
+#ifdef HAVE_GSL
 #define SPLINE_CUBIC_NATURAL   0
 #define SPLINE_CUBIC_PERIODIC  1
 #define SPLINE_AKIMA_NATURAL   2
@@ -793,6 +798,7 @@ double spline_deriv2 (Spline *sp, double x);
 
 /* Free all data structure. */
 void spline_finalize (Spline *sp);
+#endif /* HAVE_GSL */
 
 
 /** histogram.c: **/

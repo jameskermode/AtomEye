@@ -2,7 +2,9 @@
 running commands, tab completion and history, with whichever line-editing
 library (libedit or GNU readline) the viewer was built with.
 
-usage: test_terminal.py <path to A binary>
+usage: test_terminal.py <path to A binary> [libedit|readline|none]
+
+With "none" (plain line input) completion and history are not tested.
 
 Rendering is offscreen, so no display is needed.
 """
@@ -20,6 +22,7 @@ except ImportError:
     sys.exit(77)
 
 binary = os.path.abspath(sys.argv[1])
+line_editor = sys.argv[2] if len(sys.argv) > 2 else 'readline'
 config = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'si.xyz')
 out = os.path.join(tempfile.mkdtemp(), 'terminal.png')
 
@@ -64,16 +67,17 @@ assert read_until(rb'image saved'), buf[-200:]
 assert os.path.getsize(out) > 0
 assert read_until(rb'> $')
 
-# tab completion of a command name; libedit prints only the completed part
-send('toggle_coord\t')
-assert read_until(rb'ination_coloring', 5), 'no tab completion: %r' % buf[-200:]
-os.write(fd, b'\n')
-assert read_until(rb'> $')
+if line_editor != 'none':
+    # tab completion of a command name; libedit prints only the completed part
+    send('toggle_coord\t')
+    assert read_until(rb'ination_coloring', 5), 'no tab completion: %r' % buf[-200:]
+    os.write(fd, b'\n')
+    assert read_until(rb'> $')
 
-# history: the up arrow brings the last command back
-send('\x1b[A')
-assert read_until(rb'toggle_coordination_coloring', 5), 'no history: %r' % buf[-200:]
-os.write(fd, b'\x15')      # ctrl-u clears the line again
+    # history: the up arrow brings the last command back
+    send('\x1b[A')
+    assert read_until(rb'toggle_coordination_coloring', 5), 'no history: %r' % buf[-200:]
+    os.write(fd, b'\x15')      # ctrl-u clears the line again
 
 send('no_such_command\n')
 assert read_until(rb'unknown command'), buf[-200:]

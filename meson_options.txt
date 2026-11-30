@@ -1,8 +1,14 @@
-option('window_system', type: 'combo', choices: ['x11', 'sdl3', 'none'], value: 'x11',
-  description: 'Window system: x11 (Xlib), sdl3 (native macOS, Wayland/X11, Windows) or none (offscreen rendering only)')
+option('window_system', type: 'combo', choices: ['x11', 'sdl3', 'none', 'wasm'], value: 'x11',
+  description: 'Window system: x11 (Xlib), sdl3 (native macOS, Wayland/X11, Windows), none (offscreen rendering only) or wasm (WebAssembly; see wasm/)')
 
-option('line_editor', type: 'combo', choices: ['auto', 'libedit', 'readline'], value: 'auto',
-  description: 'Line editing library for the command prompt: libedit (BSD licensed) or GNU readline (GPL); auto prefers libedit')
+option('line_editor', type: 'combo', choices: ['auto', 'libedit', 'readline', 'none'], value: 'auto',
+  description: 'Line editing library for the command prompt: libedit (BSD licensed), GNU readline (GPL) or none (plain line input); auto prefers libedit')
+
+option('lapack', type: 'feature', value: 'auto',
+  description: 'Use LAPACK for 3x3 symmetric eigenproblems; without it a built-in routine is used')
+
+option('gsl', type: 'feature', value: 'auto',
+  description: 'Build the spline routines of the Scalar library, which need GSL; the viewer does not use them')
 
 option('extxyz', type: 'feature', value: 'auto',
   description: 'Extended XYZ support, built from the extxyz git submodule (needs PCRE2, and Python with pyleri at build time)')
