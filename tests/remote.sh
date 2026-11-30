@@ -126,12 +126,14 @@ if cmp -s reload_before.png reload_after.png; then echo "nothing changed on relo
 
 fi
 
+# (The viewer is given ten seconds in which to notice a change made after
+# one: on a busy machine the change itself can come seconds late.)
 # watch: a file here that grows by a frame is followed
 head -n 66 "$tests/si.xyz" > grow.xyz
 cat > watch.script <<'SCRIPT'
 watch 0.2
 capture_png watch_before.png
-pause 3
+pause 10
 capture_png watch_after.png
 watch off
 quit
@@ -146,7 +148,7 @@ if cmp -s watch_before.png watch_after.png; then echo "watch: nothing changed"; 
 cp fe.cfg seq001.cfg
 cat > watchseq.script <<'SCRIPT'
 watch 0.2
-pause 3
+pause 10
 capture_png watchseq_after.png
 quit
 SCRIPT

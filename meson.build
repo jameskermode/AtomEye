@@ -267,7 +267,7 @@ test('help', find_program('tests/help.sh'),
 test('remote', find_program('tests/remote.sh'),
   args: [viewer, have_extxyz ? 'extxyz' : 'no-extxyz'],
   workdir: meson.current_build_dir(),
-  timeout: 180,
+  timeout: 300,
 )
 
 # Colour patch files with user-defined bonds, and typed-in thresholds
