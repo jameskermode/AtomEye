@@ -13,17 +13,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {window_system: x11,  cc: gcc,   line_editor: readline, packages: "libx11-dev libxext-dev libxpm-dev libreadline-dev", tests: 4}
-          - {window_system: x11,  cc: clang, line_editor: libedit,  packages: "libx11-dev libxext-dev libxpm-dev libedit-dev", tests: 4}
-          - {window_system: sdl3, cc: gcc,   line_editor: libedit,  packages: "libsdl3-dev libedit-dev", tests: 5}
-          - {window_system: none, cc: gcc,   line_editor: libedit,  packages: "libedit-dev", tests: 4}
+          - {window_system: x11,  cc: gcc,   line_editor: readline, packages: "libx11-dev libxext-dev libxpm-dev libreadline-dev", tests: 5}
+          - {window_system: x11,  cc: clang, line_editor: libedit,  packages: "libx11-dev libxext-dev libxpm-dev libedit-dev", tests: 5}
+          - {window_system: sdl3, cc: gcc,   line_editor: libedit,  packages: "libsdl3-dev libedit-dev", tests: 6}
+          - {window_system: none, cc: gcc,   line_editor: libedit,  packages: "libedit-dev", tests: 5}
     env:
       CC: ${{ matrix.cc }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.x"
       - name: Install dependencies
@@ -79,13 +79,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {window_system: sdl3, tests: 2}
-          - {window_system: none, tests: 1}
+          - {window_system: sdl3, tests: 3}
+          - {window_system: none, tests: 2}
     defaults:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       # native Windows binaries built with MinGW-w64 (not the MSYS2/Cygwin
@@ -150,7 +150,7 @@ jobs:
           copy ..\tests\si.xyz . && copy ..\tests\smoke.script .
           A.exe -nowindow -f=smoke.script si.xyz:1 < NUL
           if not exist frame1.png exit /b 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: atomeye-windows-${{ matrix.window_system }}
           path: atomeye-windows
@@ -164,14 +164,14 @@ jobs:
         include:
           # X11 client libraries from Homebrew are enough to build;
           # running that viewer needs an X server such as XQuartz.
-          - {window_system: x11,  line_editor: readline, packages: "libx11 libxext libxpm readline", tests: 4}
+          - {window_system: x11,  line_editor: readline, packages: "libx11 libxext libxpm readline", tests: 5}
           # libedit is part of macOS
-          - {window_system: sdl3, line_editor: libedit,  packages: "sdl3", tests: 5}
+          - {window_system: sdl3, line_editor: libedit,  packages: "sdl3", tests: 6}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.x"
       - name: Install dependencies
