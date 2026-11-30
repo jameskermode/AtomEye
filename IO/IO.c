@@ -385,6 +385,22 @@ FILE *Fopen (char filename[], char operations[])
 } /* end Fopen() */
 
 
+/* return the number of nonblank blocks in a string */
+int nonblankcount(char *s)
+{
+    int count=0;
+    register char *p=s, *q;
+    for (count=0; ; count++)
+    {
+        if ((*p)==EOS) break;
+        for (;    ((*p)!=EOS) && ISBLANK(*p); p++);
+        for (q=p; ((*p)!=EOS) && ISNOTBLANK(*p); p++);
+        if (p == q) break;
+    }
+    return (count);
+} /* end nonblankcount() */
+
+
 /* Same as strstr() except there is no distinction in case */
 char *strcasestr (const char *haystack, const char *needle)
 {

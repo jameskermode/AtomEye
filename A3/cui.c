@@ -472,7 +472,7 @@ static struct gkt gui_key_table[] = {
     {GKT(XK_q), "close"},
     {GKT(XK_r), "toggle_rcut_patch_mode", NULL,"reset_aux_property_thresholds"},
     {GKT(XK_s), NULL, NULL, "resize", "resize", "save"},
-    {GKT(XK_t), "xtal_origin_goto", NULL,
+    {GKT(XK_t), "xtal_origin_goto", "typein_auxiliary_threshold",
                 "toggle_aux_property_thresholds_rigid"},
     {GKT(XK_u), "viewframe_upright"},
     {GKT(XK_v), "toggle_shell_viewer_mode"},
@@ -1631,9 +1631,15 @@ static bool proc_change_atom_r_ratio(int iw, char *instr, char **outstr)
     }
 
     if (c >= 0)
-        change_atom_r_ratio(n[iw].atom_r_ratio*=(1+c));
+    {
+        n[iw].atom_r_ratio *= (1+c);
+        change_atom_r_ratio(1+c);
+    }
     else
-        change_atom_r_ratio(n[iw].atom_r_ratio/=(1-c));
+    {
+        n[iw].atom_r_ratio /= (1-c);
+        change_atom_r_ratio(1./(1-c));
+    }
     return TRUE;
 
 error:
@@ -1667,9 +1673,15 @@ static bool proc_change_bond_radius(int iw, char *instr, char **outstr)
     }
 
     if (c >= 0)
-        change_bond_radius(n[iw].bond_radius*=(1+c));
+    {
+        n[iw].bond_radius *= (1+c);
+        change_bond_radius(1+c);
+    }
     else
-        change_bond_radius(n[iw].bond_radius/=(1-c));
+    {
+        n[iw].bond_radius /= (1-c);
+        change_bond_radius(1./(1-c));
+    }
     return TRUE;
 
 error:
@@ -2176,6 +2188,7 @@ static bool proc_central_symmetry_coloring(int iw, char *instr, char **outstr)
     n[iw].color_mode = COLOR_MODE_AUXILIARY;
     n[iw].auxiliary_threshold[n[iw].auxiliary_idx][0] = 0.00376;
     n[iw].auxiliary_thresholds_rigid = 1;
+    n[iw].old_auxiliary_idx = n[iw].auxiliary_idx + 100;
     color_encode_auxiliary(iw);
     return TRUE ;
 }
@@ -2246,12 +2259,53 @@ error:
 }
 
 
+/* Set both thresholds of the property that colours the atoms: */
+/* "typein_auxiliary_threshold lower upper", or asked for.      */
+static bool proc_typein_auxiliary_threshold(int iw, char *instr, char **outstr)
+{
+    double threshold[2];
+    char danswer[MAX_FILENAME_SIZE];
+    int idx = n[iw].auxiliary_idx;
+    *outstr = NULL;
+    if (n[iw].color_mode != COLOR_MODE_AUXILIARY)
+    {
+        *outstr = "Must be in AUXILIARY color mode to change "
+                "auxiliary thresholds manually.";
+        return(FALSE);
+    }
+    else if (!instr) {
+        *outstr = "parameter error";
+        return(FALSE);
+    }
+    threshold[0] = n[iw].auxiliary_threshold[idx][0];
+    threshold[1] = n[iw].auxiliary_threshold[idx][1];
+    if ((strcmp(instr, CUI_ARG_REQUIRED) == 0) ||
+        (strlen(cui_stripspace(instr)) == 0)) {
+        snprintf (danswer, sizeof(danswer), "%g %g", threshold[0], threshold[1]);
+        instr = cui_stripspace(gui_readline_gets(iw, str2(
+              OUW(idx,CONFIG_num_auxiliary) ?
+              geolist[idx-CONFIG_MAX_AUXILIARY].token :
+              CONFIG_auxiliary_name[idx], " thresholds"),
+              danswer));
+    }
+    sscanf (instr, "%lf %lf", threshold+0, threshold+1);
+    if ( (threshold[0] == n[iw].auxiliary_threshold[idx][0]) &&
+         (threshold[1] == n[iw].auxiliary_threshold[idx][1]) )
+        return(FALSE);
+    n[iw].auxiliary_threshold[idx][0] = threshold[0];
+    n[iw].auxiliary_threshold[idx][1] = threshold[1];
+    n[iw].auxiliary_thresholds_rigid = 1;
+    n[iw].old_auxiliary_idx = idx + 100;
+    return (color_encode_auxiliary(iw));
+}
+
 static bool proc_reset_aux_property_thresholds(int iw,char *instr,char **outstr)
 {
     *outstr = NULL;
     if (n[iw].color_mode == COLOR_MODE_AUXILIARY) {
         int idx = n[iw].auxiliary_idx;
         reset_auxiliary_threshold(iw, idx);
+        n[iw].auxiliary_thresholds_rigid = 0;
         if (AX_display[iw])
             printf("\nAuxiliary[%d] = %s [%s]'s thresholds have been reset:\n"
                 "Thresholds now = [%g, %g].\n\n",
@@ -2764,7 +2818,9 @@ static bool proc_capture(int iw, char *instr, char **outstr)
 {
     int new_resolution, writable;
     int new_res;
-    char danswer[MAX_FILENAME_SIZE] = "", *answer,
+    /* (static: the message returned through outstr is written here) */
+    static char danswer[MAX_FILENAME_SIZE];
+    char *answer,
         buffer[MAX_FILENAME_SIZE]={' ', ' ', ' ', ' '}, *fname;
     struct CS {
         Pixmap new_pixmap;
@@ -2777,6 +2833,7 @@ static bool proc_capture(int iw, char *instr, char **outstr)
     extern void (*cui_CaptureRecover)(int, struct CS *);
 
     *outstr = cui_show_syntax;
+    danswer[0] = 0;
     buf[0] = '.';
     if (!instr || sscanf(instr, " %[^ ] %[^\n]", buf+1, danswer) <= 0 ||
                 strlen(buf) != 4)
@@ -3038,14 +3095,19 @@ static bool proc_load_config(int iw, char *instr, char **outstr)
     else for (i=0; i<np; i++) V3mM3 ( &(s[DIMENSION*i]), H, B->BALL[i].x );
 
     atom_xtal_origin (n[iw].xtal_origin);
-    if (!n[iw].auxiliary_thresholds_rigid) {
-        for (i=0; i<CONFIG_num_auxiliary; i++)
+    /* rigid thresholds stay, unless they were never set */
+    for (i=0; i<CONFIG_num_auxiliary; i++)
+        if ((!n[iw].auxiliary_thresholds_rigid) ||
+            (n[iw].auxiliary_threshold[i][0]==n[iw].auxiliary_threshold[i][1]))
             reset_auxiliary_threshold(iw,i);
-        for (i=0; i<MAX_GEO_MEASURES; i++)
-            if (geolist[i].has_evaluated)
+    for (i=0; i<MAX_GEO_MEASURES; i++)
+        if (geolist[i].has_evaluated)
+            if ((!n[iw].auxiliary_thresholds_rigid) ||
+                (n[iw].auxiliary_threshold[CONFIG_MAX_AUXILIARY+i][0] ==
+                 n[iw].auxiliary_threshold[CONFIG_MAX_AUXILIARY+i][1]))
                 reset_auxiliary_threshold(iw,CONFIG_MAX_AUXILIARY+i);
-    }
-    if (!temporary_disable_bond) Config_to_3D_Bonds (n[iw].bond_radius);
+    select_fbasename (config_fname);
+    Config_to_3D_Bonds_after_load (iw);
 
     if (n[iw].arrow_idx >= CONFIG_num_auxiliary-2) {
       n[iw].arrow_idx = 0;
@@ -3265,7 +3327,7 @@ static bool proc_script_animate(int iw, char *instr, char **outstr)
             printf("%d frames saved.\n\n", frames);
     }
     if (temporary_disable_bond) {
-        Config_to_3D_Bonds (n[iw].bond_radius);
+        if (!USER_BONDS) Config_to_3D_Bonds (n[iw].bond_radius);
         if (n[iw].bond_mode) {
             bond_xtal_origin_update (iw);
             bond_atom_color_update(iw);
@@ -3286,9 +3348,6 @@ static bool proc_script_animate(int iw, char *instr, char **outstr)
 static bool proc_load_atom_color(int iw, char *instr, char **outstr)
 {
     char fname[MAX_FILENAME_SIZE];
-    FILE *fp;
-    int m, j, k, items;
-    double c[4];
 
 #ifdef USE_P3D
     if (p3dp_enabled) {
@@ -3301,66 +3360,20 @@ static bool proc_load_atom_color(int iw, char *instr, char **outstr)
         *outstr = "parameter error";
         return FALSE;
     }
-    else if (strcmp(instr, CUI_ARG_REQUIRED) == 0) {
-        sprintf (buf, "%s.clr", fbasename);
+    if ((strcmp(instr, CUI_ARG_REQUIRED) == 0) ||
+        (strlen(cui_stripspace(instr)) == 0)) {
+        snprintf (buf, sizeof(buf), "%s.usr", fbasename);
         instr = gui_readline_gets(iw, "\nLoad color properties from", buf);
     }
-    strncpy(fname, instr, sizeof(fname));
-    if (Freadable(fname)) {
-        fp = ROpen(fname);
-        for (m=0; ; m++)
-            if (fgets(buf,sizeof(buf),fp)) {
-                if (m >= np) {
-                    sprintf(buf, "** %s has more rows than atoms **", fname);
-                    *outstr = buf;
-                    return FALSE;
-                }
-                items = sscanf (buf, "%lf %lf %lf %lf", c, c+1, c+2, c+3);
-                if (items == 1) {
-                    c[3] = c[0];
-                    c[0] = B->BALL[m].r;
-                    c[1] = B->BALL[m].g;
-                    c[2] = B->BALL[m].b;
-                }
-                else if (items == 3)
-                    c[3] = B->BALL[m].radius / n[iw].atom_r_ratio;
-                if (c[0]>1) c[0]/=255;
-                if (c[1]>1) c[1]/=255;
-                if (c[2]>1) c[2]/=255;
-                AX_3D_AssignRGB(B->BALL[m], c[0], c[1], c[2]);
-                B->BALL[m].radius = c[3] * n[iw].atom_r_ratio;
-            }
-            else if (m < np) {
-                if (m == 0) {
-                    sprintf(buf, "** %s has no data **", fname);
-                    *outstr = buf;
-                    return FALSE;
-                }
-                else if ( ISFACTOR (m, np) ) { /* make a bold guess */
-                    for (j=m; j<np; j++) {
-                        k = j % m;
-                        AX_3D_AssignRGB (B->BALL[j], B->BALL[k].r,
-                                         B->BALL[k].g, B->BALL[k].b);
-                        B->BALL[j].radius = B->BALL[k].radius;
-                    }
-                }
-                else {
-                    sprintf(buf, "** premature ending of %s **", fname);
-                    *outstr = buf;
-                }
-                bond_atom_color_update (iw);
-                return TRUE;
-            }
-            else break;
-    }
-    else
-    {
-        sprintf(buf, "** %s: **\n** This file is unreadable! **", fname);
+    strncpy(fname, cui_stripspace(instr), sizeof(fname)-1);
+    fname[sizeof(fname)-1] = 0;
+    if (!Freadable(fname)) {
+        snprintf(buf, sizeof(buf),
+                 "** %s: **\n** This file is unreadable! **", fname);
         *outstr = buf;
         return FALSE;
     }
-    bond_atom_color_update(iw);
-    return TRUE;
+    return( load_atom_color_from_file (iw, fname) );
 }
 
 
@@ -4089,6 +4102,7 @@ static struct aec atomeye_commands[] = {
     {AEC_EP(change_aux_property_threshold, lower_dec), "0 -1 delta", NULL},
     {AEC_EP(change_aux_property_threshold, upper_inc), "1  1 delta", NULL},
     {AEC_EP(change_aux_property_threshold, upper_dec), "1 -1 delta", NULL},
+    {AEC_NP(typein_auxiliary_threshold), CUI_ARG_REQUIRED, "[lower upper]"},
     {AEC_NP(reset_aux_property_thresholds), NULL, NULL},
     {AEC_NP(toggle_aux_property_thresholds_saturation), NULL, NULL},
     {AEC_NP(toggle_aux_property_thresholds_rigid), NULL, NULL},
@@ -4170,7 +4184,7 @@ static struct aec atomeye_commands[] = {
     {"load_config_first",   proc_load_config_advance,   "first", NULL},
     {"load_config_last",    proc_load_config_advance,   "last", NULL},
     {AEC_NP(script_animate), CUI_ARG_REQUIRED, NULL},
-    {AEC_NP(load_atom_color),CUI_ARG_REQUIRED, NULL},
+    {AEC_NP(load_atom_color),CUI_ARG_REQUIRED, "[file_name]"},
     {AEC_NP(load_aux), CUI_ARG_REQUIRED, NULL},
 
     {AEC_NP(look_at_the_anchor), NULL, NULL},
@@ -5817,14 +5831,19 @@ int atomeyelib_load_atoms(int iw, Atomeyelib_atoms *atoms, char **outstr)
     else for (i=0; i<np; i++) V3mM3 ( &(s[DIMENSION*i]), H, B->BALL[i].x );
 
     atom_xtal_origin (n[iw].xtal_origin);
-    if (!n[iw].auxiliary_thresholds_rigid) {
-        for (i=0; i<CONFIG_num_auxiliary; i++)
+    /* rigid thresholds stay, unless they were never set */
+    for (i=0; i<CONFIG_num_auxiliary; i++)
+        if ((!n[iw].auxiliary_thresholds_rigid) ||
+            (n[iw].auxiliary_threshold[i][0]==n[iw].auxiliary_threshold[i][1]))
             reset_auxiliary_threshold(iw,i);
-        for (i=0; i<MAX_GEO_MEASURES; i++)
-            if (geolist[i].has_evaluated)
+    for (i=0; i<MAX_GEO_MEASURES; i++)
+        if (geolist[i].has_evaluated)
+            if ((!n[iw].auxiliary_thresholds_rigid) ||
+                (n[iw].auxiliary_threshold[CONFIG_MAX_AUXILIARY+i][0] ==
+                 n[iw].auxiliary_threshold[CONFIG_MAX_AUXILIARY+i][1]))
                 reset_auxiliary_threshold(iw,CONFIG_MAX_AUXILIARY+i);
-    }
-    if (!temporary_disable_bond) Config_to_3D_Bonds (n[iw].bond_radius);
+    strcpy(fbasename,atoms->title);
+    Config_to_3D_Bonds_after_load (iw);
 
     if (n[iw].arrow_idx >= CONFIG_num_auxiliary) {
       n[iw].arrow_idx = 0;

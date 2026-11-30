@@ -135,10 +135,18 @@ bool print_bond (int iw, int k)
 {
     register int i,j;
     if (n[iw].suppress_printout) return(FALSE);
-    for (i=0; i<np; i++) if (k < N->idx[i+1]) break;
-    j = N->list[k];
+    if (USER_BONDS)
+    {
+        i = CylinderAtoms[2*k];
+        j = CylinderAtoms[2*k+1];
+    }
+    else
+    {
+        for (i=0; i<np; i++) if (k < N->idx[i+1]) break;
+        j = N->list[k];
+    }
     printf ("=============================================================\n");
-    printf ("Bond %d (0-%d) is between\n", k, N->idx[np]-1);
+    printf ("Bond %d (0-%d) is between\n", k, C->n_cylinders-1);
     printf ("-------------------------------------------------------------\n");
     print_atom(iw,i);
     printf ("-------------------------------------------------------------\n");
