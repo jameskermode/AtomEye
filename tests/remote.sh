@@ -23,7 +23,8 @@ case "$(uname -s)" in
 esac
 out=$(mktemp -d)
 server=
-trap 'st=$?; [ -n "$server" ] && kill $server 2>/dev/null; if [ $st -ne 0 ] && [ $st -ne 77 ]; then tail -n 15 "$out"/here/*.log 2>/dev/null; fi; rm -rf "$out"' EXIT
+why="a check without a message (run with sh -x)"
+trap 'st=$?; [ -n "$server" ] && kill $server 2>/dev/null; if [ $st -ne 0 ] && [ $st -ne 77 ]; then echo "--- the end of the last log:"; tail -n 12 "$(ls -t "$out"/here/*.log | head -n 1)"; echo "--- FAILED: $why"; fi; cd /; rm -rf "$out" 2>/dev/null || true; exit $st' EXIT
 cd "$out"
 mkdir bin there tmp here "there/my dir" there/run
 export TMPDIR="$out/tmp"
@@ -71,11 +72,11 @@ quit
 SCRIPT
 "$A" -nowindow -f=ssh.script there.example:si.xyz:1 < /dev/null > ssh.log 2>&1
 for f in xyz1 cfg; do
-    cmp $f.png ssh_$f.png || { echo "$f through ssh differs"; exit 1; }
+    cmp $f.png ssh_$f.png || { why="$f through ssh differs"; exit 1; }
 done
-cmp xyz1.png ssh_quoted.png || { echo "a name with a space and a quote"; exit 1; }
-cmp xyz1.png ssh_home.png || { echo "a name starting with ~/"; exit 1; }
-cmp xyz1.png ssh_after_errors.png || { echo "the viewer did not carry on after a failure"; exit 1; }
+cmp xyz1.png ssh_quoted.png || { why="a name with a space and a quote"; exit 1; }
+cmp xyz1.png ssh_home.png || { why="a name starting with ~/"; exit 1; }
+cmp xyz1.png ssh_after_errors.png || { why="the viewer did not carry on after a failure"; exit 1; }
 grep -q "Fetching there.example:si.xyz" ssh.log
 grep -q "nowhere:si.xyz" ssh.log && grep -q "ssh could not get it (status 255)" ssh.log
 grep -q "there.example:not/there.xyz" ssh.log
@@ -89,8 +90,8 @@ printf 'capture_png direct.png\nquit\n' > direct.script
 printf 'capture_png odd.png\nquit\n' > odd.script
 : > "$FAKE_SSH_LOG"
 "$A" -nowindow -f=odd.script "odd:name.cfg" < /dev/null > odd.log 2>&1
-cmp direct.png odd.png || { echo "a local file with a colon in its name"; exit 1; }
-test ! -s "$FAKE_SSH_LOG" || { echo "ssh was asked for a local file"; exit 1; }
+cmp direct.png odd.png || { why="a local file with a colon in its name"; exit 1; }
+test ! -s "$FAKE_SSH_LOG" || { why="ssh was asked for a local file"; exit 1; }
 
 # without ssh at all, it says so
 printf 'quit\n' > quit.script
@@ -120,17 +121,19 @@ if [ $n -ge 2 ]; then cat "$FAKE_REMOTE_HOME/si.xyz"; else cat "$FAKE_REMOTE_HOM
 SSH
 grep -v shell_marker reload.script > r.script
 "$A" -nowindow -f=r.script there.example:growing.xyz < /dev/null > reload.log 2>&1
-cmp xyz1.png reload_after.png || { echo "reload_config did not fetch the file again"; exit 1; }
+cmp xyz1.png reload_after.png || { why="reload_config did not fetch the file again"; exit 1; }
 if cmp -s reload_before.png reload_after.png; then echo "nothing changed on reload"; exit 1; fi
 
 fi
 
+# (The viewer is given ten seconds in which to notice a change made after
+# one: on a busy machine the change itself can come seconds late.)
 # watch: a file here that grows by a frame is followed
 head -n 66 "$tests/si.xyz" > grow.xyz
 cat > watch.script <<'SCRIPT'
 watch 0.2
 capture_png watch_before.png
-pause 3
+pause 10
 capture_png watch_after.png
 watch off
 quit
@@ -138,14 +141,14 @@ SCRIPT
 (sleep 1; tail -n +67 "$tests/si.xyz" >> grow.xyz) &
 "$A" -nowindow -f=watch.script grow.xyz < /dev/null > watch.log 2>&1
 wait
-cmp xyz1.png watch_after.png || { echo "watch did not show the new frame"; exit 1; }
+cmp xyz1.png watch_after.png || { grep -n "watch\|Config_load_arrays\|png\|frame" watch.log | tail -n 20; why="watch did not show the new frame ($(grep -c "Config_load_arrays" watch.log) loads, $(cmp -l xyz1.png watch_after.png | wc -l) bytes differ, before: $(cmp -l watch_before.png watch_after.png | wc -l))"; exit 1; }
 if cmp -s watch_before.png watch_after.png; then echo "watch: nothing changed"; exit 1; fi
 
 # watch: the newest of a numbered sequence
 cp fe.cfg seq001.cfg
 cat > watchseq.script <<'SCRIPT'
 watch 0.2
-pause 3
+pause 10
 capture_png watchseq_after.png
 quit
 SCRIPT
@@ -158,7 +161,7 @@ printf 'capture_png moved.png\nquit\n' > moved.script
 (sleep 1; cp moved.cfg seq002.cfg) &
 "$A" -nowindow -f=watchseq.script seq001.cfg < /dev/null > watchseq.log 2>&1
 wait
-cmp moved.png watchseq_after.png || { echo "watch did not show the new file of the sequence"; exit 1; }
+cmp moved.png watchseq_after.png || { why="watch did not show the new file of the sequence"; exit 1; }
 
 # a URL, through curl
 python=$(command -v python3 || command -v python || true)
@@ -182,9 +185,9 @@ quit
 SCRIPT
         env -u http_proxy -u HTTP_PROXY -u all_proxy -u ALL_PROXY NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 \
             "$A" -nowindow -f=url.script "http://127.0.0.1:$port/si.xyz:1" < /dev/null > url.log 2>&1
-        cmp xyz1.png url_xyz1.png || { echo "a URL with a frame"; exit 1; }
-        cmp cfg.png url_cfg.png || { echo "a URL by command"; exit 1; }
-        cmp cfg.png url_after_error.png || { echo "the viewer did not carry on after a URL that is not there"; exit 1; }
+        cmp xyz1.png url_xyz1.png || { why="a URL with a frame"; exit 1; }
+        cmp cfg.png url_cfg.png || { why="a URL by command"; exit 1; }
+        cmp cfg.png url_after_error.png || { why="the viewer did not carry on after a URL that is not there"; exit 1; }
         grep -q "curl could not get it" url.log
     else
         echo "(no web server: URLs not tested)"

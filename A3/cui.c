@@ -4649,6 +4649,7 @@ static bool cui_treatevent_files(int iw)
     }
     if (watch_changed(iw)) {
         outstr = NULL;
+        printf("\nwatch: there is something new\n");
         if (strstr(config_fname, ".xyz")) {
             strcpy(name, config_fname);
             *watch_frame(name) = 0;
