@@ -551,7 +551,7 @@ void AX_3D_Polygons_Zpaper (int iw, AX_3D_Polygons *P)
             P->idx[P->n_shown++] = i;
         }
     }
-    AX_qsort_numerical_recipes
+    AX_index_sort
         (P->n_shown, P->vz, P->idx, AX_USE_OLD_IDX);
     n_shown = P->n_shown;
     for (P->n_shown=i=0; i<n_shown; i++)
@@ -1497,76 +1497,16 @@ void AX_3D_Balls_Free (AX_3D_Balls *B)
 } /* end AX_3D_Balls_Free() */
 
 
-#define QUICKSORT_M  7
+/* sort the balls shown by their depth, vx[2] */
+#define AX_BALL_DEPTH(ball,i) ((ball)[i].vx[2])
+INDEXSORT_DEFINE (AX_sort_balls_range, AX_3D_Ball, AX_Float, AX_BALL_DEPTH)
+#undef AX_BALL_DEPTH
+
 static void AX_sort_3D_Balls (AX_3D_Balls *B)
 {
-    register AX_3D_Ball *ball;
-    register int i, j, tmp, *idx;
-    register AX_Float a;
-    int idxt, ir=B->n_shown, k, l=1, jstack=0;
-    int istack[128];
-    idx = B->idx - 1;
-    ball = B->BALL;
-    for (;;)
-    {
-	if (ir-l < QUICKSORT_M)
-	{
-	    for (j=l+1; j<=ir; j++)
-	    {
-		idxt = idx[j];
-		a = ball[idxt].vx[2];
-		for (i=j-1; i>=l; i--)
-		{
-		    if (ball[idx[i]].vx[2] <= a) break;
-		    idx[i+1]=idx[i];
-		}
-		idx[i+1]=idxt;
-	    }
-	    if (jstack == 0) break;
-	    ir = istack[jstack--];
-	    l = istack[jstack--];
-	}
-	else
-	{
-	    k = (l+ir) >> 1;
-	    SWAP(idx[k],idx[l+1],tmp);
-	    if (ball[idx[l]].vx[2] > ball[idx[ir]].vx[2])
-                SWAP(idx[l],idx[ir],tmp);
-	    if (ball[idx[l+1]].vx[2] > ball[idx[ir]].vx[2])
-                SWAP(idx[l+1],idx[ir],tmp);
-	    if (ball[idx[l]].vx[2] > ball[idx[l+1]].vx[2])
-                SWAP(idx[l],idx[l+1],tmp);
-	    i = l+1;
-	    j = ir;
-	    idxt = idx[l+1];
-	    a = ball[idxt].vx[2];
-	    for (;;)
-	    {
-		do i++; while (ball[idx[i]].vx[2] < a);
-		do j--; while (ball[idx[j]].vx[2] > a);
-		if (j < i) break;
-		SWAP (idx[i],idx[j],tmp);
-	    }
-	    idx[l+1]=idx[j];
-	    idx[j]=idxt;
-	    jstack += 2;
-	    if (ir-i+1 >= j-l)
-	    {
-		istack[jstack] = ir;
-		istack[jstack-1] = i;
-		ir = j-1;
-	    }
-	    else
-	    {
-		istack[jstack] = j-1;
-		istack[jstack-1] = l;
-		l = i;
-	    }
-	}
-    }
+    AX_sort_balls_range (B->BALL, B->idx, 0, B->n_shown-1);
     return;
 } /* end AX_sort_3D_Balls() */
-#undef QUICKSORT_M
 
 
 /* Calculate coordinates in viewport frame and determine visibility */
@@ -2334,78 +2274,17 @@ void AX_3D_Ellipsoids_Free (AX_3D_Ellipsoids *E)
 } /* end AX_3D_Ellipsoids_Free() */
 
 
-#define QUICKSORT_M  7
+/* sort the ellipsoids shown by their depth, vx[2] */
+#define AX_ELLIPSOID_DEPTH(ellipsoid,i) ((ellipsoid)[i].vx[2])
+INDEXSORT_DEFINE (AX_sort_ellipsoids_range, AX_3D_Ellipsoid, AX_Float,
+                  AX_ELLIPSOID_DEPTH)
+#undef AX_ELLIPSOID_DEPTH
+
 static void AX_sort_3D_Ellipsoids (AX_3D_Ellipsoids *E)
 {
-    register int i,j,tmp;
-    int idxt, ir=E->n_shown, k, l=1, jstack=0;
-    int istack[128];
-    register AX_Float a;
-    E->idx--;
-    for (;;)
-    {
-	if (ir-l < QUICKSORT_M)
-	{
-            for (j=l+1; j<=ir; j++)
-	    {
-		idxt = E->idx[j];
-		a = E->ELLIPSOID[idxt].vx[2];
-		for (i=j-1; i>=l; i--)
-		{
-		    if (E->ELLIPSOID[E->idx[i]].vx[2] <= a) break;
-		    E->idx[i+1]=E->idx[i];
-		}
-		E->idx[i+1]=idxt;
-	    }
-	    if (jstack == 0) break;
-	    ir = istack[jstack--];
-	    l = istack[jstack--];
-	}
-	else
-	{
-	    k = (l+ir) >> 1;
-	    SWAP(E->idx[k],E->idx[l+1],tmp);
-	    if (E->ELLIPSOID[E->idx[l]].vx[2] >
-                E->ELLIPSOID[E->idx[ir]].vx[2])
-                SWAP(E->idx[l],E->idx[ir],tmp);
-	    if (E->ELLIPSOID[E->idx[l+1]].vx[2] >
-                E->ELLIPSOID[E->idx[ir]].vx[2])
-                SWAP(E->idx[l+1],E->idx[ir],tmp);
-	    if (E->ELLIPSOID[E->idx[l]].vx[2] >
-                E->ELLIPSOID[E->idx[l+1]].vx[2])
-                SWAP(E->idx[l],E->idx[l+1],tmp);
-	    i = l+1;
-	    j = ir;
-	    idxt = E->idx[l+1];
-	    a = E->ELLIPSOID[idxt].vx[2];
-	    for (;;)
-	    {
-		do i++; while (E->ELLIPSOID[E->idx[i]].vx[2] < a);
-		do j--; while (E->ELLIPSOID[E->idx[j]].vx[2] > a);
-		if (j < i) break;
-		SWAP (E->idx[i],E->idx[j],tmp);
-	    }
-	    E->idx[l+1]=E->idx[j];
-	    E->idx[j]=idxt;
-	    jstack += 2;
-	    if (ir-i+1 >= j-l)
-	    {
-		istack[jstack] = ir;
-		istack[jstack-1] = i;
-		ir = j-1;
-	    }
-	    else
-	    {
-		istack[jstack] = j-1;
-		istack[jstack-1] = l;
-		l = i;
-	    }
-	}
-    }
-    E->idx++;
+    AX_sort_ellipsoids_range (E->ELLIPSOID, E->idx, 0, E->n_shown-1);
     return;
 } /* end AX_sort_3D_Ellipsoids() */
-#undef QUICKSORT_M
 
 
 #define AX_3D_Ellipsoid_Determinant(a,b,c,d,e,f,x) ( \
@@ -3101,7 +2980,7 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
     REALLOC(AX_3D_Cylinders_Zdet, C->power, C->n_power, AX_3D_Cylinder_Power);
     REALLOC(AX_3D_Cylinders_Zdet, C->cylinder, C->n_power, AX_3D_Cylinder *);
     REALLOC(AX_3D_Cylinders_Zdet, C->idx, C->n_power, int);
-    AX_qsort_numerical_recipes(C->n_power, C->vz, C->idx, AX_USE_NEW_IDX);
+    AX_index_sort(C->n_power, C->vz, C->idx, AX_USE_NEW_IDX);
     Free (C->vz);
     return;
 } /* end AX_3D_Cylinders_Zdet() */

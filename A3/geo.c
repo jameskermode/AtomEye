@@ -254,7 +254,7 @@ static double compute_central_symm (int n, double *dxlist)
     MALLOC(compute_central_symm, dx,  DIMENSION*n, double);
     MALLOC(compute_central_symm, idx, n, int);
     for (i=0; i<n; i++) d2[i] = dxlist[(DIMENSION+1)*i+DIMENSION];
-    qsort_glibc (n, d2, idx, USE_NEW_IDX);
+    index_sort (n, d2, idx, USE_NEW_IDX);
     for (i=0; i<m; i++)
     {
         d2sum += dxlist[(DIMENSION+1)*idx[i]+DIMENSION];

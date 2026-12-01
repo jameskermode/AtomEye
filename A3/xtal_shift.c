@@ -208,7 +208,7 @@ int Eyesight_Intersect_H_Box (int iw, int to_x, int to_y, double xx[3])
              V3XIN(s[i],0,1) ) idx[j++] = i;
     if (j > 0)
     {
-        qsort_numerical_recipes (j, z, idx, USE_OLD_IDX);
+        index_sort (j, z, idx, USE_OLD_IDX);
         V3EQV (x[idx[0]], xx);
         return (idx[0]);
     }

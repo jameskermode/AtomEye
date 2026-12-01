@@ -8,6 +8,7 @@
 /*********************************************/
 
 #include "VecMat.h"
+#include <IndexSort.h>
 #ifdef _sortersContest_TEST
 #include <Timer.h>  /* internal profiling */
 #endif
@@ -48,228 +49,18 @@ void VRearrange (int N, double x[], int idx[])
 } /* end VRearrange() */
 
 
-/* qsort_glibc() */
-#define MAXTHRESH       2
-#define PUSH(low,high)  ((*(top++))=(low),(*(top++))=(high))
-#define	POP(low,high)   (high=(*(--top)),low=(*(--top)))
-/* modified from /usr/local/src/glibc-2.1.2/stdlib/qsort.c */
-void qsort_glibc (int N,  double x[], int idx[], int option)
-{
-    register int tmp, pivot;
-    register int *base_ptr=idx, *left_ptr, *right_ptr;
-    static int **top, *lo, *hi, *mid, *tmp_ptr, *end_ptr,
-	*run_ptr, *thresh, *trav;
-    static int *stack[16*sizeof(unsigned long)];
-    
-    if (option==USE_NEW_IDX) Sequentially_index(N,idx);
-    
-    if (N > MAXTHRESH)
-    {
-        lo = idx;
-        hi = &lo[N-1];
-        top = stack + 2;
-        while (stack < top)
-        {
-            mid = lo + ((hi - lo) >> 1);
-            if (x[*mid] < x[*lo]) SWAP(*mid, *lo, tmp);
-            if (x[*hi] < x[*mid]) SWAP(*mid, *hi, tmp);
-	    else goto jump_over;
-            if (x[*mid] < x[*lo]) SWAP(*mid, *lo, tmp);
-        jump_over:;
-            pivot = *mid;
-            left_ptr  = lo + 1;
-            right_ptr = hi - 1;
-            do
-            {
-                while (x[pivot] < x[*right_ptr]) right_ptr--;
-                while (x[*left_ptr] < x[pivot])  left_ptr++;
-                if (left_ptr <= right_ptr)
-                {
-		    tmp = *left_ptr;
-		    *(left_ptr++) = *right_ptr;
-		    *(right_ptr--) = tmp;
-                }
-            } while (left_ptr <= right_ptr);
-            if ((right_ptr - lo) <= MAXTHRESH)
-            {
-                if ((hi - left_ptr) <= MAXTHRESH)
-		    POP(lo, hi);
-                else lo = left_ptr;
-            }
-            else if ( (hi - left_ptr) <= MAXTHRESH)
-		hi = right_ptr;
-            else if ((right_ptr - lo) > (hi - left_ptr))
-            {
-                PUSH(lo, right_ptr);
-                lo = left_ptr;
-            }
-            else
-            {
-                PUSH(left_ptr, hi);
-                hi = right_ptr;
-            }
-        }
-    }
-    end_ptr = &idx[N-1];
-    tmp_ptr = base_ptr;
-    thresh = MIN(end_ptr, base_ptr+MAXTHRESH);
-    for (run_ptr = tmp_ptr+1; run_ptr <= thresh; run_ptr++)
-	if (x[*run_ptr] < x[*tmp_ptr]) tmp_ptr = run_ptr;
-    if (tmp_ptr != base_ptr) SWAP(*tmp_ptr, *base_ptr, tmp);
-    run_ptr = base_ptr+1;
-    while (++run_ptr <= end_ptr)
-    {
-	tmp_ptr = run_ptr-1;
-	while ( x[*run_ptr] < x[*tmp_ptr] ) tmp_ptr--;
-	tmp_ptr++;
-	if (tmp_ptr != run_ptr)
-	{
-	    trav = run_ptr+1;
-	    while (--trav >= run_ptr)
-	    {
-		tmp = *trav;
-		for (hi = lo = trav; --lo >= tmp_ptr; hi = lo)
-		    *hi = *lo;
-		*hi = tmp;
-	    }
-	}
-    }
-}
-#undef POP
-#undef PUSH
-#undef MAXTHRESH
-/* end qsort_glibc() */
+/* index sort: see Scalar/IndexSort.h */
+#define INDEX_SORT_KEY(x,i) ((x)[i])
+INDEXSORT_DEFINE (index_sort_range, double, double, INDEX_SORT_KEY)
+#undef INDEX_SORT_KEY
 
-
-/* qsort_numerical_recipes() */
-#define QUICKSORT_M  7
-void qsort_numerical_recipes (int N,  double x[], int idx[], int option)
-{
-    register int i, j, tmp;
-    int idxt, ir=N, k, l=1, jstack=0;
-    static int istack[128];
-    register double a;
-    if (option==USE_NEW_IDX) Sequentially_index(N,idx);
-    idx--;
-    for (;;)
-    {
-	if (ir-l < QUICKSORT_M)
-	{
-	    for (j=l+1; j<=ir; j++)
-	    {
-		idxt = idx[j];
-		a = x[idxt];
-		for (i=j-1; i>=l; i--)
-		{
-		    if (x[idx[i]] <= a) break;
-		    idx[i+1]=idx[i];
-		}
-		idx[i+1]=idxt;
-	    }
-	    if (jstack == 0) break;
-	    ir = istack[jstack--];
-	    l = istack[jstack--];
-	}
-	else
-	{
-	    k = (l+ir) >> 1;
-	    SWAP(idx[k],idx[l+1],tmp);
-	    if (x[idx[l]] > x[idx[ir]]) SWAP(idx[l],idx[ir],tmp);
-	    if (x[idx[l+1]] > x[idx[ir]]) SWAP(idx[l+1],idx[ir],tmp);
-	    if (x[idx[l]] > x[idx[l+1]]) SWAP(idx[l],idx[l+1],tmp);
-	    i = l+1;
-	    j = ir;
-	    idxt = idx[l+1];
-	    a = x[idxt];
-	    for (;;)
-	    {
-		do i++; while (x[idx[i]] < a);
-		do j--; while (x[idx[j]] > a);
-		if (j < i) break;
-		SWAP (idx[i],idx[j],tmp);
-	    }
-	    idx[l+1]=idx[j];
-	    idx[j]=idxt;
-	    jstack += 2;
-	    if (ir-i+1 >= j-l)
-	    {
-		istack[jstack] = ir;
-		istack[jstack-1] = i;
-		ir = j-1;
-	    }
-	    else
-	    {
-		istack[jstack] = j-1;
-		istack[jstack-1] = l;
-		l = i;
-	    }
-	}
-    }
-}
-#undef QUICKSORT_M
-/* end qsort_numerical_recipes() */
-
-
-/* msort_Lee() */
-static int *msort_Lee_out;
-static double *msort_Lee_x;
-/* http://www.ontek.com/mikey/flogger.tar.uu */
-#define ensure(i,j,tmp) if (msort_Lee_x[i]>msort_Lee_x[j]) SWAP(i,j,tmp);
-static void msort_Lee_mergeIt (int N, int idx[])
-{
-    register int split, tmp;
-    register int *a, *b, *c, *d;
-    if (N <= 4)
-    {
-	if (N == 4)
-	{
-	    ensure(idx[0],idx[1],tmp);
-	    ensure(idx[1],idx[2],tmp);
-	    ensure(idx[2],idx[3],tmp);
-	    ensure(idx[0],idx[1],tmp);
-	    ensure(idx[1],idx[2],tmp);
-	    ensure(idx[0],idx[1],tmp);
-	    goto exit;
-	}
-	if (N == 3)
-	{
-	    ensure(idx[0],idx[1],tmp);
-	    ensure(idx[1],idx[2],tmp);
-	    ensure(idx[0],idx[1],tmp);
-	    goto exit;
-	}
-	if (N == 2) ensure(idx[0],idx[1],tmp);
-	goto exit;
-    }
-    split = (N + 1) >> 1;
-    msort_Lee_mergeIt (split, idx);
-    msort_Lee_mergeIt (N-split, idx+split);
-    if (msort_Lee_x[idx[split]] >= msort_Lee_x[idx[split-1]]) goto exit;
-    a = idx;
-    b = idx + split;
-    c = msort_Lee_out;
-    while (a < idx + split)
-	if ( (b >= idx + N) || (msort_Lee_x[*a] <= msort_Lee_x[*b]) )
-	    *(c++) = *(a++);
-	else
-	    *(c++) = *(b++);
-    d = msort_Lee_out;
-loop:
-    REPEAT256( if (d==c) goto exit; *(idx++) = *(d++); );
-    goto loop;
-exit:
-    return;
-} /* end msort_Lee_mergeIt() */
-
-void msort_Lee (int N,  double x[], int idx[], int option)
+/* arrange idx[0..N-1] so that x[idx[i]] does not decrease */
+void index_sort (int N,  double x[], int idx[], int option)
 {
     if (option==USE_NEW_IDX) Sequentially_index (N, idx);
-    msort_Lee_out = MImem(N);
-    msort_Lee_x = x;
-    msort_Lee_mergeIt (N, idx);
-    MFREE(msort_Lee_out);
+    index_sort_range (x, idx, 0, N-1);
     return;
-} /* end msort_Lee() */
+} /* end index_sort() */
 
 
 /* very fast index sort of four numbers in fastsort_x */
@@ -581,7 +372,7 @@ void msort_Ju (int N,  double x[], int idx[], int option)
     
     /* mop up the rest with a reasonable sorter */
     if (a != idx+N)
-        qsort_numerical_recipes( idx+N-a, x, a, USE_OLD_IDX);
+        index_sort (idx+N-a, x, a, USE_OLD_IDX);
     
     cell = BASIC;
     while ( cell < N )
@@ -632,9 +423,7 @@ void main()
 	char *name;
 	void (*fun) (int M,  double x[], int idx[], int option);
     } funs[] = {
-        {"glibc qsort", &qsort_glibc},
-        {"numerical recipes qsort", &qsort_numerical_recipes},
-        {"recursive mergesort by Michael E. Lee", &msort_Lee},
+        {"quicksort", &index_sort},
 	{"non-recursive mergesort by Ju Li", &msort_Ju},
     };
     static double x[N];
@@ -663,26 +452,6 @@ void main()
 }
 #endif  /* _sortersContest_TEST */
 
-/*******************************************************************/
-/* Quicksort references from Akira Wada:                           */
-/* http://www.mars.dti.ne.jp/~a-wada/qsortlib.html                 */
-/*                                                                 */
-/* 1. R.Sedgewick, Algorithms in C++                               */
-/* 2. D.E.Knuth, The Art of Computer Programming, Vol.3            */
-/* 3. ftp://ring.aist.go.jp/pub/TeX/CTAN/indexing/                 */
-/*          makeindex/src/qsort.c                                  */
-/* 4. ftp://ftp.sra.co.jp/pub/cmd/postgres/6.2.1/postgresql-6.2.1/ */
-/*          src/backend/lib/qsort.c                                */
-/* 5. ftp://ftp.jp.freebsd.org/pub/FreeBSD/FreeBSD-current/src/    */
-/*         /sys/libkern/qsort.c                                    */
-/* 6. ftp://ftp.nizkor.vex.net/local/src/darcy/common/qsort.c      */
-/* 7. http://www.tokuyama.ac.jp/home/~kawamura/ qs6.c & qs7.c      */
-/* 8. ftp://ftp.groggs.group.cam.ac.uk/pub/software/qsort.c-1.12   */
-/* 9. ftp://ftp.linux.org.uk/pub/linux/libc/libc-5.4.44.tar.gz     */
-/*         bc/stdlib/_quicksort.c  /libc/stdlib/qsor               */
-/*******************************************************************/
-
-
 #ifdef _qSort_TEST
 #define N 4
 int main (int argc, char *argv[])
@@ -692,7 +461,7 @@ int main (int argc, char *argv[])
                      0, 1,  0,
                      0, 3,  0,
                      0, -1, 0};
-    qSort_numerical_recipes(N,s,idx,1,3);
+    Index_sort(N,s,idx,1,3);
     for (i=0; i<N; i++) printf ("%g\n", s[idx[i]]);
     return (0);
 }

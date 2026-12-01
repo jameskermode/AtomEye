@@ -135,15 +135,10 @@ int Imin (int n, int a[]);
 /* summing all elements in a[] */
 int Isum (int n, int a[]);
 
-/* see sorters.c: qsort_glibc */
-void Iqsort_glibc (int N,  int x[], int idx[], int option);
-#define IqSort_glibc(N,x,idx,a,b) ( Sequentially_Index(N,a,b,idx), \
-  Iqsort_glibc(N,x,idx,USE_OLD_IDX) )
-
-/* see sorters.c: qsort_numerical_recipes */
-void Iqsort_numerical_recipes (int N,  int x[], int idx[], int option);
-#define IqSort_numerical_recipes(N,x,idx,a,b) ( Sequentially_Index(N,a,b,idx),\
-  Iqsort_numerical_recipes(N,x,idx,USE_OLD_IDX) )
+/* arrange idx[0..N-1] so that x[idx[i]] does not decrease; see sorters.c */
+void Iindex_sort (int N,  int x[], int idx[], int option);
+#define IIndex_sort(N,x,idx,a,b) ( Sequentially_Index(N,a,b,idx), \
+  Iindex_sort(N,x,idx,USE_OLD_IDX) )
 
 /* determine whether x[idx[i]], i=0..N-1, is non-decreasing */
 int Is_nondecreasing (int N, int x[], int idx[]);
@@ -171,17 +166,10 @@ void VRearrange (int N, double x[], int idx[]);
 #define USE_NEW_IDX  1  /* incoming index undefined: must initialize */
 #define USE_SEQ_IDX  2  /* incoming index sequential */
 
-/* non-recursive quicksort category:  */
-void qsort_glibc (int N,  double x[], int idx[], int option);
-#define qSort_glibc(N,x,idx,a,b) ( Sequentially_Index(N,a,b,idx), \
-  qsort_glibc(N,x,idx,USE_OLD_IDX) )
-
-void qsort_numerical_recipes (int N,  double x[], int idx[], int option);
-#define qSort_numerical_recipes(N,x,idx,a,b) ( Sequentially_Index(N,a,b,idx), \
-  qsort_numerical_recipes(N,x,idx,USE_OLD_IDX) )
-
-/* recursive mergesort category: */
-void msort_Lee (int N,  double x[], int idx[], int option);
+/* quicksort: arrange idx[0..N-1] so that x[idx[i]] does not decrease */
+void index_sort (int N,  double x[], int idx[], int option);
+#define Index_sort(N,x,idx,a,b) ( Sequentially_Index(N,a,b,idx), \
+  index_sort(N,x,idx,USE_OLD_IDX) )
 
 /* non-recursive mergesort category: */
 void msort_Ju (int N,  double x[], int idx[], int option);

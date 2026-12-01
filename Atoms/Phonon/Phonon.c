@@ -103,7 +103,7 @@ void phonon_force_constant_calc
                 idx[l++] = k;
             }
         }
-        qsort_numerical_recipes ( l, f, idx, USE_OLD_IDX );
+        index_sort ( l, f, idx, USE_OLD_IDX );
         k = fc - P->fc;
         REALLOC ( phonon_force_constant_calc, P->fc,
                   k + (DIMENSION+DIMENSION2) * l, double );
