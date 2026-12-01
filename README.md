@@ -92,12 +92,15 @@ printed.
   `rotate 0 0.1`, `capture_png shot.png 2000`, `resize 800 600`. Tab
   completes command names (when built with a line editor). `doc/A3.html` and `doc/atomeye.html` are Ju
   Li's manuals for AtomEye 3 and the original AtomEye.
+- **Window size:** the window opens at 800x600; `A -geometry 1200x900
+  config.xyz` asks for another size, and `resize` changes it later.
+  Offscreen rendering (`-nowindow`) starts at 256x256, as it always has.
 - **Scripts:** `A -f=script.txt config.xyz` runs a file of commands, and
   `~/.A` is run at startup if it exists. For example, to start with a
   larger window, smaller atoms and bonds, and to have BackSpace go back a
   frame on keyboards without an Insert key:
 
-      resize 800 600
+      resize 1200 900
       change_atom_r_ratio -2
       toggle_bond_mode
       set key->BackSpace load_config_backward
