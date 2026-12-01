@@ -1130,6 +1130,11 @@ def main():
     All arguments are passed on, e.g. ``atomeye traj.xyz:last``.
     """
     binary = find_binary()
+    if os.name == 'nt':
+        # Windows has no exec: os.execv would start the viewer and return
+        # to the prompt at once, leaving both reading the same terminal
+        import subprocess
+        sys.exit(subprocess.call([binary] + sys.argv[1:]))
     os.execv(binary, [binary] + sys.argv[1:])
 
 
