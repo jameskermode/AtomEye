@@ -979,6 +979,8 @@ void select_fbasename (char *raw)
     if ((p=strrchr(raw,'/'))==NULL) p = raw;
     else p++;
     strcpy (fbasename,p);
+    /* started without a file, on the built-in example */
+    if (!strcmp(raw,"/dev/null")) strcpy (fbasename,"AtomEye");
     if ((p=strstr(fbasename,".gz")))  *p = EOS;
     if ((p=strstr(fbasename,".bz2"))) *p = EOS;
     if ((p=strstr(fbasename,".z")))   *p = EOS;

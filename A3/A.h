@@ -17,6 +17,10 @@
 /* completely loaded z-map in LII cache? */
 #define DEFAULT_WIDTH             256
 #define DEFAULT_HEIGHT            DEFAULT_WIDTH
+/* a window on the screen starts larger than that, unless -geometry says; */
+/* offscreen rendering keeps the classic size, for the scripts written to it */
+#define ONSCREEN_WIDTH            800
+#define ONSCREEN_HEIGHT           600
 #define DEFAULT_ATOM_R_RATIO      (1+GOLDEN_RATIO)
 /* all bonds have the same radii: this looks best */
 #define DEFAULT_BOND_RADIUS       0.25
