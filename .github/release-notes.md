@@ -1,6 +1,6 @@
-Builds for trying AtomEye out. The viewer with its Python module is also
-on PyPI: `pip install atomeye` (with `--pre` for a pre-release). The
-notebook widget is not on PyPI.
+AtomEye is distributed under the MIT licence. The viewer with its Python
+module is also on PyPI: `pip install atomeye`. The notebook widget is not
+on PyPI.
 
 | You want | Download | Then |
 | --- | --- | --- |

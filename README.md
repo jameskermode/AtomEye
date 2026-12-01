@@ -21,7 +21,7 @@ runs in a web browser and in marimo and Jupyter notebooks.
 The viewer with its Python module is on [PyPI](https://pypi.org/project/atomeye/),
 for Linux and macOS (Apple silicon):
 
-    pip install atomeye       # add --pre while there are only pre-releases
+    pip install atomeye
 
 The same wheels, and the viewer for use without Python, are on the
 [releases page](https://github.com/jameskermode/AtomEye/releases).
