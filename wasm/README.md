@@ -14,7 +14,7 @@ and Jupyter built on those.
 | `test.mjs` | tests of the WebAssembly viewer, run under Node |
 | `examples/marimo_demo.py` | a marimo app using the widget |
 | `examples/viewer.html` | the viewer on a plain page, with diagnostics; [live](https://jameskermode.github.io/AtomEye/viewer.html) |
-| `app/` | the viewer as an installable, full-screen web application for tablets: touch, files from the device or a URL, offline; [live](https://jameskermode.github.io/AtomEye/app/) |
+| `app/` | the viewer as an installable, full-screen web application for tablets: touch, files (Extended XYZ, CFG, PDB) from the device or a URL, frame slider, offline; [live](https://jameskermode.github.io/AtomEye/app/) |
 | `test_app.py`, `test_viewer_page.py`, `test_browser.py`, `test_site.py` | tests of the pages in headless Chrome |
 | `debug_overlay.html` | added to the published notebook: `?debug` shows errors on the page |
 

@@ -29,6 +29,26 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   const scope = new URL(self.registration.scope);
+  // A file shared to the application from another one (the share_target
+  // of the manifest): put it by for the page, and open the page.
+  if (request.method === "POST" && url.origin === scope.origin &&
+      url.pathname === scope.pathname + "share") {
+    event.respondWith((async () => {
+      try {
+        const file = (await request.formData()).get("file");
+        if (file && file.arrayBuffer) {
+          const cache = await caches.open("atomeye-shared");
+          await cache.put("file", new Response(await file.arrayBuffer(), {
+            headers: { "X-Name": encodeURIComponent(file.name || "shared.xyz") },
+          }));
+        }
+      } catch (e) {
+        // nothing usable was shared: the page opens with the demo
+      }
+      return Response.redirect(scope.href + "?shared", 303);
+    })());
+    return;
+  }
   if (request.method !== "GET" || url.origin !== scope.origin ||
       !url.pathname.startsWith(scope.pathname)) return;
   // the page is the same whatever follows the "?"

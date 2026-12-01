@@ -31,7 +31,13 @@
     -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
     touch-action: manipulation; }
   button:active { background: #9ecbff; color: #111; }
-  #recent { display: flex; gap: 6px; }
+  #recent, #frames { display: flex; gap: 6px; align-items: center; flex: none; }
+  #slider { width: clamp(90px, 22vw, 320px); height: 44px; margin: 0; accent-color: #9ecbff;
+    touch-action: pan-x; }
+  #count { min-width: 4.5em; height: 44px; line-height: 44px; padding: 0 6px; box-sizing: border-box;
+    border-radius: 9px; background: rgba(24, 24, 24, 0.88); text-align: center; color: #eee;
+    font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  #play.on { background: #9ecbff; color: #111; }
   #recent button { border-style: dashed;
     font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .gap { flex: 1; min-width: 4px; }
@@ -64,7 +70,7 @@
 <body>
 <canvas id="view" aria-label="AtomEye view"></canvas>
 <pre id="toast" role="status"></pre>
-<div id="drop">Drop a configuration to open it</div>
+<div id="drop">Drop a configuration, or the files of a sequence, to open it</div>
 
 <div id="panel">
   <pre id="log"></pre>
@@ -77,10 +83,15 @@
 </div>
 
 <div id="bar">
-  <label class="button" title="Open a file from this device">Open<input type="file" id="file" hidden></label>
+  <label class="button" title="Open a file from this device, or several as the frames of a sequence">Open<input type="file" id="file" multiple hidden></label>
   <button id="url" title="Open a file from a web address">URL</button>
-  <button id="previous" title="Previous frame" aria-label="Previous frame">&#9664;</button>
-  <button id="next" title="Next frame" aria-label="Next frame">&#9654;</button>
+  <span id="frames" hidden>
+    <button id="previous" title="Previous frame" aria-label="Previous frame">&#9664;</button>
+    <input type="range" id="slider" min="0" max="1" value="0" aria-label="Frame">
+    <button id="next" title="Next frame" aria-label="Next frame">&#9654;</button>
+    <button id="play" title="Play the frames" aria-label="Play">Play</button>
+    <span id="count"></span>
+  </span>
   <button id="help" title="Keyboard shortcuts: tap one to use it" aria-label="Shortcuts"><b>?</b></button>
   <div id="recent" title="The keys used last, to press again"></div>
   <span class="gap"></span>
@@ -96,18 +107,19 @@
 // (iPad, Android) or install it (Chrome, Edge) to have it without the
 // browser around it, and offline.
 //
-//   ?url=<address>     the configuration to show (the server must allow
-//                      other sites to read it: CORS)
+//   ?url=<address>     the configuration to show: Extended XYZ, CFG or
+//                      PDB, gzipped or not (the server must allow other
+//                      sites to read it: CORS)
 //   &frame=<n>         which frame of it
 //   &commands=<a;b;c>  AtomEye commands to run once it is shown
-import { createViewer } from "./atomeye.js";
+import { createViewer, countFrames } from "./atomeye.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
 const params = new URLSearchParams(location.search);
 // the viewer's framebuffer is at most this many pixels wide and high
 // (AX_MAXWIDTH); a larger screen shows it enlarged
-const MAX_SIZE = 1536;
+const MAX_SIZE = 2560;
 
 let toastTimer = 0;
 function toast(text, error = false) {
@@ -166,10 +178,51 @@ async function onFile(name, bytes) {
   toast(`Saved ${name}`);
 }
 
+// The view is drawn with a pixel for each pixel of the screen (two or
+// three to a CSS pixel on a tablet) as long as that is fast enough for
+// the configuration shown, and with one to a CSS pixel otherwise.
+let sharp = true, drawTimes = [];
 function viewSize() {
   const w = Math.max(64, window.innerWidth), h = Math.max(64, window.innerHeight);
-  const scale = Math.min(1, MAX_SIZE / Math.max(w, h));
+  const wanted = sharp ? Math.min(window.devicePixelRatio || 1, 3) : 1;
+  const scale = Math.min(wanted, MAX_SIZE / Math.max(w, h));
   return [Math.round(w * scale), Math.round(h * scale)];
+}
+function fitView() {
+  const [w, h] = viewSize();
+  if (viewer && (w !== viewer.width || h !== viewer.height)) viewer.resize(w, h);
+}
+function onDraw(ms) {
+  if (!sharp || (window.devicePixelRatio || 1) <= 1) return;
+  drawTimes.push(ms);
+  if (drawTimes.length < 4) return;
+  const mean = drawTimes.reduce((a, b) => a + b, 0) / drawTimes.length;
+  drawTimes = [];
+  if (mean > 70) {
+    sharp = false;
+    // (not from inside the viewer's own step)
+    setTimeout(fitView, 0);
+  }
+}
+
+const suffix = (name) => (/\.([A-Za-z0-9]+)$/.exec(name) || ["", ""])[1].toLowerCase();
+const isXyz = (name) => /^(ext)?xyz$/.test(suffix(name));
+const baseName = (address) => decodeURIComponent(
+  address.split(/[?#]/)[0].split("/").filter(Boolean).pop() || "configuration");
+
+// The bytes of a file as what the viewer reads: unpacked if gzipped,
+// and as text if Extended XYZ (to count its frames).
+async function prepare(name, bytes) {
+  if (suffix(name) === "gz" || (bytes[0] === 0x1f && bytes[1] === 0x8b)) {
+    if (typeof DecompressionStream === "undefined")
+      throw new Error(`${name}: this browser cannot unpack gzip files`);
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    name = name.replace(/\.gz$/i, "");
+  }
+  if (/^(bz2|xz|zst)$/.test(suffix(name)))
+    throw new Error(`${name}: unpack it first (only gzip can be read here)`);
+  return isXyz(name) ? { name, data: new TextDecoder().decode(bytes) } : { name, data: bytes };
 }
 
 async function fetchConfiguration(url) {
@@ -182,7 +235,7 @@ async function fetchConfiguration(url) {
       "GitHub (raw.githubusercontent.com) and gists can be read.");
   }
   if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`);
-  return await response.text();
+  return await prepare(baseName(url), new Uint8Array(await response.arrayBuffer()));
 }
 
 // Addresses people copy from the address bar, as the address of the file
@@ -193,7 +246,10 @@ function fileAddress(url) {
     : url;
 }
 
+// What is open: the frames of one Extended XYZ file, or several files
+// that are a frame each (a sequence of CFG files, say).
 let viewer = null, source = null;
+let items = [], frames = 1, index = 0;
 function setSource(url) {
   source = url;
   const here = new URL(location.href);
@@ -201,21 +257,78 @@ function setSource(url) {
   history.replaceState(null, "", here);
   $("link").hidden = !url;
 }
-function show(text, name, frame = 0) {
+function showFrames() {
+  $("frames").hidden = frames < 2;
+  $("slider").max = Math.max(1, frames - 1);
+  $("slider").value = index;
+  $("count").textContent = `${index + 1}/${frames}`;
+  if (frames < 2) play(false);
+}
+function load(item, frame) {
   quiet = true;
-  const message = viewer.load(text, frame);
+  const message = viewer.load(item.data, frame, item.name);
   // (what the viewer prints when it shows the last one again is not news)
   viewer.ready.then(() => setTimeout(() => { quiet = false; }, 100));
-  if (message) throw new Error(`${name}: ${message}`);
-  document.title = `${name} - AtomEye`;
+  if (message) throw new Error(`${item.name}: ${message}`);
 }
+function show(list, frame = 0) {
+  const byName = new Intl.Collator(undefined, { numeric: true });
+  list = [...list].sort((a, b) => byName.compare(a.name, b.name));
+  const count = list.length > 1 ? list.length
+    : typeof list[0].data === "string" ? Math.max(1, countFrames(list[0].data)) : 1;
+  frame = Math.min(Math.max(0, frame), count - 1);
+  load(list[list.length > 1 ? frame : 0], list.length > 1 ? 0 : frame);
+  items = list;
+  frames = count;
+  index = frame;
+  sharp = true;
+  drawTimes = [];
+  fitView();
+  showFrames();
+  document.title = `${list[0].name}${list.length > 1 ? ` + ${list.length - 1}` : ""} - AtomEye`;
+}
+function goto(frame) {
+  frame = Math.min(Math.max(0, frame), frames - 1);
+  if (frame === index || !viewer) return true;
+  quiet = true;
+  let message = "";
+  try {
+    if (items.length > 1) load(items[frame], 0);
+    else message = viewer.frame(frame);
+  } catch (e) {
+    message = e.message;
+  }
+  quiet = false;
+  if (message) {
+    fail(message);
+    play(false);
+    return false;
+  }
+  index = frame;
+  showFrames();
+  return true;
+}
+let playing = 0;
+function play(on) {
+  clearInterval(playing);
+  playing = on && frames > 1
+    ? setInterval(() => goto(index + 1 < frames ? index + 1 : 0), 120) : 0;
+  $("play").classList.toggle("on", !!playing);
+  $("play").textContent = playing ? "Stop" : "Play";
+}
+
 async function openUrl(url, frame = 0) {
   url = fileAddress(url.trim());
-  show(await fetchConfiguration(url), url.split(/[/?#]/).filter(Boolean).pop(), frame);
+  show([await fetchConfiguration(url)], frame);
   setSource(url);
 }
-async function openFile(file) {
-  show(await file.text(), file.name);
+async function openFiles(files) {
+  const list = [];
+  for (const file of files)
+    list.push(await prepare(file.name, new Uint8Array(await file.arrayBuffer())));
+  if (!list.length) return;
+  play(false);
+  show(list);
   setSource(null);
 }
 
@@ -241,35 +354,50 @@ function onKey(key) {
   }));
 }
 
+// A file passed on by the service worker: shared to the application
+// from another one (Android)
+async function sharedFile() {
+  const cache = await caches.open("atomeye-shared");
+  const response = await cache.match("file");
+  if (!response) return null;
+  await cache.delete("file");
+  const name = decodeURIComponent(response.headers.get("X-Name") || "shared.xyz");
+  return await prepare(name, new Uint8Array(await response.arrayBuffer()));
+}
+
 async function start() {
-  let text, name, frame = parseInt(params.get("frame") || "0", 10) || 0;
+  const demo = async () => [await prepare("demo.xyz",
+    new Uint8Array(await (await fetch("./demo.xyz")).arrayBuffer()))];
+  let list = null, frame = parseInt(params.get("frame") || "0", 10) || 0;
   let problem = null;
-  if (params.get("url")) {
-    source = fileAddress(params.get("url"));
-    try {
-      text = await fetchConfiguration(source);
-      name = source.split(/[/?#]/).filter(Boolean).pop();
-    } catch (e) {
-      problem = e.message;
-      source = null;
+  try {
+    if (params.has("shared")) {
+      const item = await sharedFile();
+      if (item) list = [item];
+      history.replaceState(null, "", location.pathname);
+    } else if (params.get("url")) {
+      source = fileAddress(params.get("url"));
+      list = [await fetchConfiguration(source)];
     }
+  } catch (e) {
+    problem = e.message;
+    source = null;
   }
-  if (!text) {
-    text = await (await fetch("./demo.xyz")).text();
-    name = "demo.xyz";
+  if (!list) {
+    list = await demo();
     frame = 0;
   }
   const [width, height] = viewSize();
-  viewer = await createViewer({ canvas, width, height, onPrint, onFile, onKey,
+  viewer = await createViewer({ canvas, width, height, onPrint, onFile, onKey, onDraw,
                                 onStop: (message) => fail(message) });
   window.viewer = viewer;
   try {
-    show(text, name, frame);
+    show(list, frame);
   } catch (e) {
     problem = e.message;
     source = null;
     await viewer.ready;
-    show(await (await fetch("./demo.xyz")).text(), "demo.xyz");
+    show(await demo());
   }
   $("link").hidden = !source;
   for (const line of (params.get("commands") || "").split(/[;\n]/))
@@ -281,27 +409,39 @@ async function start() {
   let resizeTimer = 0;
   const resize = () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      const [w, h] = viewSize();
-      if (w !== viewer.width || h !== viewer.height) viewer.resize(w, h);
-    }, 100);
+    resizeTimer = setTimeout(fitView, 100);
   };
   window.addEventListener("resize", resize);
   window.addEventListener("orientationchange", resize);
+
+  // Files opened with the installed application ("Open with", desktop)
+  if (window.launchQueue)
+    window.launchQueue.setConsumer(async (launch) => {
+      if (!launch.files || !launch.files.length) return;
+      try {
+        await openFiles(await Promise.all(launch.files.map((handle) => handle.getFile())));
+      } catch (e) {
+        fail(e.message);
+      }
+    });
 }
 
 $("file").addEventListener("change", (e) => {
-  const file = e.target.files[0];
+  const files = [...e.target.files];
   e.target.value = "";
-  if (file && viewer) openFile(file).catch((err) => fail(err.message));
+  if (files.length && viewer) openFiles(files).catch((err) => fail(err.message));
 });
 $("url").addEventListener("click", () => {
-  const url = window.prompt("Address of a configuration (Extended XYZ)", source || "https://");
-  if (url && url.trim() && url.trim() !== "https://")
+  const url = window.prompt("Address of a configuration (Extended XYZ, CFG or PDB)", source || "https://");
+  if (url && url.trim() && url.trim() !== "https://") {
+    play(false);
     openUrl(url).catch((err) => fail(err.message));
+  }
 });
-$("previous").addEventListener("click", () => run("load_config_backward"));
-$("next").addEventListener("click", () => run("load_config_forward"));
+$("previous").addEventListener("click", () => { play(false); goto(index - 1); });
+$("next").addEventListener("click", () => { play(false); goto(index + 1); });
+$("slider").addEventListener("input", (e) => { play(false); goto(parseInt(e.target.value, 10)); });
+$("play").addEventListener("click", () => play(!playing));
 $("help").addEventListener("click", () => viewer && viewer.showHelp());
 $("image").addEventListener("click", () => {
   const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
@@ -367,8 +507,8 @@ window.addEventListener("drop", (e) => {
   $("drop").classList.remove("over");
   if (!hasFiles(e)) return;
   e.preventDefault();
-  const file = e.dataTransfer.files[0];
-  if (file && viewer) openFile(file).catch((err) => fail(err.message));
+  const files = [...e.dataTransfer.files];
+  if (files.length && viewer) openFiles(files).catch((err) => fail(err.message));
 });
 
 // Keep a copy of the application for when there is no network
