@@ -24,6 +24,7 @@
     padding: 8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
     background: linear-gradient(transparent, rgba(0, 0, 0, 0.55)); }
   #bar::-webkit-scrollbar { display: none; }
+  a.button { text-decoration: none; }
   button, .button { flex: none; min-width: 44px; height: 44px; padding: 0 12px;
     box-sizing: border-box; border: 1px solid #555; border-radius: 9px;
     background: rgba(24, 24, 24, 0.88); color: #f2f2f2; font: inherit;
@@ -85,6 +86,7 @@
 <div id="bar">
   <label class="button" title="Open a file from this device, or several as the frames of a sequence">Open<input type="file" id="file" multiple hidden></label>
   <button id="url" title="Open a file from a web address">URL</button>
+  <a class="button" id="files" href="./files" title="The configurations on the computer this is served from" hidden>Files</a>
   <span id="frames" hidden>
     <button id="previous" title="Previous frame" aria-label="Previous frame">&#9664;</button>
     <input type="range" id="slider" min="0" max="1" value="0" aria-label="Frame">
@@ -510,6 +512,12 @@ window.addEventListener("drop", (e) => {
   const files = [...e.dataTransfer.files];
   if (files.length && viewer) openFiles(files).catch((err) => fail(err.message));
 });
+
+// Served by atomeye-serve, there is a list of the configurations on that
+// computer to choose from
+fetch("./files", { method: "HEAD" })
+  .then((response) => { $("files").hidden = !response.ok; })
+  .catch(() => undefined);
 
 // Keep a copy of the application for when there is no network
 if ("serviceWorker" in navigator && window.isSecureContext)

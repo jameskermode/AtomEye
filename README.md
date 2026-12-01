@@ -177,6 +177,29 @@ picture of the view.
   read it (CORS): files on GitHub and in gists work, and the address of a
   file's page on GitHub is understood.
 
+#### Files on a computer you reach with ssh: `atomeye-serve`
+
+A tablet has no `ssh host:file`, but the web application can be served
+from the computer that has the files, and brought to the tablet through
+an ssh tunnel. On that computer (Python 3.8 or later is all it needs):
+
+    curl -fsSLO https://raw.githubusercontent.com/jameskermode/AtomEye/master/tools/atomeye-serve
+    python3 atomeye-serve ~/runs
+
+It fetches the application once, serves it together with the files under
+that directory on a port of that computer only, and prints the ssh
+command that forwards the port and the links to open: `…/files` lists
+the configurations to choose from (the **Files** button in the viewer
+goes back to it), and `…/?url=data/run1/traj.xyz` opens one. The address
+contains a random word, so that other users of that computer cannot read
+the files by guessing it.
+
+iPadOS stops a tunnel soon after its ssh application goes to the
+background, so run the ssh command on a computer that is always on and
+reachable from the tablet instead, and publish the port from there; with
+Tailscale, `tailscale serve --bg 8000` gives an `https://` address, at
+which the application can also be added to the Home Screen.
+
 ## Building from source
 
 AtomEye builds with [Meson](https://mesonbuild.com). Clone with

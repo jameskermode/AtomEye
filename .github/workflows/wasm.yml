@@ -92,6 +92,8 @@ jobs:
         run: python wasm/test_viewer_page.py site
       - name: Test the application page, as on a tablet
         run: python wasm/test_app.py site/app app.png
+      - name: Test atomeye-serve, which serves the application with files of one's own
+        run: python wasm/test_serve.py site/app --browser
       - name: Test the exported notebook in headless Chrome
         run: python wasm/test_site.py site site.png
       - uses: actions/upload-artifact@v7

@@ -56,6 +56,7 @@ with sync_playwright() as p:
     started()
     check("the view fills the screen", pg.evaluate("[viewer.width, viewer.height, document.getElementById('view').clientWidth]") == [1180, 820, 1180])
     check("it shows the demo", pg.title() == "demo.xyz - AtomEye")
+    check("no Files button where there is no list of files", pg.evaluate("document.getElementById('files').hidden"))
     hs = [pg.evaluate(HASH)]
     def changed(name, wait=300):
         pg.wait_for_timeout(wait); hs.append(pg.evaluate(HASH)); check(name, hs[-1] != hs[-2])
@@ -203,7 +204,7 @@ with sync_playwright() as p:
     started()
     pg.wait_for_function("navigator.serviceWorker.controller !== null", timeout=30000)
     pg.wait_for_timeout(1000)
-    kept = pg.evaluate("caches.open('atomeye-app-1').then(c => c.keys()).then(ks => ks.map(k => new URL(k.url).pathname).sort())")
+    kept = pg.evaluate("caches.open('atomeye-app-2').then(c => c.keys()).then(ks => ks.map(k => new URL(k.url).pathname).sort())")
     check("its files are kept for later", kept == sorted(["/", "/atomeye.js", "/atomeye-core.mjs", "/demo.xyz", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png"]))
     if os.environ.get("BROWSER") != "webkit":  # (Playwright's WebKit cannot go offline with a service worker)
         ctx.set_offline(True)
