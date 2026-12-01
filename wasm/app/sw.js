@@ -3,7 +3,7 @@
 // opened with one. Each file is answered from the copy straight away and
 // fetched again in the background, so a new version shows on the start
 // after next. Configurations opened from other sites are not kept.
-const CACHE = "atomeye-app-1";
+const CACHE = "atomeye-app-2";
 const SHELL = [
   "./", "atomeye.js", "atomeye-core.mjs", "demo.xyz", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png",
@@ -51,11 +51,15 @@ self.addEventListener("fetch", (event) => {
   }
   if (request.method !== "GET" || url.origin !== scope.origin ||
       !url.pathname.startsWith(scope.pathname)) return;
+  // only the application's own files: configurations served from the
+  // same place (atomeye-serve) are always fetched, and never kept
+  const name = url.pathname.slice(scope.pathname.length);
+  if (!SHELL.includes(name === "" ? "./" : name)) return;
   // the page is the same whatever follows the "?"
-  const key = request.mode === "navigate" ? scope.href : url.origin + url.pathname;
+  const key = name === "" ? scope.href : url.origin + url.pathname;
   event.respondWith(caches.open(CACHE).then(async (cache) => {
     const cached = await cache.match(key);
-    const fresh = fetch(request.mode === "navigate" ? key : request)
+    const fresh = fetch(name === "" ? key : request)
       .then((response) => {
         if (response.ok) cache.put(key, response.clone());
         return response;
