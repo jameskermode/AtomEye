@@ -775,6 +775,10 @@ void AX_cmap (int cmap_idx, double x, double *r, double *g, double *b);
 
 #define AXQLength(iw) XQLength(AX_display[iw])
 
+/* a file dropped on a window (AX.c) */
+void AX_set_dropped_file (const char *name);
+int AX_take_dropped_file (char *name, int size);
+
 /** Scan.c: **/
 
 /************************************************************/

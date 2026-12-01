@@ -40,6 +40,8 @@ The macOS wheels are built for the macOS version of the build machine
     A config.xyz            # or .cfg, .pdb
     A traj.xyz:last         # the last frame of a trajectory
     A traj.xyz:340          # frame 340
+    A cluster:run/traj.xyz  # a file on another computer, through ssh
+    A https://example.org/config.xyz
 
 (`atomeye` instead of `A` if you installed a wheel.) Start it from a
 terminal: that is where commands are typed and where information is
@@ -69,6 +71,21 @@ printed.
       set key->BackSpace load_config_backward
       set key->BackSpace+C load_config_first
 
+- **Files elsewhere:** `host:path` (or `user@host:path`, with `:frame`
+  after an Extended XYZ name as usual) is fetched with your own `ssh`,
+  so whatever your `~/.ssh/config` sets up - keys, an agent, jump hosts -
+  applies; a path is relative to your home directory there. `http://`
+  and `https://` addresses are fetched with `curl`. Both work at startup
+  and in `load_config`. The viewer shows a temporary copy, which
+  `reload_config` (F10) fetches again. Log in with a key or an agent: a
+  password can only be asked for before the viewer has started.
+- **Watching a running simulation:** the command `watch` keeps showing the
+  newest there is - the last frame of an Extended XYZ file, or the last
+  of a numbered sequence of files - looking every second (every 10 s for
+  a file elsewhere; `watch 30` for another interval, `watch off` to
+  stop).
+- **Drag and drop:** in the SDL3 build (the wheels, and the Windows and
+  Wayland downloads), a file dropped on the window is opened.
 - **Without a display:** `A -nowindow -f=script.txt config.xyz` renders
   offscreen, with any build.
 
@@ -308,6 +325,12 @@ property is chosen.
 (Patch files with bonds and typed-in thresholds come from the later
 version of AtomEye 3 preserved in
 [ray-shan/atomeye3-mac-m1](https://github.com/ray-shan/atomeye3-mac-m1).)
+
+### Remote files and `watch`
+
+`A host:path`, `A https://...`, the `watch` command and drag and drop
+(see [Using the viewer](#using-the-viewer)). Nothing is linked in for
+the first two: they run the `ssh` and `curl` programs of the computer.
 
 ### Smaller additions
 

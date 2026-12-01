@@ -1250,3 +1250,26 @@ Visual *AXBestVisual (int iw)
 } /* end AXBestVisual() */
 
 #endif /* AX_BACKEND_X11 */
+
+
+/* A file dropped on a window by the user, for the application to pick */
+/* up: the backend that hears of it sets it, and whoever takes it      */
+/* empties it.                                                         */
+static char AX_dropped_file [1024] = "";
+
+void AX_set_dropped_file (const char *name)
+{
+    if (name == NULL) return;
+    strncpy (AX_dropped_file, name, sizeof(AX_dropped_file)-1);
+    AX_dropped_file[sizeof(AX_dropped_file)-1] = '\0';
+    return;
+} /* end AX_set_dropped_file() */
+
+int AX_take_dropped_file (char *name, int size)
+{
+    if (!AX_dropped_file[0]) return (0);
+    strncpy (name, AX_dropped_file, size-1);
+    name[size-1] = '\0';
+    AX_dropped_file[0] = '\0';
+    return (1);
+} /* end AX_take_dropped_file() */
