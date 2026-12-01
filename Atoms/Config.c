@@ -3268,11 +3268,23 @@ int main (int argc, char *argv[])
 #endif /* _concat */
 
 
+/* Whether fname is the name of an Extended XYZ file, which may have */
+/* several frames: where its last ".xyz" or ".extxyz" (in either case) */
+/* ends, or NULL if it has neither. "traj.extxyz:3" gives the ":3".    */
+char *Config_extxyz_name_end (char *fname)
+{
+    char *p, *end = NULL;
+    for (p=fname; (p=strchr(p, '.')) != NULL; p++)
+        if (!strncasecmp(p, ".xyz", 4)) end = p + 4;
+        else if (!strncasecmp(p, ".extxyz", 7)) end = p + 7;
+    return (end);
+} /* end Config_extxyz_name_end() */
+
+
 /* In "file.xyz:frame", return where the ":" before the frame is, or */
 /* NULL. Not just the first colon: "C:\\data\\file.xyz:3" on Windows.  */
 char *Config_extxyz_frame_separator (char *fname)
 {
-    char *p, *start = fname;
-    for (p=fname; (p=strstr(p, ".xyz")) != NULL; p+=4) start = p + 4;
-    return (strchr(start, ':'));
+    char *end = Config_extxyz_name_end (fname);
+    return (strchr(end ? end : fname, ':'));
 } /* end Config_extxyz_frame_separator() */

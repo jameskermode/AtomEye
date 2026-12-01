@@ -224,11 +224,15 @@ jobs:
           ! ldd "try/$BUNDLE/atomeye/bin/A" | grep -i 'libX11\|not found'
           sh tests/smoke.sh "try/$BUNDLE/A" extxyz
           SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software sh tests/window.sh "try/$BUNDLE/A"
+      # (a step of its own: a slow package mirror should not count against
+      # the few minutes the window test below is allowed)
+      - name: Install a Wayland compositor
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends weston
       - name: Open a window on a Wayland compositor, with no X11
         timeout-minutes: 5
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends weston
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
           mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
           weston --backend=headless --socket=wl-atomeye > weston.log 2>&1 &

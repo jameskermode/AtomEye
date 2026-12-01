@@ -322,7 +322,7 @@ the wheels and bundles, and publishes the browser demo.
 
 ### Extended XYZ
 
-[Extended XYZ](https://github.com/libAtoms/extxyz) files (`.xyz`) are
+[Extended XYZ](https://github.com/libAtoms/extxyz) files (`.xyz` or `.extxyz`) are
 read with the C library of libAtoms/extxyz. The species come from the
 `species` property, or from atomic numbers in `Z`. Real, integer and
 logical properties become auxiliary properties for colouring; a vector
