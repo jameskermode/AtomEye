@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>AtomEye</title>
+<meta name="description" content="AtomEye, the atomistic configuration viewer, in the browser">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AtomEye">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #eee; overflow: hidden;
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    outline: none; touch-action: none; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex;
+    gap: 6px; align-items: center; overflow-x: auto; scrollbar-width: none;
+    padding: 8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.55)); }
+  #bar::-webkit-scrollbar { display: none; }
+  button, .button { flex: none; min-width: 44px; height: 44px; padding: 0 12px;
+    box-sizing: border-box; border: 1px solid #555; border-radius: 9px;
+    background: rgba(24, 24, 24, 0.88); color: #f2f2f2; font: inherit;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+    touch-action: manipulation; }
+  button:active { background: #9ecbff; color: #111; }
+  #recent { display: flex; gap: 6px; }
+  #recent button { border-style: dashed;
+    font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .gap { flex: 1; min-width: 4px; }
+  #panel { position: fixed; left: 0; right: 0; z-index: 9; display: none;
+    bottom: calc(60px + env(safe-area-inset-bottom));
+    padding: 0 calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left)); }
+  #panel.open { display: block; }
+  #log { margin: 0 0 6px; max-height: 40vh; overflow: auto; padding: 8px 10px;
+    border-radius: 9px; background: rgba(17, 17, 17, 0.92); color: #ddd;
+    white-space: pre-wrap; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  #command-form { display: flex; gap: 6px; }
+  #command { flex: 1; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 10px;
+    border: 1px solid #555; border-radius: 9px; background: rgba(17, 17, 17, 0.92);
+    color: #fff; font: 16px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  #toast { position: fixed; left: calc(8px + env(safe-area-inset-left)); z-index: 8;
+    top: calc(8px + env(safe-area-inset-top)); max-width: min(92vw, 640px);
+    max-height: 45vh; overflow: hidden; margin: 0; padding: 8px 10px; border-radius: 9px;
+    background: rgba(17, 17, 17, 0.85); color: #eee; white-space: pre-wrap;
+    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    opacity: 0; transition: opacity 0.3s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  #toast.error { color: #ffb4a8; pointer-events: auto; }
+  #drop { position: fixed; inset: 0; z-index: 20; display: none; align-items: center;
+    justify-content: center; background: rgba(0, 0, 0, 0.6); font-size: 20px;
+    border: 3px dashed #9ecbff; box-sizing: border-box; pointer-events: none; }
+  #drop.over { display: flex; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="AtomEye view"></canvas>
+<pre id="toast" role="status"></pre>
+<div id="drop">Drop a configuration to open it</div>
+
+<div id="panel">
+  <pre id="log"></pre>
+  <form id="command-form">
+    <input type="text" id="command" placeholder="AtomEye command, e.g. rotate 0 0.2"
+           autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"
+           enterkeyhint="go" aria-label="AtomEye command">
+    <button>Run</button>
+  </form>
+</div>
+
+<div id="bar">
+  <label class="button" title="Open a file from this device">Open<input type="file" id="file" hidden></label>
+  <button id="url" title="Open a file from a web address">URL</button>
+  <button id="previous" title="Previous frame" aria-label="Previous frame">&#9664;</button>
+  <button id="next" title="Next frame" aria-label="Next frame">&#9654;</button>
+  <button id="help" title="Keyboard shortcuts: tap one to use it" aria-label="Shortcuts"><b>?</b></button>
+  <div id="recent" title="The keys used last, to press again"></div>
+  <span class="gap"></span>
+  <button id="image" title="Save or share a picture of the view">Image</button>
+  <button id="link" title="Share a link to this configuration" hidden>Link</button>
+  <button id="console" title="Type AtomEye commands and see its output" aria-label="Commands">&gt;_</button>
+  <button id="fullscreen" title="Full screen" aria-label="Full screen" hidden>&#x26F6;</button>
+</div>
+
+<script type="module">
+// AtomEye as an application: the view fills the screen, and what needs a
+// keyboard on the desktop can be done by touch. Add it to the Home Screen
+// (iPad, Android) or install it (Chrome, Edge) to have it without the
+// browser around it, and offline.
+//
+//   ?url=<address>     the configuration to show (the server must allow
+//                      other sites to read it: CORS)
+//   &frame=<n>         which frame of it
+//   &commands=<a;b;c>  AtomEye commands to run once it is shown
+import { createViewer } from "./atomeye.js";
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("view");
+const params = new URLSearchParams(location.search);
+// the viewer's framebuffer is at most this many pixels wide and high
+// (AX_MAXWIDTH); a larger screen shows it enlarged
+const MAX_SIZE = 1536;
+
+let toastTimer = 0;
+function toast(text, error = false) {
+  $("toast").textContent = text;
+  $("toast").className = error ? "show error" : "show";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $("toast").className = ""; }, error ? 12000 : 6000);
+}
+$("toast").addEventListener("click", () => { $("toast").className = ""; });
+const fail = (text) => { console.error(text); toast(text, true); };
+window.addEventListener("error", (e) => fail(e.message || "error"));
+window.addEventListener("unhandledrejection", (e) =>
+  fail(String(e.reason && (e.reason.message || e.reason))));
+
+// What the viewer prints: all of it in the console panel, and what comes
+// from one action (information about an atom, say) for a moment on top.
+const lines = [];
+let burst = [], burstTimer = 0, quiet = true;
+function onPrint(line) {
+  lines.push(line);
+  if (lines.length > 400) lines.splice(0, lines.length - 400);
+  $("log").textContent = lines.join("\n");
+  $("log").scrollTop = $("log").scrollHeight;
+  if (quiet || $("panel").classList.contains("open")) return;
+  burst.push(line);
+  clearTimeout(burstTimer);
+  burstTimer = setTimeout(() => {
+    const text = burst.join("\n").trim();
+    burst = [];
+    if (text) toast(text.split("\n").slice(-24).join("\n"));
+  }, 60);
+}
+
+// Pictures and other files the viewer writes go to the share sheet where
+// there is one that takes files (iPad, Android), and are downloaded
+// otherwise.
+const TYPES = { png: "image/png", jpg: "image/jpeg", eps: "application/postscript" };
+async function onFile(name, bytes) {
+  const type = TYPES[name.split(".").pop().toLowerCase()] || "application/octet-stream";
+  const file = new File([bytes], name, { type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: name });
+      return;
+    } catch (e) {
+      if (e && e.name === "AbortError") return;  // changed their mind
+    }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  toast(`Saved ${name}`);
+}
+
+function viewSize() {
+  const w = Math.max(64, window.innerWidth), h = Math.max(64, window.innerHeight);
+  const scale = Math.min(1, MAX_SIZE / Math.max(w, h));
+  return [Math.round(w * scale), Math.round(h * scale)];
+}
+
+async function fetchConfiguration(url) {
+  let response;
+  try {
+    response = await fetch(url);
+  } catch (e) {
+    throw new Error(`${url} could not be read. The address may be wrong, or its ` +
+      "server may not allow other sites to read from it (CORS). Files on " +
+      "GitHub (raw.githubusercontent.com) and gists can be read.");
+  }
+  if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`);
+  return await response.text();
+}
+
+// Addresses people copy from the address bar, as the address of the file
+function fileAddress(url) {
+  const github = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/.exec(url);
+  return github
+    ? `https://raw.githubusercontent.com/${github[1]}/${github[2]}/${github[3]}`
+    : url;
+}
+
+let viewer = null, source = null;
+function setSource(url) {
+  source = url;
+  const here = new URL(location.href);
+  here.search = url ? "?" + new URLSearchParams({ url }) : "";
+  history.replaceState(null, "", here);
+  $("link").hidden = !url;
+}
+function show(text, name, frame = 0) {
+  quiet = true;
+  const message = viewer.load(text, frame);
+  // (what the viewer prints when it shows the last one again is not news)
+  viewer.ready.then(() => setTimeout(() => { quiet = false; }, 100));
+  if (message) throw new Error(`${name}: ${message}`);
+  document.title = `${name} - AtomEye`;
+}
+async function openUrl(url, frame = 0) {
+  url = fileAddress(url.trim());
+  show(await fetchConfiguration(url), url.split(/[/?#]/).filter(Boolean).pop(), frame);
+  setSource(url);
+}
+async function openFile(file) {
+  show(await file.text(), file.name);
+  setSource(null);
+}
+
+const run = (line) => {
+  const message = viewer.command(line);
+  if (message) fail(`${line}: ${message}`);
+  return message;
+};
+
+// The keys used last from the cheat sheet stay within reach
+const recent = [];
+function onKey(key) {
+  const i = recent.indexOf(key);
+  if (i >= 0) recent.splice(i, 1);
+  recent.unshift(key);
+  recent.length = Math.min(recent.length, 5);
+  $("recent").replaceChildren(...recent.map((name) => {
+    const button = document.createElement("button");
+    button.textContent = name;
+    button.title = `Press ${name} again`;
+    button.addEventListener("click", () => viewer.key(name));
+    return button;
+  }));
+}
+
+async function start() {
+  let text, name, frame = parseInt(params.get("frame") || "0", 10) || 0;
+  let problem = null;
+  if (params.get("url")) {
+    source = fileAddress(params.get("url"));
+    try {
+      text = await fetchConfiguration(source);
+      name = source.split(/[/?#]/).filter(Boolean).pop();
+    } catch (e) {
+      problem = e.message;
+      source = null;
+    }
+  }
+  if (!text) {
+    text = await (await fetch("./demo.xyz")).text();
+    name = "demo.xyz";
+    frame = 0;
+  }
+  const [width, height] = viewSize();
+  viewer = await createViewer({ canvas, width, height, onPrint, onFile, onKey,
+                                onStop: (message) => fail(message) });
+  window.viewer = viewer;
+  try {
+    show(text, name, frame);
+  } catch (e) {
+    problem = e.message;
+    source = null;
+    await viewer.ready;
+    show(await (await fetch("./demo.xyz")).text(), "demo.xyz");
+  }
+  $("link").hidden = !source;
+  for (const line of (params.get("commands") || "").split(/[;\n]/))
+    if (line.trim()) run(line.trim());
+  quiet = false;
+  if (problem) fail(problem);
+  canvas.focus({ preventScroll: true });
+
+  let resizeTimer = 0;
+  const resize = () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const [w, h] = viewSize();
+      if (w !== viewer.width || h !== viewer.height) viewer.resize(w, h);
+    }, 100);
+  };
+  window.addEventListener("resize", resize);
+  window.addEventListener("orientationchange", resize);
+}
+
+$("file").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (file && viewer) openFile(file).catch((err) => fail(err.message));
+});
+$("url").addEventListener("click", () => {
+  const url = window.prompt("Address of a configuration (Extended XYZ)", source || "https://");
+  if (url && url.trim() && url.trim() !== "https://")
+    openUrl(url).catch((err) => fail(err.message));
+});
+$("previous").addEventListener("click", () => run("load_config_backward"));
+$("next").addEventListener("click", () => run("load_config_forward"));
+$("help").addEventListener("click", () => viewer && viewer.showHelp());
+$("image").addEventListener("click", () => {
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+  run(`capture_png atomeye-${stamp}.png`);
+});
+$("link").addEventListener("click", async () => {
+  const data = { title: document.title, url: location.href };
+  try {
+    if (navigator.share) await navigator.share(data);
+    else {
+      await navigator.clipboard.writeText(location.href);
+      toast("Link copied");
+    }
+  } catch (e) {
+    if (!e || e.name !== "AbortError") window.prompt("Link to this configuration", location.href);
+  }
+});
+$("console").addEventListener("click", () => {
+  const open = $("panel").classList.toggle("open");
+  if (open) {
+    $("log").scrollTop = $("log").scrollHeight;
+    $("command").focus();
+  } else canvas.focus({ preventScroll: true });
+});
+$("command-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const line = $("command").value.trim();
+  if (line && viewer && !run(line)) $("command").select();
+});
+
+// Full screen where the browser can do it and the page is not already an
+// application on its own
+const root = document.documentElement;
+const standalone = window.matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches ||
+  navigator.standalone === true;
+const requestFull = root.requestFullscreen || root.webkitRequestFullscreen;
+if (requestFull && !standalone) {
+  $("fullscreen").hidden = false;
+  $("fullscreen").addEventListener("click", () => {
+    const current = document.fullscreenElement || document.webkitFullscreenElement;
+    const done = current
+      ? (document.exitFullscreen || document.webkitExitFullscreen).call(document)
+      : requestFull.call(root);
+    if (done && done.catch) done.catch((e) => fail(`Full screen: ${e.message}`));
+  });
+}
+
+// Files dropped on the page
+let depth = 0;
+const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+window.addEventListener("dragenter", (e) => {
+  if (!hasFiles(e)) return;
+  depth++;
+  $("drop").classList.add("over");
+  e.preventDefault();
+});
+window.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener("dragleave", () => {
+  if (--depth <= 0) { depth = 0; $("drop").classList.remove("over"); }
+});
+window.addEventListener("drop", (e) => {
+  depth = 0;
+  $("drop").classList.remove("over");
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file && viewer) openFile(file).catch((err) => fail(err.message));
+});
+
+// Keep a copy of the application for when there is no network
+if ("serviceWorker" in navigator && window.isSecureContext)
+  navigator.serviceWorker.register("./sw.js").catch((e) => console.warn("no offline copy:", e));
+
+start().catch((e) => fail(`AtomEye could not start: ${e.message || e}`));
+</script>
+</body>
+</html>

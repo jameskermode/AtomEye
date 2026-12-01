@@ -21,7 +21,7 @@ from io import StringIO
 import anywidget
 import traitlets
 
-__version__ = "0.1.0a2"
+__version__ = "0.1.0a3"
 __all__ = ["AtomEyeWidget", "to_extxyz", "view_atomeye_widget"]
 
 _STATIC = pathlib.Path(__file__).parent / "static"

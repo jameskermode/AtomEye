@@ -10,12 +10,15 @@ Builds for trying AtomEye out. Nothing here is on PyPI.
 | The viewer for a web page | `atomeye-core.mjs` | see `wasm/README.md` |
 
 The viewer also runs in the browser, with nothing to install:
-<https://jameskermode.github.io/AtomEye/viewer.html> (on its own) and
-<https://jameskermode.github.io/AtomEye/> (in a marimo notebook, with ASE).
+<https://jameskermode.github.io/AtomEye/app/> (full screen, made for
+touch; on an iPad or Android tablet, "Add to Home Screen" installs it)
+and <https://jameskermode.github.io/AtomEye/> (in a marimo notebook, with
+ASE).
 
 Mouse and keys: drag to rotate, Shift-drag to translate, wheel or right-drag
 to move in and out, right-click an atom for information; `b` bonds,
-`k` coordination colouring, `Delete`/`Insert` next/previous frame.
+`k` coordination colouring, `Delete`/`Insert` next/previous frame, `?`
+for the full list.
 
 Known gaps: on Windows there is no Python extension module, line editing
 at the prompt or `-listen`/`-c`; on macOS only one in-process viewer per

@@ -36,6 +36,35 @@ export function keysym(code) {
   return KEYSYMS[code] || 0;
 }
 
+// The names keys have in the cheat sheet, as KeyboardEvent.code
+const KEY_NAMES = {
+  "←": "ArrowLeft", "→": "ArrowRight", "↑": "ArrowUp", "↓": "ArrowDown",
+  PgUp: "PageUp", PgDn: "PageDown", Home: "Home", End: "End",
+  Delete: "Delete", Insert: "Insert", Tab: "Tab", Esc: "Escape",
+  Enter: "Enter", Backspace: "Backspace", Space: "Space",
+  ",": "Comma", ".": "Period", "/": "Slash", "−": "Minus", "-": "Minus",
+  "=": "Equal", ";": "Semicolon",
+};
+const MODIFIER_NAMES = { Shift: 1, Ctrl: 2, Alt: 4 };
+
+// "Shift+PgUp", "Alt+3", "B", "F10" ... as [key symbol, modifiers], or
+// null if that is not a key the viewer knows.
+export function parseKey(name) {
+  const parts = String(name).split("+");
+  const last = parts.pop();
+  let mods = 0;
+  for (const part of parts) {
+    if (!MODIFIER_NAMES[part]) return null;
+    mods |= MODIFIER_NAMES[part];
+  }
+  let code = KEY_NAMES[last];
+  if (!code && /^[A-Za-z]$/.test(last)) code = "Key" + last.toUpperCase();
+  if (!code && /^[0-9]$/.test(last)) code = "Digit" + last;
+  if (!code && /^F([1-9]|1[0-2])$/.test(last)) code = last;
+  const sym = code ? keysym(code) : 0;
+  return sym ? [sym, mods] : null;
+}
+
 function modifiers(e) {
   return (
     (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) |
@@ -131,8 +160,16 @@ export const SHORTCUTS = [
 const SHORTCUTS_NOTE =
   "Alt can also be Caps Lock. On a laptop without these keys: " +
   "Fn+↑/↓ is PgUp/PgDn, Fn+←/→ is Home/End and Fn+Backspace is Delete. " +
-  "Click on the view first to give it the keyboard. What the viewer " +
-  "prints (atom information, measurements) appears in its output.";
+  "Click on the view first to give it the keyboard, or click or tap a " +
+  "key in this list to press it. What the viewer prints (atom " +
+  "information, measurements) appears in its output.";
+
+// What "…" stands for between two keys of a row
+function keyRange(from, to) {
+  const all = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const a = all.indexOf(from), b = all.indexOf(to);
+  return a >= 0 && b > a ? all.slice(a, b + 1).split("") : [];
+}
 
 const SHORTCUTS_CSS = `
 .atomeye-help-backdrop { position: fixed; inset: 0; z-index: 2147483000;
@@ -164,10 +201,21 @@ const SHORTCUTS_CSS = `
   color: #fff; text-align: center;
   font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .atomeye-help p { margin: 4px 0 0; color: #999; font-size: 12px; }
+.atomeye-help kbd[data-key], .atomeye-help [data-range] { cursor: pointer;
+  -webkit-tap-highlight-color: transparent; user-select: none;
+  -webkit-user-select: none; }
+.atomeye-help kbd[data-key]:hover { border-color: #9ecbff; }
+.atomeye-help kbd[data-key]:active { background: #9ecbff; color: #111; }
+.atomeye-help [data-range] { color: #9ecbff; padding: 0 3px; }
+@media (pointer: coarse) {
+  .atomeye-help { font-size: 15px; }
+  .atomeye-help dl { gap: 7px 12px; }
+  .atomeye-help kbd { font-size: 14px; padding: 2px 8px; min-width: 1.3em; }
+}
 `;
 
 // Build the cheat sheet in the document (or shadow root) the canvas is in.
-function createHelp(canvas, onClose) {
+function createHelp(canvas, onClose, onKey) {
   const doc = canvas.ownerDocument;
   const root = canvas.getRootNode && canvas.getRootNode();
   const host = root && root !== doc && root.appendChild ? root : doc.body;
@@ -194,16 +242,47 @@ function createHelp(canvas, onClose) {
     const list = el("dl");
     for (const [keys, text] of entries) {
       const dt = el("dt");
-      keys.split("|").forEach((combo, i) => {
+      // the modifiers of the first alternative go with the others too:
+      // "Shift+↑|↓" is Shift+↑ and Shift+↓
+      const combos = keys.split("|");
+      const held = combos[0].split("+").slice(0, -1)
+        .filter((key) => MODIFIER_NAMES[key]);
+      const press = (key) => [...held, key].join("+");
+      combos.forEach((combo, i) => {
         if (i) dt.append(" ");
         combo.split("+").forEach((key, j) => {
           if (j) dt.append("+");
-          // "…" stands for the keys in between, and words are not keys
-          dt.append(key === "…" || /^(Drag|Right-drag|Right-click|Wheel|Touch)$/.test(key)
-            ? key : el("kbd", "", key));
+          if (key === "…") {
+            // the keys in between: ask which
+            const range = keyRange(
+              (combos[i - 1] || "").split("+").pop(), combos[i + 1]);
+            const dots = el("span", "", key);
+            if (range.length) {
+              dots.dataset.range = range.join("");
+              dots.dataset.held = held.join("+");
+            }
+            dt.append(dots);
+          } else if (/^(Drag|Right-drag|Right-click|Wheel|Touch)$/.test(key)) {
+            dt.append(key);  // words are not keys
+          } else {
+            const cap = el("kbd", "", key);
+            if (!MODIFIER_NAMES[key] && parseKey(press(key)))
+              cap.dataset.key = press(key);
+            dt.append(cap);
+          }
         });
       });
-      list.append(dt, el("dd", "", text));
+      // keys named in the description can be pressed as well
+      const dd = el("dd");
+      const named = /((?:(?:Shift|Ctrl|Alt)\+)+(?:Home|End|PgUp|PgDn|[A-Z0-9]\b)|\bF(?:1[0-2]|[1-9])\b|\bEnter\b)/;
+      text.split(named).forEach((piece, i) => {
+        if (i % 2 && parseKey(piece)) {
+          const cap = el("kbd", "", piece);
+          cap.dataset.key = piece;
+          dd.append(cap);
+        } else dd.append(piece);
+      });
+      list.append(dt, dd);
     }
     section.append(list);
     columns.append(section);
@@ -211,7 +290,19 @@ function createHelp(canvas, onClose) {
   panel.append(title, columns, el("p", "", SHORTCUTS_NOTE));
   backdrop.append(panel);
   backdrop.addEventListener("click", (e) => {
-    if (e.target === backdrop || e.target === close) onClose();
+    if (e.target === backdrop || e.target === close) return onClose();
+    const data = e.target.dataset || {};
+    let key = data.key;
+    if (data.range) {
+      const win = doc.defaultView;
+      const answer = win && win.prompt
+        ? win.prompt(`Which key (${data.range[0]} to ${data.range.slice(-1)})?`, "")
+        : null;
+      const chosen = (answer || "").trim().toUpperCase();
+      if (chosen.length !== 1 || !data.range.includes(chosen)) return;
+      key = (data.held ? data.held + "+" : "") + chosen;
+    }
+    if (key) onKey(key);
   });
   panel.addEventListener("keydown", (e) => {
     if (e.key === "Escape" || e.key === "?" || e.key === "F1") {
@@ -249,6 +340,13 @@ toggle_bond_mode
 //   prompt    (question, default) => answer, for commands that ask for
 //             an argument when started from the keyboard (default
 //             window.prompt)
+//   onKey     called with the name of each key pressed from the cheat
+//             sheet ("Shift+PgUp")
+//   onFile    (name, bytes) => ..., called with each file the viewer
+//             writes (capture_png and the like), which is then removed;
+//             without it they stay to be read with readFile()
+//   onStop    called with the reason when the viewer has stopped other
+//             than in load() or command(), which return it
 //   animate   run the frame loop with requestAnimationFrame (default: yes
 //             if there is a canvas); otherwise call step() yourself
 export async function createViewer(options = {}) {
@@ -257,24 +355,98 @@ export async function createViewer(options = {}) {
   let width = options.width || 600;
   let height = options.height || 450;
 
-  const core = await createAtomEyeCore({
-    print: onPrint,
-    printErr: onPrint,
-    atomeyePrompt:
-      options.prompt ||
-      ((question, answer) =>
-        typeof window !== "undefined" && window.prompt
-          ? window.prompt(question, answer)
-          : answer),
-  });
-  const runCommand = core.cwrap("atomeye_wasm_command", "string", ["string"]);
-  core.FS.mkdir(WORK);
-  core.FS.chdir(WORK);
-
   let started = false, destroyed = false, serial = 0, current = null;
   let shown = -1, raf = 0, context = null, image = null;
   let help = null;
   const listeners = [];
+
+  // The viewer itself. Like the desktop program, it gives up (exits) on
+  // what it cannot cope with, a file it cannot read above all; then
+  // another one is started, with the last configuration that was shown.
+  let core = null, runCommand = null;
+  let printed = [], good = null, restarting = null;
+  const print = (line) => {
+    if (/^program exited \(with status/.test(line)) return;
+    printed.push(line);
+    if (printed.length > 40) printed.shift();
+    onPrint(line);
+  };
+  async function boot() {
+    core = await createAtomEyeCore({
+      print,
+      printErr: print,
+      atomeyePrompt:
+        options.prompt ||
+        ((question, answer) =>
+          typeof window !== "undefined" && window.prompt
+            ? window.prompt(question, answer)
+            : answer),
+    });
+    runCommand = core.cwrap("atomeye_wasm_command", "string", ["string"]);
+    core.FS.mkdir(WORK);
+    core.FS.chdir(WORK);
+    current = null;
+    shown = -1;
+  }
+  await boot();
+
+  // The viewer has stopped: say why, and start another.
+  function stopped(e) {
+    started = false;
+    const line = [...printed].reverse().find((l) => /^error:/.test(l));
+    const message = (line
+      ? line.replace(/^error:\s*/, "")
+          .replace(/"\/work\/config\d+\.[^":]*(:\d+)?"/, "the file")
+      : String((e && e.message) || e)) || "AtomEye stopped";
+    if (!destroyed)
+      restarting = boot().then(() => {
+        restarting = null;
+        if (good && !destroyed) {
+          const { data, frame } = good;
+          try {
+            begin(writeConfig(data), frame);
+          } catch (err) {
+            good = null;
+          }
+        }
+      });
+    return message;
+  }
+
+  // Start the program with its first configuration.
+  function begin(path, frame) {
+    core._atomeye_wasm_resize(width, height);
+    const startup = typeof options.startup === "string"
+      ? options.startup : DEFAULT_STARTUP;
+    const args = ["-nostdin"];
+    if (startup.trim()) {
+      core.FS.writeFile(`${WORK}/startup`, startup.trim() + "\n");
+      args.push(`-f=${WORK}/startup`);
+    }
+    core.callMain([...args, `${path}:${frame}`]);
+    if (core._atomeye_wasm_step() < 0)
+      throw new Error("AtomEye could not read the configuration");
+    // the startup script runs a command per step: finish it before
+    // anything is shown
+    for (let i = startup.split("\n").length + 2; i > 0; i--)
+      core._atomeye_wasm_step();
+    started = true;
+    draw();
+  }
+
+  // Hand over the files the viewer has written since the last look.
+  function deliverFiles() {
+    if (!options.onFile) return;
+    for (const name of core.FS.readdir(WORK)) {
+      const path = `${WORK}/${name}`;
+      if (name === "." || name === ".." || name === "startup" ||
+          path === current || !core.FS.isFile(core.FS.stat(path).mode))
+        continue;
+      const bytes = core.FS.readFile(path);
+      core.FS.unlink(path);
+      options.onFile(name, bytes);
+    }
+  }
 
   function writeConfig(xyz) {
     const path = `${WORK}/config${serial++}.xyz`;
@@ -306,62 +478,87 @@ export async function createViewer(options = {}) {
     context.putImageData(image, 0, 0);
   }
 
-  const viewer = {
-    core,
+  function stepNow() {
+    const before = core._atomeye_wasm_frame();
+    core._atomeye_wasm_step();
+    draw();
+    deliverFiles();
+    return core._atomeye_wasm_frame() !== before;
+  }
 
-    // Show (a frame of) new extended XYZ text. Returns "" or an error.
+  const BUSY = "AtomEye is starting again; try in a moment";
+  const viewer = {
+    // the Emscripten module (another one after the viewer has stopped)
+    get core() { return core; },
+
+    // Resolves when the viewer can be used: at once, unless it is being
+    // started again after something it could not cope with.
+    get ready() { return restarting || Promise.resolve(); },
+
+    // Show (a frame of) new extended XYZ text. Returns "" or an error;
+    // after an error the viewer shows what it showed before, though it
+    // may have had to start again for that (see ready).
     load(xyz, frame = 0) {
-      const path = writeConfig(xyz);
-      if (!started) {
-        core._atomeye_wasm_resize(width, height);
-        const startup = typeof options.startup === "string"
-          ? options.startup : DEFAULT_STARTUP;
-        const args = ["-nostdin"];
-        if (startup.trim()) {
-          core.FS.writeFile(`${WORK}/startup`, startup.trim() + "\n");
-          args.push(`-f=${WORK}/startup`);
-        }
-        try {
-          core.callMain([...args, `${path}:${frame}`]);
-        } catch (e) {
-          return `AtomEye could not start: ${e.message || e}`;
-        }
-        if (core._atomeye_wasm_step() < 0)
-          return "AtomEye could not read the configuration";
-        // the startup script runs a command per step: finish it before
-        // anything is shown
-        for (let i = startup.split("\n").length + 2; i > 0; i--)
-          core._atomeye_wasm_step();
-        started = true;
-        draw();
-        return "";
+      if (restarting) return BUSY;
+      printed = [];
+      let message = "";
+      try {
+        const path = writeConfig(xyz);
+        if (started) {
+          message = runCommand(`load_config ${path}:${frame}`);
+          stepNow();
+        } else begin(path, frame);
+      } catch (e) {
+        return stopped(e);
       }
-      return viewer.command(`load_config ${path}:${frame}`);
+      if (!message) good = { data: xyz, frame };
+      return message;
     },
 
     // Show another frame of the text passed to load().
     frame(index) {
-      if (!started) return "nothing is loaded";
-      return viewer.command(`load_config ${current}:${index}`);
+      if (!started) return restarting ? BUSY : "nothing is loaded";
+      const message = viewer.command(`load_config ${current}:${index}`);
+      if (!message && good && started) good.frame = index;
+      return message;
     },
 
     // Run a command as if typed at AtomEye's prompt; returns "" or the
     // viewer's message (usually an error).
     command(line) {
-      if (!started) return "nothing is loaded";
-      const message = runCommand(line);
+      if (!started) return restarting ? BUSY : "nothing is loaded";
+      printed = [];
+      try {
+        const message = runCommand(line);
+        stepNow();
+        return message;
+      } catch (e) {
+        return stopped(e);
+      }
+    },
+
+    // Press a key, by the name it has in the cheat sheet: "B", "PgUp",
+    // "Shift+F3", "Alt+0". Returns whether there is such a key.
+    key(name) {
+      const parsed = started && parseKey(name);
+      if (!parsed) return false;
+      core._atomeye_wasm_key(parsed[0], parsed[1],
+        typeof performance !== "undefined" ? performance.now() : 0);
       viewer.step();
-      return message;
+      return true;
     },
 
     // Handle pending events and repaint if needed; returns whether a new
     // frame was shown. Called for you on every animation frame.
     step() {
       if (!started || destroyed) return false;
-      const before = core._atomeye_wasm_frame();
-      core._atomeye_wasm_step();
-      draw();
-      return core._atomeye_wasm_frame() !== before;
+      try {
+        return stepNow();
+      } catch (e) {
+        const message = stopped(e);
+        if (options.onStop) options.onStop(message);
+        return false;
+      }
     },
 
     resize(w, h) {
@@ -392,7 +589,11 @@ export async function createViewer(options = {}) {
     // The keyboard shortcuts cheat sheet, also shown by "?" on the canvas.
     showHelp() {
       if (!canvas || help) return;
-      help = createHelp(canvas, () => viewer.hideHelp());
+      help = createHelp(canvas, () => viewer.hideHelp(), (key) => {
+        // (first, so that the view has the keyboard if it asks something)
+        viewer.hideHelp();
+        if (viewer.key(key) && options.onKey) options.onKey(key);
+      });
     },
     hideHelp() {
       if (!help) return;

@@ -16,7 +16,7 @@ const stage = fs.mkdtempSync(path.join(build, "wasm-test-"));
 fs.copyFileSync(path.join(here, "atomeye.js"), path.join(stage, "atomeye.mjs"));
 fs.copyFileSync(path.join(build, "atomeye-core.mjs"),
                 path.join(stage, "atomeye-core.mjs"));
-const { createViewer, keysym } =
+const { createViewer, keysym, parseKey } =
   await import(url.pathToFileURL(path.join(stage, "atomeye.mjs")).href);
 
 let failures = 0;
@@ -142,6 +142,56 @@ check("still alive", viewer.command("rotate 1 0.2") === "" && drawn(viewer.pixel
   const custom = await createViewer({ xyz, width: 400, height: 300,
                                       startup: "change_bgcolor 0 0 0\n" });
   check("a startup script of one's own", custom.pixels()[0] === 0 && classic.pixels()[0] === 255);
+}
+
+// keys by name, as the cheat sheet presses them
+{
+  check("key names", String(parseKey("Shift+PgUp")) === "65365,1" &&
+        String(parseKey("Alt+3")) === "51,4" && String(parseKey("b")) === "98,0" &&
+        String(parseKey("Ctrl+Shift+↑")) === "65362,3" && String(parseKey("F10")) === "65479,0" &&
+        parseKey("Shift") === null && parseKey("Hyper+A") === null && parseKey("F13") === null);
+  const byKey = await createViewer({ xyz, width: 300, height: 200, startup: "" });
+  const byCommand = await createViewer({ xyz, width: 300, height: 200, startup: "" });
+  const before = byKey.pixels();
+  check("key() presses a key", byKey.key("B") && byKey.key("PgDn") && !byKey.key("nothing") &&
+        different(before, byKey.pixels()) > 500);
+  byCommand.command("toggle_bond_mode");
+  byCommand.command("change_atom_r_ratio_dec");
+  check("with the meaning it has on the keyboard",
+        different(byKey.pixels(), byCommand.pixels()) === 0);
+}
+
+// files the viewer writes are handed over
+{
+  const files = [];
+  const v = await createViewer({ xyz, width: 300, height: 200,
+                                 onFile: (name, bytes) => files.push([name, bytes]) });
+  v.command("capture_png shot.png");
+  for (let i = 0; i < 5; i++) v.step();
+  check("onFile gets a capture", files.length === 1 && files[0][0] === "shot.png" &&
+        files[0][1][1] === 0x50 && files[0][1].length > 500, `${files.length} file(s)`);
+  let gone = false;
+  try { v.readFile("shot.png"); } catch (e) { gone = true; }
+  check("which is then removed", gone && v.command("rotate 0 0.1") === "");
+}
+
+// a file it cannot read stops the viewer, as on the desktop: the reason
+// is returned and another one shows what was there before
+{
+  const v = await createViewer({ xyz, width: 300, height: 200, onPrint: () => {} });
+  v.frame(1);
+  v.command("rotate 0 0.3");
+  const message = v.load("this is not a configuration\n");
+  check("an unreadable file is reported", /no frames found in the file/.test(message), message);
+  check("the viewer is busy meanwhile", /starting again/.test(v.command("rotate 0 0.1")));
+  await v.ready;
+  const again = await createViewer({ xyz, frame: 1, width: 300, height: 200 });
+  check("then shows the last configuration and frame again",
+        different(v.pixels(), again.pixels()) === 0 && v.command("rotate 0 0.1") === "");
+  check("and can load another", v.load(xyz) === "");
+  let threw = "";
+  try { await createViewer({ xyz: "rubbish\n", onPrint: () => {} }); } catch (e) { threw = e.message; }
+  check("createViewer fails on an unreadable file", /no frames found/.test(threw), threw);
 }
 
 viewer.destroy();
