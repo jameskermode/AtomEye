@@ -259,7 +259,7 @@ static int remote_directory (void)
 /* Where the frame suffix of an Extended XYZ name starts, or its end */
 static char *remote_frame (char *name)
 {
-    char *p = strstr(name, ".xyz") ? Config_extxyz_frame_separator(name) : NULL;
+    char *p = Config_extxyz_name_end(name) ? Config_extxyz_frame_separator(name) : NULL;
     return (p ? p : name + strlen(name));
 } /* end remote_frame() */
 

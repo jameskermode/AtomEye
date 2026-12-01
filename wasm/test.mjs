@@ -209,6 +209,9 @@ check("still alive", viewer.command("rotate 1 0.2") === "" && drawn(viewer.pixel
         lines.some((l) => /Protein Data Bank/.test(l)) && different(fe, v.pixels()) > 1000);
   check("which has one frame", v.frame(0) === "" && /one frame/.test(v.frame(1)));
   check("and Extended XYZ again", v.load(xyz, 1) === "" && v.frame(0) === "");
+  // (as atomeye-serve and the application pass the name of the file on)
+  check("Extended XYZ named .extxyz, and its frames",
+        v.load(xyz, 1, "traj.extxyz") === "" && v.frame(0) === "" && v.frame(1) === "");
   check("counting frames", countFrames(xyz) === 2 && countFrames("") === 0 &&
         countFrames("rubbish\n") === 0 && countFrames("\n" + xyz.trimEnd()) === 2 &&
         countFrames("1\ncomment\nSi 0 0 0") === 1 && countFrames("3\ncomment\nSi 0 0 0\n") === 0);

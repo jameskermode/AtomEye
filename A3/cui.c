@@ -3022,7 +3022,7 @@ static bool proc_load_config(int iw, char *instr, char **outstr)
 #ifdef USE_P3D
     if (!p3dp_enabled) {
 #endif
-      if (!strstr(config_fname, ".xyz")) {
+      if (!Config_extxyz_name_end(config_fname)) {
     if (!Fexists(config_fname)) {
         if (AX_display[iw])
             printf("\n** %s: **\n** There is no such file! **\n", config_fname);
@@ -3176,7 +3176,7 @@ static bool proc_load_config_advance(int iw, char *instr, char **outstr)
     /* a copy of a file elsewhere is fetched again */
     if (instr && strstr(instr, "reload"))
         Remote_refresh(config_fname);
-    if (strstr(config_fname, ".xyz")) {
+    if (Config_extxyz_name_end(config_fname)) {
       // Remove trailing frame number from current filename 
       // and append instruction "forward", "backward", "first" or "last"
       strcpy (buf, config_fname);
@@ -3232,7 +3232,7 @@ static struct {
 /* where the frame of an Extended XYZ name starts, or its end */
 static char *watch_frame(char *name)
 {
-    char *p = strstr(name, ".xyz") ? Config_extxyz_frame_separator(name) : NULL;
+    char *p = Config_extxyz_name_end(name) ? Config_extxyz_frame_separator(name) : NULL;
     return p ? p : name + strlen(name);
 }
 
@@ -3241,7 +3241,7 @@ static bool watch_stat(char *name, long long *size, long long *mtime)
 {
     struct stat st;
     strcpy(name, config_fname);
-    if (strstr(name, ".xyz")) *watch_frame(name) = 0;
+    if (Config_extxyz_name_end(name)) *watch_frame(name) = 0;
     else Numerically_sorted_glob_last(name);
     if (stat(name, &st) != 0) return FALSE;
     *size = (long long) st.st_size;
@@ -4650,7 +4650,7 @@ static bool cui_treatevent_files(int iw)
     if (watch_changed(iw)) {
         outstr = NULL;
         printf("\nwatch: there is something new\n");
-        if (strstr(config_fname, ".xyz")) {
+        if (Config_extxyz_name_end(config_fname)) {
             strcpy(name, config_fname);
             *watch_frame(name) = 0;
             strcat(name, ":last");
@@ -5624,7 +5624,7 @@ int atomeyelib_init(int argc, char *argv[], Atomeyelib_atoms *data)
 #ifdef USE_P3D
     if (!p3dp_enabled) {
 #endif
-      if (!strstr(config_fname, ".xyz")) {
+      if (!Config_extxyz_name_end(config_fname)) {
     if (!Fexists(config_fname))
     {
         pr ("\n** %s: **\n", config_fname);

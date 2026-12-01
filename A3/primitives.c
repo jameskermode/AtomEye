@@ -743,7 +743,8 @@ void Config_to_3D_Bonds_after_load (int iw)
     /* ("traj.xyz:3" and every other frame of it: "traj.usr") */
     snprintf (fname, sizeof(fname)-4, "%s", fbasename);
     if ((p = Config_extxyz_frame_separator(fname))) *p = EOS;
-    if ((p = strstr(fname, ".xyz")) && (p[4] == EOS)) *p = EOS;
+    if ((p = Config_extxyz_name_end(fname)) && (*p == EOS))
+        *strrchr(fname, '.') = EOS;
     strcat (fname, ".usr");
     if (Fexists(fname) && !temporary_disable_bond)
         load_atom_color_from_file (iw, fname);

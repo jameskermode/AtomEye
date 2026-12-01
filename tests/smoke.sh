@@ -40,4 +40,17 @@ printf 'capture_png crlf.png\nquit\n' > crlf.script
 grep -q 'reading from "crlf.xyz" frame 1 of 2' crlf.log
 grep -q 'got 64 atoms' crlf.log
 test -s crlf.png
+
+# ".extxyz" is Extended XYZ too: a frame by number, and stepping frames
+cp si.xyz traj.extxyz
+printf 'load_config_backward\ncapture_png ext0.png\nload_config_last\nquit\n' > ext.script
+"$A" -nowindow -f=ext.script traj.extxyz:1 < /dev/null > ext.log 2>&1 || { cat ext.log; exit 1; }
+grep -q 'reading from "traj.extxyz" frame 1 of 2' ext.log
+grep -q 'reading from "traj.extxyz" frame 0 of 2' ext.log
+test "$(grep -c 'reading from "traj.extxyz" frame 1 of 2' ext.log)" = 2
+test -s ext0.png
+# and opened without a frame, the next one can be stepped to
+printf 'load_config_forward\nquit\n' > ext2.script
+"$A" -nowindow -f=ext2.script traj.extxyz < /dev/null > ext2.log 2>&1 || { cat ext2.log; exit 1; }
+grep -q 'reading from "traj.extxyz" frame 1 of 2' ext2.log
 echo "smoke test passed"

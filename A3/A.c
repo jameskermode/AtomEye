@@ -1070,7 +1070,7 @@ int main (int argc, char *argv[])
 #endif
 #ifdef HAVE_EXTXYZ
       /* Extended XYZ names may carry a ":frame" suffix; Extxyz.c checks */
-      if (!strstr(config_fname, ".xyz")) {
+      if (!Config_extxyz_name_end(config_fname)) {
 #endif
     if (!Fexists(config_fname))
     {
