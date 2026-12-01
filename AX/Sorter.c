@@ -136,220 +136,18 @@ void AX_VRearrange (int N, AX_Float x[], int idx[])
 } /* end AX_VRearrange() */
 
 
-#define MAXTHRESH  2
-#define PUSH(low,high)  ((*(top++))=(low),(*(top++))=(high))
-#define	POP(low,high)   (high=(*(--top)),low=(*(--top)))
-/* modified from /usr/local/src/glibc-2.1.2/stdlib/qsort.c */
-void AX_qsort_glibc (int N, AX_Float x[], int idx[], int option)
+/* index sort: see Scalar/IndexSort.h */
+#define AX_INDEX_SORT_KEY(x,i) ((x)[i])
+INDEXSORT_DEFINE (AX_index_sort_range, AX_Float, AX_Float, AX_INDEX_SORT_KEY)
+#undef AX_INDEX_SORT_KEY
+
+/* arrange idx[0..N-1] so that x[idx[i]] does not decrease */
+void AX_index_sort (int N, AX_Float x[], int idx[], int option)
 {
-    register int tmp, pivot;
-    register int *base_ptr=idx, *left_ptr, *right_ptr;
-    int **top, *lo, *hi, *mid, *tmp_ptr, *end_ptr,
-	*run_ptr, *thresh, *trav;
-    int *stack[32*sizeof(unsigned long)];
-    if (option==AX_USE_NEW_IDX) AX_Sequentially_index(N,idx);
-    if (N > MAXTHRESH)
-    {
-        lo = idx;
-        hi = &lo[N-1];
-        top = stack + 2;
-        while (stack < top)
-        {
-            mid = lo + ((hi - lo) >> 1);
-            if (x[*mid] < x[*lo]) SWAP(*mid, *lo, tmp);
-            if (x[*hi] < x[*mid]) SWAP(*mid, *hi, tmp);
-	    else goto jump_over;
-            if (x[*mid] < x[*lo]) SWAP(*mid, *lo, tmp);
-        jump_over:;
-            pivot = *mid;
-            left_ptr  = lo + 1;
-            right_ptr = hi - 1;
-            do
-            {
-                while (x[pivot] < x[*right_ptr]) right_ptr--;
-                while (x[*left_ptr] < x[pivot])  left_ptr++;
-                if (left_ptr <= right_ptr)
-                {
-		    tmp = *left_ptr;
-		    *(left_ptr++) = *right_ptr;
-		    *(right_ptr--) = tmp;
-                }
-            } while (left_ptr <= right_ptr);
-            if ((right_ptr - lo) <= MAXTHRESH)
-            {
-                if ((hi - left_ptr) <= MAXTHRESH)
-		    POP(lo, hi);
-                else lo = left_ptr;
-            }
-            else if ( (hi - left_ptr) <= MAXTHRESH)
-		hi = right_ptr;
-            else if ((right_ptr - lo) > (hi - left_ptr))
-            {
-                PUSH(lo, right_ptr);
-                lo = left_ptr;
-            }
-            else
-            {
-                PUSH(left_ptr, hi);
-                hi = right_ptr;
-            }
-        }
-    }
-    end_ptr = &idx[N-1];
-    tmp_ptr = base_ptr;
-    thresh = MIN(end_ptr, base_ptr+MAXTHRESH);
-    for (run_ptr = tmp_ptr+1; run_ptr <= thresh; run_ptr++)
-	if (x[*run_ptr] < x[*tmp_ptr]) tmp_ptr = run_ptr;
-    if (tmp_ptr != base_ptr) SWAP(*tmp_ptr, *base_ptr, tmp);
-    run_ptr = base_ptr+1;
-    while (++run_ptr <= end_ptr)
-    {
-	tmp_ptr = run_ptr-1;
-	while ( x[*run_ptr] < x[*tmp_ptr] ) tmp_ptr--;
-	tmp_ptr++;
-	if (tmp_ptr != run_ptr)
-	{
-	    trav = run_ptr+1;
-	    while (--trav >= run_ptr)
-	    {
-		tmp = *trav;
-		for (hi = lo = trav; --lo >= tmp_ptr; hi = lo)
-		    *hi = *lo;
-		*hi = tmp;
-	    }
-	}
-    }
-}
-#undef POP
-#undef PUSH
-#undef MAXTHRESH
-/* end AX_qsort_glibc() */
-
-
-#define QUICKSORT_M  7
-void AX_qsort_numerical_recipes (int N, AX_Float x[], int idx[], int option)
-{
-    register int i, j, tmp;
-    int idxt, ir=N, k, l=1, jstack=0;
-    int istack[128];
-    register AX_Float a;
-    if (option==AX_USE_NEW_IDX) AX_Sequentially_index(N,idx);
-    idx--;
-    for (;;)
-    {
-	if (ir-l < QUICKSORT_M)
-	{
-	    for (j=l+1; j<=ir; j++)
-	    {
-		idxt = idx[j];
-		a = x[idxt];
-		for (i=j-1; i>=l; i--)
-		{
-		    if (x[idx[i]] <= a) break;
-		    idx[i+1]=idx[i];
-		}
-		idx[i+1]=idxt;
-	    }
-	    if (jstack == 0) break;
-	    ir = istack[jstack--];
-	    l = istack[jstack--];
-	}
-	else
-	{
-	    k = (l+ir) >> 1;
-	    SWAP(idx[k],idx[l+1],tmp);
-	    if (x[idx[l]] > x[idx[ir]]) SWAP(idx[l],idx[ir],tmp);
-	    if (x[idx[l+1]] > x[idx[ir]]) SWAP(idx[l+1],idx[ir],tmp);
-	    if (x[idx[l]] > x[idx[l+1]]) SWAP(idx[l],idx[l+1],tmp);
-	    i = l+1;
-	    j = ir;
-	    idxt = idx[l+1];
-	    a = x[idxt];
-	    for (;;)
-	    {
-		do i++; while (x[idx[i]] < a);
-		do j--; while (x[idx[j]] > a);
-		if (j < i) break;
-		SWAP (idx[i],idx[j],tmp);
-	    }
-	    idx[l+1]=idx[j];
-	    idx[j]=idxt;
-	    jstack += 2;
-	    if (ir-i+1 >= j-l)
-	    {
-		istack[jstack] = ir;
-		istack[jstack-1] = i;
-		ir = j-1;
-	    }
-	    else
-	    {
-		istack[jstack] = j-1;
-		istack[jstack-1] = l;
-		l = i;
-	    }
-	}
-    }
-} /* end AX_qsort_numerical_recipes() */
-#undef QUICKSORT_M
-
-
-/* http://www.ontek.com/mikey/flogger.tar.uu */
-#define ensure(i,j,tmp) if (msort_Lee_x[i]>msort_Lee_x[j]) SWAP(i,j,tmp);
-static void msort_Lee_mergeIt
-(int N, AX_Float *msort_Lee_x, int *msort_Lee_swap, int idx[])
-{
-    register int split, tmp;
-    register int *a, *b, *c, *d;
-    if (N <= 4)
-    {
-	if (N == 4)
-	{
-	    ensure(idx[0],idx[1],tmp);
-	    ensure(idx[1],idx[2],tmp);
-	    ensure(idx[2],idx[3],tmp);
-	    ensure(idx[0],idx[1],tmp);
-	    ensure(idx[1],idx[2],tmp);
-	    ensure(idx[0],idx[1],tmp);
-	    goto exit;
-	}
-	if (N == 3)
-	{
-	    ensure(idx[0],idx[1],tmp);
-	    ensure(idx[1],idx[2],tmp);
-	    ensure(idx[0],idx[1],tmp);
-	    goto exit;
-	}
-	if (N == 2) ensure(idx[0],idx[1],tmp);
-	goto exit;
-    }
-    split = (N + 1) >> 1;
-    msort_Lee_mergeIt (split, msort_Lee_x, msort_Lee_swap, idx);
-    msort_Lee_mergeIt (N-split, msort_Lee_x, msort_Lee_swap, idx+split);
-    if (msort_Lee_x[idx[split]] >= msort_Lee_x[idx[split-1]]) goto exit;
-    a = idx;
-    b = idx + split;
-    c = msort_Lee_swap;
-    while (a < idx + split)
-	if ( (b >= idx + N) || (msort_Lee_x[*a] <= msort_Lee_x[*b]) )
-	    *(c++) = *(a++);
-	else
-	    *(c++) = *(b++);
-    d = msort_Lee_swap;
-  loop:
-    REPEAT256( if (d==c) goto exit; *(idx++) = *(d++); );
-    goto loop;
-  exit:
-    return;
-} /* end msort_Lee_mergeIt() */
-
-void AX_msort_Lee (int N, AX_Float x[], int idx[], int option)
-{
-    int *msort_Lee_swap = AXImem(N);
     if (option==AX_USE_NEW_IDX) AX_Sequentially_index (N, idx);
-    msort_Lee_mergeIt (N, x, msort_Lee_swap, idx);
-    AXFREE(msort_Lee_swap);
+    AX_index_sort_range (x, idx, 0, N-1);
     return;
-} /* end AX_msort_Lee() */
+} /* end AX_index_sort() */
 
 
 /* very fast index sort of four numbers in fastsort_x */
@@ -641,7 +439,7 @@ void AX_msort_Ju (int N, AX_Float x[], int idx[], int option)
     if (option==AX_USE_NEW_IDX) AX_Sequentially_index (N, idx);
     for ( a = idx; a < idx+N/BASIC*BASIC; a+=BASIC ) fastsort256 (x, a);
     /* mop up the rest with a reasonable sorter */
-    if (a != idx+N) AX_qsort_numerical_recipes(idx+N-a, x, a, AX_USE_OLD_IDX);
+    if (a != idx+N) AX_index_sort (idx+N-a, x, a, AX_USE_OLD_IDX);
     cell = BASIC;
     while ( cell < N )
     {
@@ -683,9 +481,7 @@ int main(int argc, char *argv[])
 	char *name;
 	void (*fun) (int M, AX_Float x[], int idx[], int option);
     } funs[] = {
-        {"glibc qsort", &AX_qsort_glibc},
-        {"numerical recipes qsort", &AX_qsort_numerical_recipes},
-        {"recursive mergesort by Michael E. Lee", &AX_msort_Lee},
+        {"quicksort", &AX_index_sort},
         {"non-recursive mergesort by Ju Li", &AX_msort_Ju},
     };
     static AX_Float x[N];

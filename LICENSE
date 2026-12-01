@@ -1,0 +1,45 @@
+MIT License
+
+Copyright (c) 1999-2006 Ju Li
+Copyright (c) 2004-2005 Futoshi Shimizu
+Copyright (c) 2009-2026 James Kermode and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-------------------------------------------------------------------------------
+
+Parts with their own terms:
+
+- extxyz/ (a git submodule) is the libAtoms Extended XYZ library, MIT
+  licensed: see extxyz/LICENSE. It contains libcleri, also MIT licensed: see
+  extxyz/libcleri/LICENSE.md.
+- AX/AXkeysym.h is generated from keysymdef.h of the X11 protocol headers,
+  (c) The Open Group and Digital Equipment Corporation, under the MIT/X11
+  licence.
+- A3/help_font.h is generated from the X Window System's "fixed" 7x13 font,
+  which is in the public domain.
+- The directories named Notes and Bugs hold reference material collected
+  while AtomEye was written, some of it by other people. They are not part
+  of the program, are not covered by the licence above, and are left out of
+  source distributions.
+
+Binary distributions (wheels, bundles, the macOS application) also contain
+libraries that AtomEye links to, each under its own licence: libpng, libjpeg
+or libjpeg-turbo, zlib, PCRE2, and depending on the build libedit, LAPACK and
+BLAS, SDL3 and the X11 client libraries.

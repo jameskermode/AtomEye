@@ -2340,7 +2340,7 @@ int main (int argc, char *argv[])
             value[i] = s[3*i+1] * 1e6 + s[3*i+2] * 1e3 + s[3*i];
             j++;
         }
-    qsort_numerical_recipes (j,value,idx,USE_OLD_IDX);
+    index_sort (j,value,idx,USE_OLD_IDX);
     printf ("Number of atoms in the new unit cell = %d\n", j);
     for (i=0; i<j; i++)
     {

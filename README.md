@@ -1,9 +1,12 @@
 # AtomEye
 
 AtomEye is a fast viewer for atomistic configurations and trajectories,
-written by [Ju Li](http://li.mit.edu/Archive/Graphics/A/). It draws
-large configurations as shaded spheres with its own software renderer,
-and is driven by the mouse, the keyboard, typed commands or scripts.
+written by [Ju Li](http://li.mit.edu/Archive/Graphics/A/), with the
+scripting interface and parallel rendering of AtomEye 3 by Futoshi
+Shimizu. It draws large configurations as shaded spheres with its own
+software renderer, and is driven by the mouse, the keyboard, typed
+commands or scripts. If you use it in published work, please cite
+J. Li, [Modelling Simul. Mater. Sci. Eng. 11 (2003) 173](https://doi.org/10.1088/0965-0393/11/2/305).
 
 This fork brings it up to date. It adds Extended XYZ files, a Python
 interface that works with [ASE](https://ase-lib.org), native windows on
@@ -18,9 +21,15 @@ runs in a web browser and in marimo and Jupyter notebooks.
 
 ## Download
 
-Pre-releases for testing are on the
+The viewer with its Python module is on [PyPI](https://pypi.org/project/atomeye/),
+for Linux and macOS (Apple silicon), and so is the notebook widget, for
+any platform:
+
+    pip install atomeye
+    pip install atomeye-widget
+
+The same wheels, and the viewer for use without Python, are on the
 [releases page](https://github.com/jameskermode/AtomEye/releases).
-Nothing is on PyPI yet.
 
 | You want | Download | Then |
 | --- | --- | --- |
@@ -28,8 +37,8 @@ Nothing is on PyPI yet.
 | The viewer on Linux, Wayland without X11 | `atomeye-linux-sdl3-x86_64.tar.gz` or `-aarch64` | unpack; `./A example.xyz` |
 | The viewer on Windows | `atomeye-windows-x86_64.zip` | unpack; `A.exe example.xyz` in a terminal. `atomeye-register.cmd` adds AtomEye to "Open with" for `.xyz`, `.extxyz`, `.cfg` and `.pdb` files |
 | The viewer on macOS (Apple silicon) as an application | `AtomEye-macos-arm64.zip` | unpack; double-click a configuration and choose AtomEye, or drop one on the icon or the window |
-| The viewer and Python module, Linux or macOS (Apple silicon) | the `atomeye-…whl` for your Python and platform | `pip install <file>.whl` |
-| The notebook widget, any platform | `atomeye_widget-…-py3-none-any.whl` | `pip install <file>.whl` |
+| The viewer and Python module, Linux or macOS (Apple silicon) | nothing: `pip install atomeye` (or the `atomeye-…whl` for your Python and platform) | `atomeye example.xyz` |
+| The notebook widget, any platform | nothing: `pip install atomeye-widget` | `from atomeye_widget import AtomEyeWidget` |
 
 The Linux bundles need glibc 2.28 or later and carry their other
 libraries with them (the X11 one uses the system's libX11 and libXext).
@@ -97,7 +106,7 @@ printed.
 
 ## Python and ASE
 
-The `atomeye` package (in the wheels, or `pip install .` from the source)
+The `atomeye` package (`pip install atomeye`, or `pip install .` from the source)
 contains the viewer, an `atomeye` command that runs it, and a Python
 module. It registers itself as an ASE viewer:
 
@@ -146,7 +155,10 @@ WASM notebooks) and Jupyter:
     w.frame = 5
     w.run_command("aux_property_coloring 0")
 
-It is also an ASE viewer: `view(atoms, viewer="atomeye_widget")`. See
+Install it with `pip install atomeye-widget`; in a notebook that runs
+in the browser itself (marimo WASM, JupyterLite), with
+`micropip.install("atomeye-widget")`. It is also an ASE viewer:
+`view(atoms, viewer="atomeye_widget")`. See
 [`wasm/python/README.md`](wasm/python/README.md), and
 [`wasm/README.md`](wasm/README.md) for the WebAssembly build and for
 using the viewer in a web page of your own.
@@ -401,17 +413,27 @@ the first two: they run the `ssh` and `curl` programs of the computer.
 
 ## Credits and licence
 
-AtomEye is by Ju Li: J. Li, "AtomEye: an efficient atomistic
-configuration viewer", Modelling Simul. Mater. Sci. Eng. 11 (2003) 173.
-Please cite it if you use AtomEye in published work. The scripting
-interface and parallel rendering of AtomEye 3 are by Futoshi Shimizu.
+AtomEye was designed and written by Ju Li: the viewer, its software
+renderer (the AX library) and the libraries under them. Please cite
+
+> J. Li, "AtomEye: an efficient atomistic configuration viewer",
+> Modelling Simul. Mater. Sci. Eng. 11 (2003) 173,
+> [doi:10.1088/0965-0393/11/2/305](https://doi.org/10.1088/0965-0393/11/2/305)
+
+if you use AtomEye in published work. The scripting interface (typed
+commands, scripts, key bindings) and the parallel rendering of AtomEye 3
+are by Futoshi Shimizu (2004-2005). Their manuals are in `doc/`, and the
+original distribution is at <http://li.mit.edu/Archive/Graphics/A/>.
 
 The Extended XYZ and Python support and the ports to current systems
 and to the browser are by James Kermode, with contributions from
 others; see the commit history.
 
-The original code carries no licence statement. It is redistributed here
-with Ju Li's permission, and an open-source licence is being arranged.
-The bundled [extxyz](https://github.com/libAtoms/extxyz) library is MIT
-licensed, and the font of the keyboard shortcuts list is the public
-domain X11 "fixed" font.
+AtomEye is distributed under the MIT licence, with the permission of
+Ju Li, given also on behalf of Futoshi Shimizu:
+see [`LICENSE`](LICENSE), which also lists the parts with terms of their
+own. The bundled [extxyz](https://github.com/libAtoms/extxyz) library is
+MIT licensed too, and the font of the keyboard shortcuts list is the
+public domain X11 "fixed" font. The `Notes` and `Bugs` directories are
+reference material from the original source, not part of the program and
+not covered by the licence.

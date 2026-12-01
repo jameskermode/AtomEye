@@ -1,8 +1,9 @@
 name: wheels
 
 # Builds binary wheels with cibuildwheel (configured in pyproject.toml) and
-# uploads them as workflow artifacts, and to the GitHub release when run for
-# a version tag. Nothing is published on PyPI.
+# the source distribution, and uploads them as workflow artifacts. When run
+# for a version tag they are also attached to the GitHub release and
+# published on PyPI as the project "atomeye" (the "pypi" job, below).
 on:
   push:
     branches: [master]
@@ -93,6 +94,79 @@ jobs:
         run: |
           sh .github/release.sh wheelhouse/*.whl $(ls *.tar.gz 2>/dev/null)
 
+  # The source distribution: what `meson dist` makes of the git tree, with
+  # the extxyz submodule inside it and without the Notes directories (see
+  # .gitattributes). It is then built and tested as pip would for a
+  # platform that has no wheel.
+  sdist:
+    name: source distribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libpng-dev libjpeg-dev libpcre2-dev
+          python -m pip install build twine ase
+      - name: Build the source distribution
+        run: python -m build --sdist -Csetup-args=-Dwindow_system=none -Csetup-args=-Dline_editor=none
+      - name: Check its contents and metadata
+        run: |
+          ls -l dist
+          tar tzf dist/*.tar.gz > contents.txt
+          grep -q '/LICENSE$' contents.txt
+          grep -q '/extxyz/libextxyz/extxyz.c$' contents.txt
+          grep -q '/extxyz/libcleri/src/cleri.c$' contents.txt
+          ! grep -E '/(Notes|Bugs)/' contents.txt
+          python -m twine check --strict dist/*.tar.gz
+      - name: Install from it and test
+        run: |
+          python -m pip install dist/*.tar.gz -Csetup-args=-Dwindow_system=none -Csetup-args=-Dline_editor=none
+          cd tests && python test_process.py && python test_ase.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  # https://pypi.org/project/atomeye/ - on a version tag only, once every
+  # wheel and the source distribution have been built and tested. No token
+  # is stored: PyPI trusts this workflow and its "pypi" environment
+  # ("trusted publishing"; set up under the project's Publishing settings
+  # on pypi.org, with owner jameskermode, repository AtomEye, workflow
+  # wheels.yml and environment pypi). A version can be uploaded only once.
+  pypi:
+    name: Publish on PyPI
+    needs: [wheels, sdist]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/atomeye/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: wheels-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v7
+        with:
+          name: sdist
+          path: dist
+      - name: Check that the tag is the version being published
+        run: |
+          ls -l dist
+          ls dist/atomeye-"${GITHUB_REF_NAME#v}".tar.gz
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
   # The viewer on its own with the SDL3 backend, which runs on Wayland
   # without X11 (and on X11 too). Built like the wheels, in a manylinux
   # container, with SDL3 compiled from source there; only the standalone
@@ -120,7 +194,7 @@ jobs:
           CIBW_BUILD: "cp313-manylinux_*"
           CIBW_BEFORE_ALL_LINUX: "sh {project}/tools/manylinux_sdl3.sh"
           CIBW_ENVIRONMENT_LINUX: "PKG_CONFIG_PATH=/usr/local/lib64/pkgconfig"
-          CIBW_CONFIG_SETTINGS_LINUX: "setup-args=-Dwindow_system=sdl3 setup-args=-Dline_editor=libedit"
+          CIBW_CONFIG_SETTINGS_LINUX: "setup-args=-Dwindow_system=sdl3 setup-args=-Dline_editor=libedit setup-args=-Dgsl=disabled"
         run: python -m cibuildwheel --output-dir wheelhouse
       - name: Standalone viewer bundle
         run: |

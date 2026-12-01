@@ -13,6 +13,9 @@ without the compiled ``atomeye`` package or a display on the server::
 
 The mouse and the keyboard work in the widget as they do in AtomEye on
 the desktop; click on it first to give it the keyboard.
+
+AtomEye is by Ju Li, with the scripting interface of AtomEye 3 by
+Futoshi Shimizu: J. Li, Modelling Simul. Mater. Sci. Eng. 11 (2003) 173.
 """
 
 import pathlib
@@ -21,7 +24,8 @@ from io import StringIO
 import anywidget
 import traitlets
 
-__version__ = "0.1.0a3"
+# the version of AtomEye (meson.build) whose viewer is in static/widget.js
+__version__ = "3.1.0"
 __all__ = ["AtomEyeWidget", "to_extxyz", "view_atomeye_widget"]
 
 _STATIC = pathlib.Path(__file__).parent / "static"

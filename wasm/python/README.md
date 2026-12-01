@@ -7,6 +7,12 @@ display and no server-side rendering: it works in
 [marimo](https://marimo.io) (including WASM notebooks), Jupyter and
 anywhere else [anywidget](https://anywidget.dev) does.
 
+    pip install atomeye-widget
+
+It is a pure Python package, so in a notebook that runs in the browser
+(marimo WASM, JupyterLite, Pyodide) `micropip.install("atomeye-widget")`
+installs it too.
+
 ```python
 from ase.build import bulk
 from atomeye_widget import AtomEyeWidget
@@ -45,3 +51,14 @@ runs in your browser at <https://jameskermode.github.io/AtomEye/>.
 
 The JavaScript bundle `atomeye_widget/static/widget.js` is built from the
 C sources with Emscripten: see `wasm/README.md` in the source tree.
+
+## Credits and licence
+
+AtomEye was written by Ju Li, with the scripting interface of AtomEye 3
+by Futoshi Shimizu. If you use it in published work, please cite
+J. Li, "AtomEye: an efficient atomistic configuration viewer",
+Modelling Simul. Mater. Sci. Eng. 11 (2003) 173,
+[doi:10.1088/0965-0393/11/2/305](https://doi.org/10.1088/0965-0393/11/2/305).
+The port to the browser and this widget are by James Kermode.
+
+MIT licence, with the permission of the original authors: see `LICENSE`.

@@ -2754,7 +2754,7 @@ bool AX_PolygonHorizontalCut (AX_Polygon *p, AX_Float y, AX_Cut *c)
                     (p->Vertex[j].x - p->Vertex[i].x) /
                     (p->Vertex[j].y - p->Vertex[i].y);
         }
-    AX_qsort_glibc (nCross, Cross, idx, AX_USE_NEW_IDX);
+    AX_index_sort (nCross, Cross, idx, AX_USE_NEW_IDX);
     c->y = y;
     c->l = Cross[idx[0]];
     c->r = Cross[idx[nCross-1]];
@@ -2771,7 +2771,7 @@ void AX_PolygonScan (AX_Polygon *p, AX_AP *aop, AX_BP *bop)
     AX_clearaop();
     AX_clearbop();
     for (i=0; i<p->nVertex; i++) cuty[i] = p->Vertex[i].y;
-    AX_qsort_glibc (p->nVertex, cuty, idx, AX_USE_NEW_IDX);
+    AX_index_sort (p->nVertex, cuty, idx, AX_USE_NEW_IDX);
     prevy = cuty[idx[0]] - 1;
     t->ncut = 0;
     for (i=0; i<p->nVertex; i++)

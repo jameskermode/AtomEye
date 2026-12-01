@@ -482,7 +482,7 @@ void p3dp_AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
     REALLOC(AX_3D_Cylinders_Zdet, C->power, C->n_power, AX_3D_Cylinder_Power);
     REALLOC(AX_3D_Cylinders_Zdet, C->cylinder, C->n_power, AX_3D_Cylinder *);
     REALLOC(AX_3D_Cylinders_Zdet, C->idx, C->n_power, int);
-    AX_qsort_numerical_recipes(C->n_power, C->vz, C->idx, AX_USE_NEW_IDX);
+    AX_index_sort(C->n_power, C->vz, C->idx, AX_USE_NEW_IDX);
     Free (C->vz);
     return;
 } /* end AX_3D_Cylinders_Zdet() */

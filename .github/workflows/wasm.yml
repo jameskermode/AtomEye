@@ -32,7 +32,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libpng-dev libjpeg-dev libpcre2-dev
           pip install meson ninja pyleri pillow playwright build pytest \
-            anywidget numpy ase
+            anywidget numpy ase twine
       - name: Install the Emscripten SDK
         run: |
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
@@ -56,10 +56,18 @@ jobs:
         run: python wasm/test_browser.py build-wasm
       - name: Build and test the widget package
         run: |
-          python -m build --wheel wasm/python
+          # the source distribution, and the wheel from it: so both hold
+          # the bundle built above
+          python -m build wasm/python
+          python -m twine check --strict wasm/python/dist/*
           pip install wasm/python/dist/*.whl
           cd wasm/python/tests && python -m pytest -v -rs .
           unzip -l ../dist/*.whl | grep -q 'atomeye_widget/static/widget.js'
+          unzip -l ../dist/*.whl | grep -q 'licenses/LICENSE'
+          tar tzf ../dist/*.tar.gz | grep -q 'atomeye_widget/static/widget.js'
+          # one tag releases the viewer and the widget, at the same version
+          viewer=$(sed -n "s/^ *version: '\(.*\)',$/\1/p" ../../../meson.build)
+          ls ../dist/atomeye_widget-"$viewer"-py3-none-any.whl
       # The marimo example as a static site: Python itself (Pyodide), ASE
       # and the widget, installed from the wheel next to the notebook, all
       # run in the visitor's browser.
@@ -114,6 +122,11 @@ jobs:
             build-wasm/atomeye-core.mjs
             wasm/python/dist/*.whl
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: widget-dist
+          path: wasm/python/dist/*
+          if-no-files-found: error
       # On a version tag, the files are attached to the GitHub release of
       # that name (whichever workflow gets there first creates it).
       - name: Attach to the GitHub release
@@ -123,6 +136,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sh .github/release.sh wasm/python/dist/*.whl build-wasm/atomeye-core.mjs
+
+  # https://pypi.org/project/atomeye-widget/ - on a version tag only. The
+  # wheel is pure Python (py3-none-any; the WebAssembly in it is run by the
+  # browser, not by Python), which is what micropip installs in Pyodide, so
+  # no Emscripten platform wheel is needed. Trusted publishing, as for
+  # atomeye in the wheels workflow: the publisher registered on pypi.org is
+  # owner jameskermode, repository AtomEye, workflow wasm.yml, environment
+  # pypi.
+  pypi:
+    name: Publish the widget on PyPI
+    needs: wasm
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/atomeye-widget/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: widget-dist
+          path: dist
+      - name: Check that the tag is the version being published
+        run: |
+          ls -l dist
+          ls dist/atomeye_widget-"${GITHUB_REF_NAME#v}".tar.gz
+      - uses: pypa/gh-action-pypi-publish@release/v1
 
   # https://jameskermode.github.io/AtomEye/
   pages:

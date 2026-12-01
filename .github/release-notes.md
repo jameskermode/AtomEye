@@ -1,4 +1,7 @@
-Builds for trying AtomEye out. Nothing here is on PyPI.
+AtomEye is by Ju Li, with the scripting interface of AtomEye 3 by Futoshi
+Shimizu; with their permission it is now distributed under the MIT
+licence. The viewer with its Python module and the notebook widget are
+also on PyPI: `pip install atomeye` and `pip install atomeye-widget`.
 
 | You want | Download | Then |
 | --- | --- | --- |
@@ -6,8 +9,8 @@ Builds for trying AtomEye out. Nothing here is on PyPI.
 | The viewer on Linux with Wayland, without X11 | `atomeye-linux-sdl3-x86_64.tar.gz` or `atomeye-linux-sdl3-aarch64.tar.gz` | unpack; `./A example.xyz`. Needs glibc 2.28 or later. Uses Wayland if there is a Wayland session, otherwise X11. |
 | The viewer on Windows | `atomeye-windows-x86_64.zip` | unpack; in a terminal in that folder, `A.exe example.xyz`. `atomeye-register.cmd` adds it to "Open with". |
 | The viewer on macOS (Apple silicon), as an application | `AtomEye-macos-arm64.zip` | unpack; right-click, "Open" the first time (it is not notarised). Double-click a configuration and choose AtomEye, or drop one on the window. Keys only (`?` lists them); for the prompt, run `AtomEye.app/Contents/MacOS/A file.xyz` in a terminal. |
-| The viewer and Python module on Linux or macOS (Apple silicon) | the `atomeye-…whl` for your Python version and platform | `pip install <file>.whl`; `atomeye file.xyz`, or from Python `ase.visualize.view(atoms, viewer="atomeye")` |
-| The notebook widget (marimo, Jupyter; any platform) | `atomeye_widget-…-py3-none-any.whl` | `pip install <file>.whl`; `from atomeye_widget import AtomEyeWidget` |
+| The viewer and Python module on Linux or macOS (Apple silicon) | `pip install atomeye`, or the `atomeye-…whl` for your Python version and platform | `atomeye file.xyz`, or from Python `ase.visualize.view(atoms, viewer="atomeye")` |
+| The notebook widget (marimo, Jupyter; any platform) | `pip install atomeye-widget`, or `atomeye_widget-…-py3-none-any.whl` | `from atomeye_widget import AtomEyeWidget` |
 | The viewer for a web page | `atomeye-core.mjs` | see `wasm/README.md` |
 
 The viewer also runs in the browser, with nothing to install:

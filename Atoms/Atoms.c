@@ -194,7 +194,7 @@ void Config_compact_index (Chemtab *ct, Tp **tp, Alib_Declare_Config)
         oldtp[j] = (*tp)[j];
     }
     for (i=0; i<ct->t; i++) hook[ct->first[i]] = i+1;
-    qsort_numerical_recipes (*np, tmp, idx, USE_OLD_IDX);
+    index_sort (*np, tmp, idx, USE_OLD_IDX);
     free (tmp);
     CONFIG_PUSH(cs);
     Config_alloc(Config_Alib_to_Alib);

@@ -79,6 +79,7 @@
 #include <Scalar.h>
 #include <IOlib.h>
 #include <Timer.h>
+#include <IndexSort.h>
 
 
 /* AX Window ID: an application wide system resource like UNIX fileno */
@@ -1445,12 +1446,8 @@ void AX_VRearrange (int N, AX_Float x[], int idx[]);
 #define AX_USE_NEW_IDX  1  /* incoming index undefined: must initialize */
 #define AX_USE_SEQ_IDX  2  /* incoming index sequential */
 
-/* non-recursive quicksort category:  */
-void AX_qsort_glibc (int N,  AX_Float x[], int idx[], int option);
-void AX_qsort_numerical_recipes (int N,  AX_Float x[], int idx[], int option);
-
-/* recursive mergesort category: */
-void AX_msort_Lee (int N,  AX_Float x[], int idx[], int option);
+/* quicksort: arrange idx[0..N-1] so that x[idx[i]] does not decrease */
+void AX_index_sort (int N,  AX_Float x[], int idx[], int option);
 /* non-recursive mergesort category: */
 void AX_msort_Ju (int N,  AX_Float x[], int idx[], int option);
 
