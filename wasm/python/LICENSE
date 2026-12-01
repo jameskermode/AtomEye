@@ -1,0 +1,32 @@
+MIT License
+
+Copyright (c) 1999-2006 Ju Li
+Copyright (c) 2004-2005 Futoshi Shimizu
+Copyright (c) 2009-2026 James Kermode and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-------------------------------------------------------------------------------
+
+atomeye_widget/static/widget.js contains AtomEye compiled to WebAssembly,
+together with libraries under their own licences: extxyz and libcleri (MIT),
+PCRE2 (BSD), libpng, zlib and libjpeg (their own permissive licences), and
+the Emscripten runtime (MIT). The X11 key symbol table in it derives from
+keysymdef.h of the X11 protocol headers (MIT/X11), and the font of the
+keyboard shortcuts list is the public domain X11 "fixed" font.

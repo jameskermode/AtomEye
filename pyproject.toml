@@ -5,7 +5,7 @@ requires = ["meson-python>=0.17", "meson>=1.1", "numpy>=2.0", "pyleri"]
 
 [project]
 name = "atomeye"
-description = "Python bindings to the AtomEye atomistic configuration viewer"
+description = "AtomEye, the atomistic configuration viewer by Ju Li, with a Python interface that works with ASE"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = ["numpy"]

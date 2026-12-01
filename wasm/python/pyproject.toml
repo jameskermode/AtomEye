@@ -5,10 +5,26 @@ build-backend = "hatchling.build"
 [project]
 name = "atomeye-widget"
 dynamic = ["version"]
-description = "AtomEye atomistic configuration viewer as a WebAssembly notebook widget for marimo and Jupyter"
+description = "AtomEye, the atomistic configuration viewer by Ju Li, as a WebAssembly notebook widget for marimo and Jupyter"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
+license-files = ["LICENSE"]
+# the viewer in the widget is theirs; the widget is by James Kermode
+authors = [{ name = "Ju Li" }, { name = "Futoshi Shimizu" }, { name = "James Kermode" }]
+maintainers = [{ name = "James Kermode" }]
+keywords = ["atomistic", "visualisation", "anywidget", "marimo", "jupyter", "ASE", "extxyz"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: WebAssembly :: Emscripten",
+    "Framework :: Jupyter",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
 dependencies = ["anywidget>=0.9", "traitlets"]
 
 [project.optional-dependencies]
@@ -20,6 +36,8 @@ atomeye_widget = "atomeye_widget:VIEWER_ENTRYPOINT"
 
 [project.urls]
 Homepage = "https://github.com/jameskermode/AtomEye"
+Issues = "https://github.com/jameskermode/AtomEye/issues"
+Demo = "https://jameskermode.github.io/AtomEye/"
 
 [tool.hatch.version]
 path = "atomeye_widget/__init__.py"
