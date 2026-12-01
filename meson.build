@@ -1,5 +1,5 @@
 project('atomeye', 'c',
-  version: '3.1.1',
+  version: '3.1.2',
   meson_version: '>=1.1.0',
   default_options: [
     # The code predates C99 in places and typedefs its own `bool`, which is

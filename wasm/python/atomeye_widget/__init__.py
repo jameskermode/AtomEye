@@ -25,7 +25,7 @@ import anywidget
 import traitlets
 
 # the version of AtomEye (meson.build) whose viewer is in static/widget.js
-__version__ = "3.1.1"
+__version__ = "3.1.2"
 __all__ = ["AtomEyeWidget", "to_extxyz", "view_atomeye_widget"]
 
 _STATIC = pathlib.Path(__file__).parent / "static"
