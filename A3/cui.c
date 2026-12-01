@@ -5493,6 +5493,10 @@ renderer:
     } else
     {
         gui_defaultkey();
+        if (cui_enabled > 0) {
+            cui_startup_width  = ONSCREEN_WIDTH;
+            cui_startup_height = ONSCREEN_HEIGHT;
+        }
         if (*cui_geometry) {
             if (sscanf(cui_geometry, "%dx%d", &cui_startup_width,
                                             &cui_startup_height) < 1)
