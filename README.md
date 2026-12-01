@@ -28,8 +28,14 @@ any platform:
     pip install atomeye
     pip install atomeye-widget
 
-Or, with [uv](https://docs.astral.sh/uv/), try them without installing
-anything:
+To have just the viewer as a command, without a Python environment of
+your own to put it in, install it as a tool with
+[uv](https://docs.astral.sh/uv/) (or `pipx install atomeye`):
+
+    uv tool install atomeye
+    atomeye config.xyz
+
+Or try them without installing anything:
 
     uv run --with atomeye atomeye config.xyz
     uv run --with atomeye-widget --with ase --with marimo marimo edit
