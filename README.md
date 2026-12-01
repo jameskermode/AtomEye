@@ -54,7 +54,7 @@ The same wheels, and the viewer for use without Python, are on the
 | The viewer on Linux, Wayland without X11 | `atomeye-linux-sdl3-x86_64.tar.gz` or `-aarch64` | unpack; `./A example.xyz` |
 | The viewer on Windows | `atomeye-windows-x86_64.zip` | unpack; `A.exe example.xyz` in a terminal. `atomeye-register.cmd` adds AtomEye to "Open with" for `.xyz`, `.extxyz`, `.cfg` and `.pdb` files |
 | The viewer on macOS (Apple silicon) as an application | `AtomEye-macos-arm64.zip` | unpack; double-click a configuration and choose AtomEye, or drop one on the icon or the window |
-| The viewer and Python module, Linux or macOS (Apple silicon) | nothing: `pip install atomeye` (or the `atomeye-…whl` for your Python and platform) | `atomeye example.xyz` |
+| The viewer and Python module, Linux, macOS (Apple silicon) or Windows | nothing: `pip install atomeye` (or the `atomeye-…whl` for your Python and platform) | `atomeye example.xyz` |
 | The notebook widget, any platform | nothing: `pip install atomeye-widget` | `from atomeye_widget import AtomEyeWidget` |
 
 The Linux bundles need glibc 2.28 or later and carry their other
@@ -149,7 +149,8 @@ There are two ways to drive the viewer yourself:
 - `atomeye.AtomEyeViewer(atoms)`, or `atomeye.view(atoms)`, runs the
   viewer inside the Python process on its own thread. It adds callbacks
   when atoms are clicked and `get_visible()`, and `display()` to put a
-  snapshot in a Jupyter notebook. It is not available on Windows, and
+  snapshot in a Jupyter notebook. It is not available on Windows (the
+  wheel for Windows has the viewer program without this module), and
   see the platform notes below for macOS and SDL.
 
 Both have the same command methods (`capture`, `resize`,
@@ -443,9 +444,10 @@ the first two: they run the `ssh` and `curl` programs of the computer.
 - **macOS:** in-process `AtomEyeViewer` windows cannot be opened with
   SDL (use `AtomEyeProcess`, the ASE plugin or `nowindow=True`), and
   only one in-process viewer per Python session works.
-- **Windows:** no Python extension module or wheels (the subprocess
-  viewer works with the standalone `A.exe`), no line editing at the
-  prompt, and no commands over a network port (`-listen`, `-c`).
+- **Windows:** `pip install atomeye` gives the `atomeye` command,
+  `AtomEyeProcess` and the ASE plugin, but no extension module, so no
+  in-process `AtomEyeViewer`. No line editing at the prompt, and no
+  commands over a network port (`-listen`, `-c`).
 - **Browser:** one view per widget; `close`, `quit`, `clone` and `new`
   are refused.
 
