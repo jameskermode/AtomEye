@@ -26,14 +26,20 @@ Nothing is on PyPI yet.
 | --- | --- | --- |
 | The viewer on Linux (X11) | `atomeye-linux-x86_64.tar.gz` or `-aarch64` | unpack; `./A example.xyz` |
 | The viewer on Linux, Wayland without X11 | `atomeye-linux-sdl3-x86_64.tar.gz` or `-aarch64` | unpack; `./A example.xyz` |
-| The viewer on Windows | `atomeye-windows-x86_64.zip` | unpack; `A.exe example.xyz` in a terminal |
+| The viewer on Windows | `atomeye-windows-x86_64.zip` | unpack; `A.exe example.xyz` in a terminal. `atomeye-register.cmd` adds AtomEye to "Open with" for `.xyz`, `.extxyz`, `.cfg` and `.pdb` files |
+| The viewer on macOS (Apple silicon) as an application | `AtomEye-macos-arm64.zip` | unpack; double-click a configuration and choose AtomEye, or drop one on the icon or the window |
 | The viewer and Python module, Linux or macOS (Apple silicon) | the `atomeye-…whl` for your Python and platform | `pip install <file>.whl` |
 | The notebook widget, any platform | `atomeye_widget-…-py3-none-any.whl` | `pip install <file>.whl` |
 
 The Linux bundles need glibc 2.28 or later and carry their other
 libraries with them (the X11 one uses the system's libX11 and libXext).
-The macOS wheels are built for the macOS version of the build machine
-(currently 26) and later; on older systems, build from source.
+The macOS wheels and application are built for the macOS version of the
+build machine (currently 26) and later; on older systems, build from
+source. The application is not notarised by Apple: the first time, open
+it with a right-click and "Open", or allow it under Privacy & Security
+in System Settings. Started that way it has no terminal: use the keys
+(`?` lists them); what it prints is in `~/Library/Logs/AtomEye.log`. For
+the prompt, run `AtomEye.app/Contents/MacOS/A file.xyz` in a terminal.
 
 ## Using the viewer
 

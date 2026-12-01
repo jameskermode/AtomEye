@@ -231,6 +231,8 @@ bool capture_png (int iw);
 bool capture_jpg (int iw);
 bool capture_eps (int iw);
 bool look_at_the_anchor (int iw);
+void first_viewpoint (int iw);
+void first_view_again (int iw);
 bool observer_goto (int iw);
 bool resize_window (int iw);
 bool bgcolor_change (int iw);
