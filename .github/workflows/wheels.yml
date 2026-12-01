@@ -94,6 +94,125 @@ jobs:
         run: |
           sh .github/release.sh wheelhouse/*.whl $(ls *.tar.gz 2>/dev/null)
 
+  # Windows. The viewer is built with MinGW-w64, as in build.yml, which
+  # cannot make an extension module for the Python of python.org without
+  # more work. So this wheel
+  # has the viewer program and its DLLs and no compiled module
+  # (-Dpython_extension=false): AtomEyeProcess, the ASE plugin and the
+  # `atomeye` command work, AtomEyeViewer (in-process) does not. With
+  # nothing in it tied to a version of Python, one wheel serves them all.
+  windows:
+    name: wheels (windows-latest)
+    runs-on: windows-latest
+    permissions:
+      contents: write   # to attach the wheel to a release
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v7
+        id: python
+        with:
+          python-version: "3.13"
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-libjpeg-turbo
+            mingw-w64-ucrt-x86_64-pcre2
+            mingw-w64-ucrt-x86_64-sdl3
+      # Built by the Python of python.org (so that the metadata is its),
+      # with the compiler and libraries of MSYS2 on the PATH after it.
+      - name: Build the wheel
+        shell: msys2 {0}
+        env:
+          PYTHON_DIR: ${{ steps.python.outputs.python-path }}
+        run: |
+          py=$(cygpath -u "$PYTHON_DIR")
+          export PATH="$(dirname "$py"):$(dirname "$py")/Scripts:$PATH"
+          "$py" -m pip install build wheel meson-python meson ninja numpy pyleri
+          "$py" -m build --wheel --no-isolation -o raw \
+            -Csetup-args=-Dwindow_system=sdl3 -Csetup-args=-Dline_editor=none \
+            -Csetup-args=-Dgsl=disabled -Csetup-args=-Dlapack=disabled \
+            -Csetup-args=-Dextxyz=enabled -Csetup-args=-Dpython_extension=false
+          ls -l raw
+          # the DLLs of MSYS2 that the viewer needs go next to it, where
+          # Windows looks first
+          "$py" -m wheel unpack raw/*.whl -d unpacked
+          bin=$(echo unpacked/atomeye-*/atomeye/bin)
+          ldd "$bin/A.exe"
+          ! ldd "$bin/A.exe" | grep -qi 'msys-2.0.dll\|cygwin'
+          ldd "$bin/A.exe" | grep -i '/ucrt64/' | awk '{print $3}' | xargs -I{} cp {} "$bin/"
+          # with the licence of each of them, from its MSYS2 package
+          mkdir "$bin/licenses"
+          for dll in "$bin"/*.dll; do
+            pkg=$(pacman -Qqo "/ucrt64/bin/$(basename "$dll")")
+            name=${pkg#mingw-w64-ucrt-x86_64-}
+            echo "$(basename "$dll"): $pkg" | tee -a "$bin/licenses/README.txt"
+            if [ ! -d "$bin/licenses/$name" ]; then cp -r "/ucrt64/share/licenses/$name" "$bin/licenses/"; fi
+          done
+          find "$bin/licenses" -type f
+          mkdir packed wheelhouse
+          "$py" -m wheel pack unpacked/atomeye-* -d packed
+          # no compiled module: any Python 3, on 64-bit Windows
+          "$py" -m wheel tags --python-tag py3 --abi-tag none --platform-tag win_amd64 --remove packed/*.whl
+          mv packed/*.whl wheelhouse/
+          ls -l wheelhouse
+          "$py" -m zipfile -l wheelhouse/*.whl
+          "$py" -m pip install twine && "$py" -m twine check --strict wheelhouse/*.whl
+      # Tried as a user would: a new environment, outside MSYS2
+      - name: Install and test the wheel
+        shell: cmd
+        timeout-minutes: 10
+        run: |
+          python -m venv try || exit /b 1
+          for %%w in (wheelhouse\*.whl) do try\Scripts\python -m pip install %%w ase || exit /b 1
+          try\Scripts\python -c "import atomeye; print(atomeye.find_binary())" || exit /b 1
+          cd tests
+          ..\try\Scripts\python test_process.py || exit /b 1
+          ..\try\Scripts\atomeye -nowindow -f=smoke.script si.xyz:1 < NUL || exit /b 1
+          if not exist frame1.png exit /b 1
+          del frame*.png
+          ..\try\Scripts\python -c "import atomeye; atomeye.AtomEyeViewer()" 2> viewer.err && exit /b 1
+          type viewer.err
+          findstr /c:"AtomEyeProcess" viewer.err || exit /b 1
+      - name: Open a real window with the installed command
+        shell: msys2 {0}
+        timeout-minutes: 3
+        run: sh tests/window.sh try/Scripts/atomeye.exe
+      - uses: actions/setup-python@v7
+        id: oldpython
+        with:
+          python-version: "3.10"
+          update-environment: false
+      - name: Install and test it with the oldest Python
+        shell: cmd
+        timeout-minutes: 10
+        env:
+          OLD_PYTHON: ${{ steps.oldpython.outputs.python-path }}
+        run: |
+          "%OLD_PYTHON%" -m venv old || exit /b 1
+          old\Scripts\python --version
+          for %%w in (wheelhouse\*.whl) do old\Scripts\python -m pip install %%w ase || exit /b 1
+          cd tests
+          ..\old\Scripts\python test_process.py || exit /b 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-windows-latest
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+      - name: Attach to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh .github/release.sh wheelhouse/*.whl
+
   # The source distribution: what `meson dist` makes of the git tree, with
   # the extxyz submodule inside it and without the Notes directories (see
   # .gitattributes). It is then built and tested as pip would for a
@@ -143,7 +262,7 @@ jobs:
   # wheels.yml and environment pypi). A version can be uploaded only once.
   pypi:
     name: Publish on PyPI
-    needs: [wheels, sdist]
+    needs: [wheels, windows, sdist]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment:

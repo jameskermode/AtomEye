@@ -9,7 +9,7 @@ also on PyPI: `pip install atomeye` and `pip install atomeye-widget`.
 | The viewer on Linux with Wayland, without X11 | `atomeye-linux-sdl3-x86_64.tar.gz` or `atomeye-linux-sdl3-aarch64.tar.gz` | unpack; `./A example.xyz`. Needs glibc 2.28 or later. Uses Wayland if there is a Wayland session, otherwise X11. |
 | The viewer on Windows | `atomeye-windows-x86_64.zip` | unpack; in a terminal in that folder, `A.exe example.xyz`. `atomeye-register.cmd` adds it to "Open with". |
 | The viewer on macOS (Apple silicon), as an application | `AtomEye-macos-arm64.zip` | unpack; right-click, "Open" the first time (it is not notarised). Double-click a configuration and choose AtomEye, or drop one on the window. Keys only (`?` lists them); for the prompt, run `AtomEye.app/Contents/MacOS/A file.xyz` in a terminal. |
-| The viewer and Python module on Linux or macOS (Apple silicon) | `pip install atomeye`, or the `atomeye-…whl` for your Python version and platform | `atomeye file.xyz`, or from Python `ase.visualize.view(atoms, viewer="atomeye")` |
+| The viewer and Python module on Linux, macOS (Apple silicon) or Windows | `pip install atomeye`, or the `atomeye-…whl` for your Python version and platform (one `py3-none-win_amd64` wheel for Windows) | `atomeye file.xyz`, or from Python `ase.visualize.view(atoms, viewer="atomeye")` |
 | The notebook widget (marimo, Jupyter; any platform) | `pip install atomeye-widget`, or `atomeye_widget-…-py3-none-any.whl` | `from atomeye_widget import AtomEyeWidget` |
 | The viewer for a web page | `atomeye-core.mjs` | see `wasm/README.md` |
 
@@ -24,8 +24,9 @@ to move in and out, right-click an atom for information; `b` bonds,
 `k` coordination colouring, `Delete`/`Insert` next/previous frame, `?`
 for the full list.
 
-Known gaps: on Windows there is no Python extension module, line editing
-at the prompt or `-listen`/`-c`; on macOS only one in-process viewer per
+Known gaps: on Windows the wheel has the viewer program only (no
+in-process `AtomEyeViewer`), and there is no line editing at the prompt
+or `-listen`/`-c`; on macOS only one in-process viewer per
 Python session (the default subprocess viewer has no such limit); the
 macOS wheel is for the macOS version of the build machine or later.
 Please report problems at <https://github.com/jameskermode/AtomEye/issues>.

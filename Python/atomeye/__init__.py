@@ -176,7 +176,12 @@ class MultipleExtMod(object):
         # first find the "real" module on the "real" syspath
         spec = importlib.util.find_spec(name)
         if spec is None or spec.origin is None:
-            raise ImportError('cannot find extension module %r' % name)
+            raise ImportError('cannot find extension module %r: this installation of atomeye '
+                              'has the viewer program only (as the wheel for Windows does), '
+                              'so the in-process AtomEyeViewer is not available. Use '
+                              'atomeye.AtomEyeProcess, or ase.visualize.view(atoms, '
+                              'viewer="atomeye"), which run the viewer as a separate '
+                              'process.' % name)
         srcpath = spec.origin
         # now create a temp directory for the bogus package
         self._pkgname, self._pkgdir = _tmp_pkg()
@@ -1130,6 +1135,11 @@ def main():
     All arguments are passed on, e.g. ``atomeye traj.xyz:last``.
     """
     binary = find_binary()
+    if os.name == 'nt':
+        # Windows has no exec: os.execv would start the viewer and return
+        # to the prompt at once, leaving both reading the same terminal
+        import subprocess
+        sys.exit(subprocess.call([binary] + sys.argv[1:]))
     os.execv(binary, [binary] + sys.argv[1:])
 
 

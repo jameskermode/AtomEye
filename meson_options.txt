@@ -15,3 +15,6 @@ option('extxyz', type: 'feature', value: 'auto',
 
 option('python', type: 'feature', value: 'disabled',
   description: 'Build and install the atomeye Python module (needs numpy)')
+
+option('python_extension', type: 'boolean', value: true,
+  description: 'With -Dpython=enabled, build the in-process extension module _atomeye (AtomEyeViewer); without it the package holds the viewer program only, which AtomEyeProcess, the ASE plugin and the atomeye command run')

@@ -301,7 +301,13 @@ endif
 # The same sources compiled with -DATOMEYE_LIB give a viewer that is driven
 # through the C API in A3/atomeyelib.h rather than from a terminal.
 
-if get_option('python').enabled()
+if get_option('python').enabled() and not get_option('python_extension')
+  # The package with the viewer program in it and no compiled module: its
+  # wheel does not depend on the version of Python (py3-none-<platform>).
+  py.install_sources('Python/atomeye/__init__.py', subdir: 'atomeye')
+endif
+
+if get_option('python').enabled() and get_option('python_extension')
   numpy_dep = dependency('numpy')
 
   core_lib_embedded = static_library('atomeyecore_embedded',
