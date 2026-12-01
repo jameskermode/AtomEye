@@ -166,11 +166,19 @@ jobs:
           ..\try\Scripts\python test_process.py || exit /b 1
           ..\try\Scripts\atomeye -nowindow -f=smoke.script si.xyz:1 < NUL || exit /b 1
           if not exist frame1.png exit /b 1
+      - uses: actions/setup-python@v7
+        id: oldpython
+        with:
+          python-version: "3.10"
+          update-environment: false
       - name: Install and test it with the oldest Python
         shell: cmd
         timeout-minutes: 10
+        env:
+          OLD_PYTHON: ${{ steps.oldpython.outputs.python-path }}
         run: |
-          py -3.10 -m venv old || exit /b 1
+          "%OLD_PYTHON%" -m venv old || exit /b 1
+          old\Scripts\python --version
           for %%w in (wheelhouse\*.whl) do old\Scripts\python -m pip install %%w ase || exit /b 1
           cd tests
           ..\old\Scripts\python test_process.py || exit /b 1
