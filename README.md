@@ -28,6 +28,17 @@ any platform:
     pip install atomeye
     pip install atomeye-widget
 
+Or, with [uv](https://docs.astral.sh/uv/), try them without installing
+anything:
+
+    uv run --with atomeye atomeye config.xyz
+    uv run --with atomeye-widget --with ase --with marimo marimo edit
+    uv run --with atomeye-widget --with ase --with jupyterlab jupyter lab
+
+The first opens the viewer on a file (without one, on a small built-in
+example); the other two start a notebook in which `atomeye_widget` can be
+imported, as [below](#notebook-widget).
+
 The same wheels, and the viewer for use without Python, are on the
 [releases page](https://github.com/jameskermode/AtomEye/releases).
 
@@ -154,6 +165,24 @@ WASM notebooks) and Jupyter:
     w = AtomEyeWidget(atoms)          # in marimo: mo.ui.anywidget(w)
     w.frame = 5
     w.run_command("aux_property_coloring 0")
+
+A complete marimo notebook to try it with: save this as `widget.py` and
+run `uv run --with atomeye-widget --with ase --with marimo marimo run widget.py`.
+
+    import marimo
+    app = marimo.App()
+
+    @app.cell
+    def _():
+        import marimo as mo
+        from ase.build import bulk
+        from atomeye_widget import AtomEyeWidget
+        w = mo.ui.anywidget(AtomEyeWidget(bulk("Si", cubic=True) * (3, 3, 3)))
+        w
+        return
+
+    if __name__ == "__main__":
+        app.run()
 
 Install it with `pip install atomeye-widget`; in a notebook that runs
 in the browser itself (marimo WASM, JupyterLite), with
