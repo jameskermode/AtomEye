@@ -12,7 +12,7 @@ SDL_TAG=${SDL_TAG:-release-3.4.20}
 
 dnf -y install dnf-plugins-core
 dnf config-manager --set-enabled powertools || dnf config-manager --set-enabled crb || true
-dnf -y install libpng-devel libjpeg-turbo-devel libedit-devel gsl-devel \
+dnf -y install libpng-devel libjpeg-turbo-devel libedit-devel \
     lapack-devel blas-devel pcre2-devel git cmake \
     wayland-devel wayland-protocols-devel libxkbcommon-devel \
     mesa-libEGL-devel mesa-libGL-devel \

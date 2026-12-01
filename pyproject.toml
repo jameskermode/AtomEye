@@ -1,6 +1,7 @@
 [build-system]
 build-backend = "mesonpy"
-requires = ["meson-python>=0.15", "meson>=1.1", "numpy>=2.0", "pyleri"]
+# (meson-python 0.17 for the licence fields of the metadata)
+requires = ["meson-python>=0.17", "meson>=1.1", "numpy>=2.0", "pyleri"]
 
 [project]
 name = "atomeye"
@@ -9,13 +10,30 @@ readme = "README.md"
 requires-python = ">=3.9"
 dependencies = ["numpy"]
 dynamic = ["version"]
-authors = [{ name = "James Kermode" }]
+authors = [{ name = "Ju Li" }, { name = "Futoshi Shimizu" }, { name = "James Kermode" }]
+maintainers = [{ name = "James Kermode" }]
+license = "MIT"
+license-files = ["LICENSE", "extxyz/LICENSE", "extxyz/libcleri/LICENSE.md"]
+keywords = ["atomistic", "visualisation", "molecular dynamics", "ASE", "extxyz"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: C",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
 
 [project.optional-dependencies]
 ase = ["ase"]
 
 [project.urls]
 Homepage = "https://github.com/jameskermode/AtomEye"
+Issues = "https://github.com/jameskermode/AtomEye/issues"
+Demo = "https://jameskermode.github.io/AtomEye/"
 
 # ase.visualize.view(atoms, viewer="atomeye")
 [project.entry-points."ase.visualize"]
@@ -49,15 +67,16 @@ manylinux-aarch64-image = "manylinux_2_28"
 # X11 on Linux: libX11 and libXext are part of the manylinux baseline, so
 # the wheel uses the system's copies. Line editing is libedit (BSD), not
 # GNU readline, so that no GPL library is bundled.
-config-settings = { setup-args = ["-Dwindow_system=x11", "-Dline_editor=libedit"] }
+# GSL is left out too (it is GPL, and the viewer does not use it).
+config-settings = { setup-args = ["-Dwindow_system=x11", "-Dline_editor=libedit", "-Dgsl=disabled"] }
 before-all = [
     "dnf -y install dnf-plugins-core",
     "dnf config-manager --set-enabled powertools || dnf config-manager --set-enabled crb || true",
-    "dnf -y install libX11-devel libXext-devel libXpm-devel libpng-devel libjpeg-turbo-devel libedit-devel gsl-devel lapack-devel blas-devel pcre2-devel",
+    "dnf -y install libX11-devel libXext-devel libXpm-devel libpng-devel libjpeg-turbo-devel libedit-devel lapack-devel blas-devel pcre2-devel",
 ]
 
 [tool.cibuildwheel.macos]
 # SDL3 on macOS: native windows, with SDL bundled into the wheel. Line
 # editing uses the libedit that is part of macOS.
-config-settings = { setup-args = ["-Dwindow_system=sdl3", "-Dline_editor=libedit"] }
-before-all = "brew install pkgconf gsl libpng jpeg-turbo pcre2 sdl3"
+config-settings = { setup-args = ["-Dwindow_system=sdl3", "-Dline_editor=libedit", "-Dgsl=disabled"] }
+before-all = "brew install pkgconf libpng jpeg-turbo pcre2 sdl3"

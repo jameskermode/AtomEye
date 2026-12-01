@@ -8,6 +8,7 @@ dynamic = ["version"]
 description = "AtomEye atomistic configuration viewer as a WebAssembly notebook widget for marimo and Jupyter"
 readme = "README.md"
 requires-python = ">=3.9"
+license = "MIT"
 dependencies = ["anywidget>=0.9", "traitlets"]
 
 [project.optional-dependencies]

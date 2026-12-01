@@ -18,9 +18,13 @@ runs in a web browser and in marimo and Jupyter notebooks.
 
 ## Download
 
-Pre-releases for testing are on the
+The viewer with its Python module is on [PyPI](https://pypi.org/project/atomeye/),
+for Linux and macOS (Apple silicon):
+
+    pip install atomeye       # add --pre while there are only pre-releases
+
+The same wheels, and the viewer for use without Python, are on the
 [releases page](https://github.com/jameskermode/AtomEye/releases).
-Nothing is on PyPI yet.
 
 | You want | Download | Then |
 | --- | --- | --- |
@@ -28,7 +32,7 @@ Nothing is on PyPI yet.
 | The viewer on Linux, Wayland without X11 | `atomeye-linux-sdl3-x86_64.tar.gz` or `-aarch64` | unpack; `./A example.xyz` |
 | The viewer on Windows | `atomeye-windows-x86_64.zip` | unpack; `A.exe example.xyz` in a terminal. `atomeye-register.cmd` adds AtomEye to "Open with" for `.xyz`, `.extxyz`, `.cfg` and `.pdb` files |
 | The viewer on macOS (Apple silicon) as an application | `AtomEye-macos-arm64.zip` | unpack; double-click a configuration and choose AtomEye, or drop one on the icon or the window |
-| The viewer and Python module, Linux or macOS (Apple silicon) | the `atomeye-…whl` for your Python and platform | `pip install <file>.whl` |
+| The viewer and Python module, Linux or macOS (Apple silicon) | nothing: `pip install atomeye` (or the `atomeye-…whl` for your Python and platform) | `atomeye example.xyz` |
 | The notebook widget, any platform | `atomeye_widget-…-py3-none-any.whl` | `pip install <file>.whl` |
 
 The Linux bundles need glibc 2.28 or later and carry their other
@@ -97,7 +101,7 @@ printed.
 
 ## Python and ASE
 
-The `atomeye` package (in the wheels, or `pip install .` from the source)
+The `atomeye` package (`pip install atomeye`, or `pip install .` from the source)
 contains the viewer, an `atomeye` command that runs it, and a Python
 module. It registers itself as an ASE viewer:
 
@@ -410,8 +414,10 @@ The Extended XYZ and Python support and the ports to current systems
 and to the browser are by James Kermode, with contributions from
 others; see the commit history.
 
-The original code carries no licence statement. It is redistributed here
-with Ju Li's permission, and an open-source licence is being arranged.
-The bundled [extxyz](https://github.com/libAtoms/extxyz) library is MIT
-licensed, and the font of the keyboard shortcuts list is the public
-domain X11 "fixed" font.
+AtomEye is distributed under the MIT licence, with Ju Li's permission:
+see [`LICENSE`](LICENSE), which also lists the parts with terms of their
+own. The bundled [extxyz](https://github.com/libAtoms/extxyz) library is
+MIT licensed too, and the font of the keyboard shortcuts list is the
+public domain X11 "fixed" font. The `Notes` and `Bugs` directories are
+reference material from the original source, not part of the program and
+not covered by the licence.

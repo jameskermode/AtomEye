@@ -4,3 +4,10 @@
 *.png binary
 *.jpg binary
 *.cmd text eol=crlf
+
+# Reference material collected while AtomEye was written, some of it by
+# other people: not part of the program, and left out of source
+# distributions (`meson dist`, and so the sdist on PyPI).
+Notes export-ignore
+Bugs export-ignore
+*.old export-ignore

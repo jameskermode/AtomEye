@@ -3,7 +3,7 @@ Version:        3
 Release:        0
 Url:            https://github.com/dmt4/atomeye
 Summary:        The A3 atomistic configuration viewer
-License:        SUSE-Freeware
+License:        MIT
 Group:          Productivity/Scientific/Chemistry
 Source:         %{name}-%{version}.tar.xz
 BuildRoot:      %{_tmppath}/%{name}-%{version}-build
