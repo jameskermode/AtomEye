@@ -121,6 +121,7 @@ jobs:
           update: true
           install: >-
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-libgomp
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-libpng
             mingw-w64-ucrt-x86_64-libjpeg-turbo
@@ -154,7 +155,14 @@ jobs:
             pkg=$(pacman -Qqo "/ucrt64/bin/$(basename "$dll")")
             name=${pkg#mingw-w64-ucrt-x86_64-}
             echo "$(basename "$dll"): $pkg" | tee -a "$bin/licenses/README.txt"
-            if [ ! -d "$bin/licenses/$name" ]; then cp -r "/ucrt64/share/licenses/$name" "$bin/licenses/"; fi
+            # (the libraries of GCC share the licence of its package gcc-libs)
+            for from in "$name" gcc-libs gcc; do
+              if [ -d "/ucrt64/share/licenses/$from" ]; then
+                [ -d "$bin/licenses/$from" ] || cp -r "/ucrt64/share/licenses/$from" "$bin/licenses/"
+                continue 2
+              fi
+            done
+            echo "no licence found for $pkg"; exit 1
           done
           find "$bin/licenses" -type f
           mkdir packed wheelhouse

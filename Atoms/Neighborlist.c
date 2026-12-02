@@ -241,7 +241,22 @@ void Neighborlist_Recreate
         N->nbin[i] = thickness[i] / rmax;
         if (N->nbin[i] < 1) N->nbin[i] = 1;
         if (N->nbin[i] > NEIGHBORLIST_MAXBIN) N->nbin[i]=NEIGHBORLIST_MAXBIN;
-        N->nbin[DIMENSION] *= N->nbin[i];
+    }
+    { /* fewer bins, in proportion, if they are too many in all */
+        double bins, maxbins, scale;
+        maxbins = NEIGHBORLIST_MAXBINS_PER_ATOM * (double)(*np);
+        if (maxbins < NEIGHBORLIST_MAXBINS) maxbins = NEIGHBORLIST_MAXBINS;
+        bins = (double)N->nbin[0] * N->nbin[1] * N->nbin[2];
+        if (bins > maxbins)
+        {
+            scale = cbrt(maxbins / bins);
+            for (i=0; i<DIMENSION; i++)
+            {
+                N->nbin[i] = (int)(N->nbin[i] * scale);
+                if (N->nbin[i] < 1) N->nbin[i] = 1;
+            }
+        }
+        for (i=0; i<DIMENSION; i++) N->nbin[DIMENSION] *= N->nbin[i];
     }
     Fprintf(info, "-> %d x ", N->nbin[0]);
     for (i=1; i<DIMENSION-1; i++)
@@ -337,6 +352,46 @@ void Neighborlist_Recreate
     if ( (N->idx[2*(*np)]=n) != N->idx[2*i-1]+N->neighbormax[(int)(*tp)[i-1]] )
         pe ("Neighborlist_Recreate: checksum failed.\n");
     N->list = &N->idx[2*(*np)] + 1;
+    /* Each atom writes only to its own stretch of the list, so the atoms */
+    /* can be shared among threads, as long as no stretch overflows: an   */
+    /* overflow makes room by moving the stretches of other atoms         */
+    /* (Iappend). Those are counted here instead, and if there are any    */
+    /* the list is made again, one atom at a time, below.                 */
+    {
+        int a, b, c, bin, other, overflow = 0;
+        double dsa[DIMENSION], dxa[DIMENSION];
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic,2048) reduction(+:overflow) \
+    private(b,c,bin,other,dsa,dxa)
+#endif
+        for (a=0; a<*np; a++)
+            for (b=N->binbindx[N->mybin[a]]; b<N->binbindx[N->mybin[a]+1]; b++)
+            {
+                bin = N->binbinlist[b];
+                for (c=N->bindx[2*bin]; c<N->bindx[2*bin+1]; c++)
+                {
+                    other = N->binlist[c];
+                    if (N->pairwise && (!own_pair(a,other))) continue;
+                    if (a == other) continue;
+                    V3SUB ( &((*s)[DIMENSION*other]),
+                            &((*s)[DIMENSION*a]), dsa);
+                    if (N->pbc[0]) Image(dsa[0]);
+                    if (N->pbc[1]) Image(dsa[1]);
+                    if (N->pbc[2]) Image(dsa[2]);
+                    V3mM3 (dsa, H, dxa);
+                    if (V3LENGTH2(dxa) <=
+                        NEIGHBOR_TABLE(N->rlist2,ct,(*tp)[a],(*tp)[other]))
+                    {
+                        if (N->idx[2*a+1] < N->idx[2*a+2])
+                            N->list[N->idx[2*a+1]++] = other;
+                        else overflow++;
+                    }
+                }
+            }
+        if (overflow)
+            for (a=0; a<*np; a++) N->idx[2*a+1] = N->idx[2*a];
+        else goto atom_atom_done;
+    }
     for (i=0; i<*np; i++)
     { /* already compressed bin-bin list */
         ii = N->binbindx[N->mybin[i]];
@@ -360,6 +415,7 @@ void Neighborlist_Recreate
             }
         }
     }
+  atom_atom_done:
     Fprintf(info, "atom-atom list created.\n\n");
     Ilist_statistics ("atom-atom", N->idx, *np, FALSE, info);
     Fcr(info);

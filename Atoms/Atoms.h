@@ -1195,7 +1195,14 @@ typedef struct
   INT((s)[DIMENSION*(i)+1]*(N)->nbin[1]), \
   INT((s)[DIMENSION*(i)+2]*(N)->nbin[2]) )
 #define NEIGHBOR_TABLE(rlist,ct,i,j)  ((rlist)[(i) * ((ct)->t) + (j)])
-#define NEIGHBORLIST_MAXBIN 50
+/* At most this many bins in a direction, and in all no more than    */
+/* NEIGHBORLIST_MAXBINS or a few for each atom, whichever is the more: */
+/* bins of about the cutoff keep the work proportional to the number   */
+/* of atoms (the limit was 50 in each direction, whatever the size),   */
+/* without a large and nearly empty cell asking for memory.            */
+#define NEIGHBORLIST_MAXBIN 1024
+#define NEIGHBORLIST_MAXBINS 125000
+#define NEIGHBORLIST_MAXBINS_PER_ATOM 4
 
 /* Recreate form space and fill in defaults */
 void Neighborlist_Recreate_Form

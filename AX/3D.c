@@ -1502,9 +1502,71 @@ void AX_3D_Balls_Free (AX_3D_Balls *B)
 INDEXSORT_DEFINE (AX_sort_balls_range, AX_3D_Ball, AX_Float, AX_BALL_DEPTH)
 #undef AX_BALL_DEPTH
 
+/* The same order for many balls, in time proportional to their number: */
+/* a radix sort on the depth as a 32-bit float (three passes, of 11, 11 */
+/* and 10 bits), then an insertion pass with the depth itself, which    */
+/* has little to do. Balls of equal depth stay in the order they had.   */
+/* Returns 0 when there is no memory for it.                            */
+#define AX_RADIX_SORT_MIN 4096
+static int AX_radix_sort_balls (AX_3D_Ball *ball, int *idx, int n)
+{
+    static const int shift[3] = {0, 11, 22}, bits[3] = {11, 11, 10};
+    unsigned int *key, *key2, *kswap, u, count[2048], sum, c;
+    int *idx2, *from, *to, *iswap, i, j, pass, t;
+    float f;
+    AX_Float depth;
+    key  = (unsigned int *) malloc ((size_t)n * sizeof(unsigned int));
+    key2 = (unsigned int *) malloc ((size_t)n * sizeof(unsigned int));
+    idx2 = (int *) malloc ((size_t)n * sizeof(int));
+    if (!key || !key2 || !idx2)
+    {
+        free (key); free (key2); free (idx2);
+        return (0);
+    }
+    for (i=0; i<n; i++)
+    { /* the bits of a float, changed to sort as an unsigned integer */
+        f = (float) ball[idx[i]].vx[2];
+        memcpy (&u, &f, sizeof(u));
+        key[i] = (u & 0x80000000u) ? ~u : (u | 0x80000000u);
+    }
+    from = idx; to = idx2;
+    for (pass=0; pass<3; pass++)
+    {
+        c = (1u << bits[pass]) - 1;
+        memset (count, 0, sizeof(count));
+        for (i=0; i<n; i++) count[(key[i] >> shift[pass]) & c]++;
+        for (sum=0,i=0; i<=(int)c; i++)
+        {
+            u = count[i]; count[i] = sum; sum += u;
+        }
+        for (i=0; i<n; i++)
+        {
+            u = count[(key[i] >> shift[pass]) & c]++;
+            key2[u] = key[i];
+            to[u] = from[i];
+        }
+        kswap = key; key = key2; key2 = kswap;
+        iswap = from; from = to; to = iswap;
+    }
+    /* three passes: the result is in idx2 */
+    memcpy (idx, idx2, (size_t)n * sizeof(int));
+    for (i=1; i<n; i++)
+    {
+        t = idx[i];
+        depth = ball[t].vx[2];
+        for (j=i-1; (j>=0) && (ball[idx[j]].vx[2] > depth); j--)
+            idx[j+1] = idx[j];
+        idx[j+1] = t;
+    }
+    free (key); free (key2); free (idx2);
+    return (1);
+} /* end AX_radix_sort_balls() */
+
 static void AX_sort_3D_Balls (AX_3D_Balls *B)
 {
-    AX_sort_balls_range (B->BALL, B->idx, 0, B->n_shown-1);
+    if ( (B->n_shown < AX_RADIX_SORT_MIN) ||
+         !AX_radix_sort_balls (B->BALL, B->idx, B->n_shown) )
+        AX_sort_balls_range (B->BALL, B->idx, 0, B->n_shown-1);
     return;
 } /* end AX_sort_3D_Balls() */
 
@@ -2703,6 +2765,90 @@ const AX_Float table[2*AX_3D_CYLINDER_MESH] =
   else (xm)=(xp)=-(B)/(A); }
 
 /* Calculate coordinates in viewport frame and determine visibility */
+/* Whether nothing no nearer than znear can show in the pixels of a  */
+/* box on the window: everything drawn there so far is in front of   */
+/* it (or the box is off the window). Most of the bonds of a large   */
+/* configuration are behind atoms, and this costs far less than to   */
+/* work out the outline of the cylinder, scan it and solve for its   */
+/* depth at each pixel only to find that out.                        */
+static int AX_3D_box_hidden
+(int iw, double xmin, double xmax, double ymin, double ymax, double znear)
+{
+    register AX_Float *z, *zend;
+    int i0, i1, j0, j1, j;
+    /* a pixel more on each side than the box covers */
+    i0 = (int)floor(xmin) - 1;  if (i0 < 0) i0 = 0;
+    j0 = (int)floor(ymin) - 1;  if (j0 < 0) j0 = 0;
+    i1 = (int)floor(xmax) + 1;
+    if (i1 > AX_size[iw].width-1) i1 = AX_size[iw].width-1;
+    j1 = (int)floor(ymax) + 1;
+    if (j1 > AX_size[iw].height-1) j1 = AX_size[iw].height-1;
+    if (i1 < i0) return (1);
+    for (j=j0; j<=j1; j++)
+    {
+        z = AX_zmap[iw] + AX_OFF(iw,i0,j);
+        for (zend=z+(i1-i0); z<=zend; z++)
+            if (*z > znear) return (0);
+    }
+    return (1);
+} /* end AX_3D_box_hidden() */
+
+/* The same for the pixels that a polygon touches */
+static int AX_3D_polygon_hidden (int iw, AX_Polygon *p, double znear)
+{
+    double xmin, xmax, ymin, ymax;
+    int m;
+    xmin = xmax = p->Vertex[0].x;
+    ymin = ymax = p->Vertex[0].y;
+    for (m=1; m<p->nVertex; m++)
+    {
+        if (p->Vertex[m].x < xmin) xmin = p->Vertex[m].x;
+        else if (p->Vertex[m].x > xmax) xmax = p->Vertex[m].x;
+        if (p->Vertex[m].y < ymin) ymin = p->Vertex[m].y;
+        else if (p->Vertex[m].y > ymax) ymax = p->Vertex[m].y;
+    }
+    return (AX_3D_box_hidden (iw, xmin, xmax, ymin, ymax, znear));
+} /* end AX_3D_polygon_hidden() */
+
+
+/* The first cylinder that is shown and has the viewpoint in it, or -1; */
+/* y0 is then from the viewpoint to its axis.                           */
+static int AX_3D_Cylinders_holding_viewpoint
+(int iw, AX_3D_Cylinders *C, int fp_activated, int *activated, double *y0)
+{
+    register AX_3D_Cylinder *cylinder;
+    double dx[3], x1[4], A;
+    int i, j;
+    for (i=0; i<C->n_cylinders; i++)
+    {
+        cylinder = C->CYLINDER + i;
+        if (cylinder->radius <= 0) continue;
+        if (fp_activated)
+        {
+            AX_V3addmul (cylinder->x0, cylinder->axis[3], cylinder->axis, x1);
+            for (j=0; j<AX_3D_MAX_FILTER_PLANE; j++)
+                if ( activated[j] )
+                    if ( ( AX_V3DOT(AX_3D[iw].fp[j].dx, cylinder->x0) >
+                           AX_3D[iw].fp[j].d0-AX_TINY ) ||
+                         ( AX_V3DOT(AX_3D[iw].fp[j].dx, x1) >
+                           AX_3D[iw].fp[j].d0-AX_TINY ) )
+                        break;
+            if (j<AX_3D_MAX_FILTER_PLANE) continue;
+        }
+        AX_V3sub (cylinder->x0, AX_3D[iw].x, dx);
+        A = AX_V3DOT (dx, cylinder->axis);
+        AX_V3submul (dx, A, cylinder->axis, y0);
+        if ( (AX_V3LENGTH2(y0) <=
+              SQUARE(cylinder->radius) * (1+AX_3D_CYLINDER_REIL)) &&
+             (A<=0) && (A>=-cylinder->axis[3]) ) return (i);
+    }
+    return (-1);
+} /* end AX_3D_Cylinders_holding_viewpoint() */
+
+
+/* If the atoms are already in the z-buffer (AX_3D_Balls_Zpaper() before */
+/* this), the cylinders wholly behind them are dropped here.             */
+#define AX_3D_CYLINDERS_MAX_EJECTIONS 100
 void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
 {
     register AX_3D_Cylinder *cylinder;
@@ -2711,6 +2857,7 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
     int i, m;
     double x1[4], radius2, UU[3],VV[3], xx[3], X0[4],X1[4], A,B,c;
     int j, fp_activated, activated[AX_3D_MAX_FILTER_PLANE];
+    double x_old[3], dx[3], y0[3];
     MALLOC (AX_3D_Cylinders_Zdet, C->power, C->n_cylinders,
             AX_3D_Cylinder_Power );
     MALLOC (AX_3D_Cylinders_Zdet, C->vz, C->n_cylinders, AX_Float);
@@ -2722,7 +2869,37 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
         activated[j] = AX_V3NEZERO(AX_3D[iw].fp[j].dx);
         fp_activated = fp_activated || activated[j];
     }
-    for (power=C->power,m=0; ; power=C->power,m++)
+    /* The viewpoint is moved out of a cylinder that it is in, which can */
+    /* put it in another. Where thick cylinders overlap all through a    */
+    /* crystal there is no way out: it is then put back where it was,    */
+    /* and the cylinders it is in are not drawn. (The moves used to be   */
+    /* counted in m, to stop at 1000, but the loops over the mesh below  */
+    /* set m again, and it went on for ever.)                            */
+    AX_V3EQV (AX_3D[iw].x, x_old);
+    for (m=0; ; m++)
+    {
+        i = AX_3D_Cylinders_holding_viewpoint
+            (iw, C, fp_activated, activated, y0);
+        if (i < 0) break;
+        if (m >= AX_3D_CYLINDERS_MAX_EJECTIONS)
+        {
+            AX_V3EQV (x_old, AX_3D[iw].x);
+            break;
+        }
+        cylinder = C->CYLINDER + i;
+        tmp = AX_V3LENGTH2(y0);
+        AX_V3ADD(AX_3D[iw].x, y0);
+        while (tmp == 0)
+        { /* get a random orientation */
+            AX_V3FRANDOM(dx);
+            tmp = AX_V3DOT(dx, cylinder->axis);
+            AX_V3submul(dx, tmp, cylinder->axis, y0);
+            tmp = AX_V3LENGTH2(y0);
+        }
+        tmp = (1+AX_3D_CYLINDER_REIL)*cylinder->radius / sqrt(tmp);
+        AX_V3SUBMUL(AX_3D[iw].x, tmp, y0);
+    }
+    power = C->power;
     {
         for (i=0; i<C->n_cylinders; i++)
         {
@@ -2749,8 +2926,7 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
             radius2 = SQUARE (cylinder->radius);
             if (tmp <= radius2 * (1+AX_3D_CYLINDER_REIL))
             {
-                if ((A<=0) && (A>=-cylinder->axis[3])) break;
-                else continue; /* invisible */
+                continue; /* invisible, or the viewpoint is in it */
             }
             /* Convert to viewport frame */
             AX_M3mulV3 (AX_3D[iw].V, power->dx, power->y0);
@@ -2814,6 +2990,24 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
             if ( radius2 * AX_3D[iw].k/power->y0[2] * AX_3D[iw].k/x1[2] *
                  (SQUARE(X1[0]-X0[0])+SQUARE(X1[1]-X0[1])) <
                  AX_3D_CYLINDERS_MINAREA2 ) continue;
+            /* Hidden already? A point of the cylinder is within its    */
+            /* radius r of a point (x,y,z) of the axis, and so on the   */
+            /* window within k*r/(z-r)*(1+|X|/k) of where that point    */
+            /* is, X=k*x/z: with the least z and the most |X| of the    */
+            /* two ends, that is a box around them which holds it all.  */
+            tmp = MIN(power->y0[2], x1[2]);
+            if (tmp > 1.01 * cylinder->radius)
+            {
+                A = AX_3D[iw].k * cylinder->radius / (tmp - cylinder->radius);
+                B = A * (1 + MAX(fabs(X0[1]),fabs(X1[1])) / AX_3D[iw].k);
+                A = A * (1 + MAX(fabs(X0[0]),fabs(X1[0])) / AX_3D[iw].k);
+                if ( AX_3D_box_hidden
+                     (iw, AX_3D[iw].wx + MIN(X0[0],X1[0]) - A,
+                      AX_3D[iw].wx + MAX(X0[0],X1[0]) + A,
+                      AX_3D[iw].wy + MIN(X0[1],X1[1]) - B,
+                      AX_3D[iw].wy + MAX(X0[1],X1[1]) + B,
+                      tmp - cylinder->radius) ) continue;
+            }
             tmp = AX_V3LENGTH2(power->y0);
             power->dx[0] = -AX_V3DOT(power->U, power->y0);
             power->dx[1] = tmp - power->dx[0]*power->dx[0] - radius2;
@@ -2952,29 +3146,16 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
             }
             AX_SH_PolygonWindowClip (power->p, AX_size[iw].width,
                                      AX_size[iw].height, power->p);
-            if (power->p->nVertex >= 3)
+            if ( (power->p->nVertex >= 3) &&
+                 !AX_3D_polygon_hidden
+                 (iw, power->p,
+                  MIN(power->y0[2],x1[2]) - cylinder->radius) )
             {
                 C->cylinder[power-C->power] = cylinder;
                 C->vz[power-C->power] = power->y0[2] + x1[2];
                 power++;
             }
         }
-        if (i < C->n_cylinders)
-        {  /* viewpoint ejection */
-            AX_V3ADD(AX_3D[iw].x, power->y0);
-            while (tmp == 0)
-            { /* get a random orientation */
-                AX_V3FRANDOM(power->dx);
-                tmp = AX_V3DOT(power->dx, cylinder->axis);
-                AX_V3submul(power->dx, tmp, cylinder->axis, power->y0);
-                tmp = AX_V3LENGTH2(power->y0);
-            }
-            tmp = (1+AX_3D_CYLINDER_REIL)*cylinder->radius / sqrt(tmp);
-            AX_V3SUBMUL(AX_3D[iw].x, tmp, power->y0);
-            if (m>=1000)
-                pe ("AX_3D_Cylinders_Zdet: viewpoint ejection failed\n");
-        }
-        else break;
     }
     C->n_power = power - C->power;
     REALLOC(AX_3D_Cylinders_Zdet, C->power, C->n_power, AX_3D_Cylinder_Power);
@@ -3006,6 +3187,11 @@ void AX_3D_Cylinders_Zpaper(int iw, AX_3D_Cylinders *C)
     {
         power = C->power + C->idx[i];
         cylinder = C->cylinder[C->idx[i]];
+        /* behind the atoms, or the cylinders in front of it */
+        tmp = power->y0[2] + power->U[3] * power->U[2];
+        if ( AX_3D_polygon_hidden
+             (iw, power->p, MIN(power->y0[2],tmp) - cylinder->radius) )
+            continue;
         AX_PolygonScan (power->p, AX_AOP_top(iw), AX_BOP_top(iw));
         if (AX_BOP_TOP(iw,0).offset == 1) continue;
         if (stack_top+AX_AOP_TOP(iw,0).b.offset+AX_BOP_TOP(iw,0).offset

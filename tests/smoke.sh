@@ -59,4 +59,17 @@ test -s ext0.png
 printf 'load_config_forward\nquit\n' > ext2.script
 "$A" -nowindow -f=ext2.script traj.extxyz < /dev/null > ext2.log 2>&1 || { cat ext2.log; exit 1; }
 grep -q 'reading from "traj.extxyz" frame 1 of 2' ext2.log
+
+# Thick bonds all through a crystal, seen from inside it: the viewpoint is
+# in one bond or another wherever it is moved to, which used to go on for
+# ever (the test then fails by running out of time).
+awk 'BEGIN { n = 16; a = 2.87; print 2*n*n*n
+    printf "Lattice=\"%g 0 0 0 %g 0 0 0 %g\" Properties=species:S:1:pos:R:3\n", n*a, n*a, n*a
+    for (i = 0; i < n; i++) for (j = 0; j < n; j++) for (k = 0; k < n; k++) {
+        printf "Fe %g %g %g\n", i*a, j*a, k*a
+        printf "Fe %g %g %g\n", (i+.5)*a, (j+.5)*a, (k+.5)*a } }' > bcc.xyz
+printf 'resize 200 150\ntoggle_bond_mode\nadvance 0.6\nrotate 0 0.21\nrotate 1 0.13\nadvance 0.5\nchange_atom_r_ratio -2\nchange_bond_radius 2\nobserver_goto 0.5 0.5 0.5\ncapture_png inside.png\nquit\n' > inside.script
+"$A" -nowindow -f=inside.script bcc.xyz < /dev/null > inside.log 2>&1 || { cat inside.log; exit 1; }
+grep -q 'got 8192 atoms' inside.log
+test -s inside.png
 echo "smoke test passed"
