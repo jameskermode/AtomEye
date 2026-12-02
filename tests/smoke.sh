@@ -22,6 +22,12 @@ grep -q 'reading from "si.xyz" frame 0 of 2' smoke.log
 grep -q 'got 64 atoms' smoke.log
 test -s frame1.png
 test -s frame0_force.png
+# started without a file: the built-in example (there is no /dev/null to
+# stand for it on Windows)
+printf 'capture_png nofile.png\nquit\n' > nofile.script
+"$A" -nowindow -f=nofile.script < /dev/null > nofile.log 2>&1 || { cat nofile.log; exit 1; }
+test -s nofile.png
+
 # Encapsulated PostScript: the picture as JPEG data inside a small program
 # (EPS, and any capture given a size, is drawn larger than the window)
 printf 'resize 200 160\ncapture_eps shot.eps\ncapture_png big.png 800\nquit\n' > eps.script
