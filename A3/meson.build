@@ -2,6 +2,7 @@
 # top-level meson.build.
 viewer_src = files(
   'A.c',
+  'load.c',
   'primitives.c',
   'viewport.c',
   'utils.c',

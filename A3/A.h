@@ -156,6 +156,10 @@ void viewer_window_wait (void);
 void viewer_thread_exit (void);
 void select_fbasename (char *raw);
 
+/* load.c: */
+void config_build (int format, int small_cell_err_handler, FILE *species,
+                   bool newline, FILE *nl_info, double *nl_seconds);
+
 /* primitives.c */
 extern int temporary_disable_bond;
 /* n[iw].bond_mode: 0 for no bonds, otherwise where they come from:     */
