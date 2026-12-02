@@ -2786,7 +2786,7 @@ static int AX_3D_box_hidden
     if (i1 > AX_size[iw].width-1) i1 = AX_size[iw].width-1;
     j1 = (int)floor(ymax) + 1;
     if (j1 > AX_size[iw].height-1) j1 = AX_size[iw].height-1;
-    if (i1 < i0) return (1);
+    if ((i1 < i0) || (j1 < j0)) return (1);
     for (j=j0; j<=j1; j++)
     {
         z = AX_zmap[iw] + AX_OFF(iw,i0,j);
@@ -3077,6 +3077,47 @@ static int AX_3D_Cylinder_Zdet
 } /* end AX_3D_Cylinder_Zdet() */
 
 
+/* Cylinders that start at the same point come one after another (the  */
+/* bonds of an atom). Those from cylinder k on are counted, to *end,    */
+/* and if there are a few, one question settles them all: every point   */
+/* of them is within the longest length plus the largest radius of that */
+/* point, and if the z-buffer hides a sphere of that size, it hides     */
+/* them. Returns whether it does.                                       */
+#define AX_3D_CYLINDERS_GROUP_MIN 3
+static int AX_3D_Cylinders_group_hidden
+(int iw, AX_3D_Cylinders *C, int k, int *end)
+{
+    register AX_3D_Cylinder *c0 = C->CYLINDER + k, *c;
+    double R = 0, r = 0, dx[3], z, X, Y, A;
+    int e;
+    for (e=k; e<C->n_cylinders; e++)
+    {
+        c = C->CYLINDER + e;
+        if ( (c->x0[0] != c0->x0[0]) || (c->x0[1] != c0->x0[1]) ||
+             (c->x0[2] != c0->x0[2]) ) break;
+        if (c->radius <= 0) continue;
+        if (c->axis[3] > R) R = c->axis[3];
+        if (c->radius > r) r = c->radius;
+    }
+    *end = e;
+    if ((e - k < AX_3D_CYLINDERS_GROUP_MIN) || (r <= 0)) return (0);
+    R += r;
+    AX_V3sub (c0->x0, AX_3D[iw].x, dx);
+    z = AX_V3DOT (AX_3D[iw].V[2], dx);
+    if (z <= 1.01 * R) return (0);
+    X = AX_3D[iw].k * AX_V3DOT (AX_3D[iw].V[0], dx) / z;
+    Y = AX_3D[iw].k * AX_V3DOT (AX_3D[iw].V[1], dx) / z;
+    A = AX_3D[iw].k * R / (z - R);
+    return ( AX_3D_box_hidden
+             (iw,
+              AX_3D[iw].wx + X - A * (1 + fabs(X) / AX_3D[iw].k),
+              AX_3D[iw].wx + X + A * (1 + fabs(X) / AX_3D[iw].k),
+              AX_3D[iw].wy + Y - A * (1 + fabs(Y) / AX_3D[iw].k),
+              AX_3D[iw].wy + Y + A * (1 + fabs(Y) / AX_3D[iw].k),
+              z - R) );
+} /* end AX_3D_Cylinders_group_hidden() */
+
+
 /* The first cylinder that is shown and has the viewpoint in it, or -1; */
 /* y0 is then from the viewpoint to its axis.                           */
 static int AX_3D_Cylinders_holding_viewpoint
@@ -3179,12 +3220,21 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
         {
             AX_3D_Cylinder_Power scratch;
             AX_Float vz;
-            int k;
+            int k, group_start = 0, group_end = 0, group_hidden = 0;
 #pragma omp for schedule(dynamic,4096)
             for (k=0; k<C->n_cylinders; k++)
-                shows[k] = AX_3D_Cylinder_Zdet
+            {
+                /* (the first of a group, or of this thread's share) */
+                if ((k >= group_end) || (k < group_start))
+                {
+                    group_start = k;
+                    group_hidden = AX_3D_Cylinders_group_hidden
+                        (iw, C, k, &group_end);
+                }
+                shows[k] = !group_hidden && AX_3D_Cylinder_Zdet
                     (iw, C->CYLINDER+k, fp_activated, activated,
                      &scratch, &vz);
+            }
         }
         for (i=0; i<C->n_cylinders; i++)
             if ( shows[i] &&
@@ -3200,13 +3250,22 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
     else
 #endif
     for (i=0; i<C->n_cylinders; i++)
-        if ( AX_3D_Cylinder_Zdet
-             (iw, C->CYLINDER+i, fp_activated, activated,
-              power, C->vz+(power-C->power)) )
+    {
+        if (AX_3D_Cylinders_group_hidden (iw, C, i, &j))
         {
-            C->cylinder[power-C->power] = C->CYLINDER + i;
-            power++;
+            i = j - 1;
+            continue;
         }
+        for (; i<j; i++)
+            if ( AX_3D_Cylinder_Zdet
+                 (iw, C->CYLINDER+i, fp_activated, activated,
+                  power, C->vz+(power-C->power)) )
+            {
+                C->cylinder[power-C->power] = C->CYLINDER + i;
+                power++;
+            }
+        i--;
+    }
     C->n_power = power - C->power;
     REALLOC(AX_3D_Cylinders_Zdet, C->power, C->n_power, AX_3D_Cylinder_Power);
     REALLOC(AX_3D_Cylinders_Zdet, C->cylinder, C->n_power, AX_3D_Cylinder *);
