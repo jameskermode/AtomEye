@@ -1156,11 +1156,7 @@ int main (int argc, char *argv[])
     if (!cui_enabled || IS_MANAGER) {
 #endif
     print_coordination_histogram(); cr();
-    if (guess_to_be_PBC)
-    {
-        S3PR("avg. M = %M\n ", avg_M);
-        printf ("avg. microscopic shear strain = %g\n", avg_shear_strain);
-    }
+    print_shear_strain_summary();
 #ifdef USE_CUI
     }
 #endif
@@ -1173,8 +1169,8 @@ int main (int argc, char *argv[])
 #endif
     /* pmemusage(); */
     Config_to_3D_Balls (DEFAULT_ATOM_R_RATIO);
-    /* pmemusage(); */
-    Config_to_3D_Bonds (DEFAULT_BOND_RADIUS);
+    /* (the bonds are made by Config_to_3D_Bonds_after_load(), when the */
+    /* first window starts)                                             */
 #ifdef USE_CUI
     if (cui_enabled && IS_MANAGER) {
         timing[3] = cui_wtime() - timing[0];

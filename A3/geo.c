@@ -11,13 +11,16 @@
 
 double *geo[MAX_GEO_MEASURES] = {0};
 GeoList geolist[MAX_GEO_MEASURES] = {
-    {"shear strain", &evaluate_shear_strain, 1},
+    /* evaluated when first asked for (to colour by it, or to print */
+    /* an atom), and at every load from then on                     */
+    {"shear strain", &evaluate_shear_strain, 0},
     {"central symm", &evaluate_central_symm, 0},
 };
 double avg_M[3][3], avg_shear_strain, avg_coordination;
 short *coordination=NULL, coordination_crystal;
 int coordination_hist[ATOM_COORDINATION_MAX+1];
 int shear_strain_subtract_mean=0, central_symm_neighbormax=-1;
+static int coordination_evaluated=0;
 
     
 static void addsort_distance2 (double *d2, int *p, double distance2)
@@ -46,14 +49,11 @@ static void addsort_distance2 (double *d2, int *p, double distance2)
 } /* end addsort_distance2() */
 
 
-void evaluate_shear_strain (double **shear_strain)
+/* Coordination numbers and their statistics: cheap, and wanted at */
+/* every load (they are printed, and atoms are coloured by them).  */
+void evaluate_coordination()
 {
     register int i,j;
-    double tmp[DIMENSION],dx[DIMENSION+1],metric[6];
-    int *participant;
-    double *distance2;
-    REALLOC (evaluate_shear_strain, *shear_strain, 6*np, double);
-    bzero ((void *)(*shear_strain), (6*np)*sizeof(double));
     REALLOC (evaluate_shear_strain, coordination, np, short);
     bzero ((void *)(coordination), np*sizeof(short));
     for (i=0; i<np; i++)
@@ -89,6 +89,27 @@ void evaluate_shear_strain (double **shear_strain)
             j = coordination_hist[i];
             coordination_crystal = i;
         }
+#ifdef USE_P3D
+    if (!p3dp_enabled)
+#endif
+    {
+        for (avg_coordination=i=0; i<np; i++)
+            avg_coordination += coordination[i];
+        avg_coordination /= np;
+    }
+    return;
+} /* end evaluate_coordination() */
+
+
+void evaluate_shear_strain (double **shear_strain)
+{
+    register int i,j;
+    double tmp[DIMENSION],dx[DIMENSION+1],metric[6];
+    int *participant;
+    double *distance2;
+    evaluate_coordination();
+    REALLOC (evaluate_shear_strain, *shear_strain, 6*np, double);
+    bzero ((void *)(*shear_strain), (6*np)*sizeof(double));
     CALLOC (evaluate_shear_strain, participant, np, int);
     MALLOC (evaluate_shear_strain, distance2, coordination_crystal*np,
             double);
@@ -232,6 +253,8 @@ void evaluate_shear_strain (double **shear_strain)
 
 bool change_shear_strain_subtract_mean (int iw)
 {
+    /* the thresholds are those of the strain as it was at load */
+    geo_require (iw, GEO_SHEAR_STRAIN);
     shear_strain_subtract_mean =
         1 - shear_strain_subtract_mean;
     evaluate_shear_strain (geo+GEO_SHEAR_STRAIN);
@@ -353,6 +376,7 @@ void geo_clear_has_evaluated_flags()
     int i;
     for (i=0; i<MAX_GEO_MEASURES; i++)
         geolist[i].has_evaluated = 0;
+    coordination_evaluated = 0;
     return;
 } /* end geo_clear_has_evaluated_flags() */
 
@@ -367,6 +391,12 @@ void geo_set_should_evaluate_flag (int i)
 void evaluate_geo_measures()
 {
     int i;
+    /* (the shear strain works the coordination out itself) */
+    if ( !coordination_evaluated &&
+         !(geolist[GEO_SHEAR_STRAIN].should_evaluate &&
+           !geolist[GEO_SHEAR_STRAIN].has_evaluated) )
+        evaluate_coordination();
+    coordination_evaluated = 1;
     for (i=0; i<MAX_GEO_MEASURES; i++)
         if ( geolist[i].should_evaluate &&
              (!geolist[i].has_evaluated) )
