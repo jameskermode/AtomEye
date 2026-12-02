@@ -176,8 +176,13 @@ static void extxyz_load_frame
     if (extxyz_grammar == NULL)
         extxyz_grammar = compile_extxyz_kv_grammar();
 
-    if (!extxyz_read_ll(extxyz_grammar, fp, &nat, &xinfo, &arrays, NULL,
-                        error_message))
+    /* (the atoms' lines split at white space and each field checked,  */
+    /* not matched against a regular expression: that is quick only    */
+    /* where PCRE2 can compile it to machine code, which it cannot in  */
+    /* WebAssembly, where it took 3.5 s of the 3.8 s for a million     */
+    /* atoms)                                                          */
+    if (!extxyz_read_ll_opts(extxyz_grammar, fp, &nat, &xinfo, &arrays, NULL,
+                             error_message, 1, 1))
         pe ("Config_load_extxyz: error reading \"%s\":\n%s\n",
             fname, error_message);
 

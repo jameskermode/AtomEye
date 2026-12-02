@@ -486,7 +486,11 @@ export async function createViewer(options = {}) {
     const dot = name.lastIndexOf(".");
     const suffix = dot >= 0 ? name.slice(dot + 1).replace(/[^A-Za-z0-9]/g, "") : "";
     const path = `${WORK}/config${serial++}.${suffix || "cfg"}`;
-    core.FS.writeFile(path, data);
+    // (text as bytes: left to writeFile, a string is encoded a character
+    // at a time, which takes seconds for a large configuration)
+    if (typeof data === "string")
+      core.FS.writeFile(path, new TextEncoder().encode(data), { canOwn: true });
+    else core.FS.writeFile(path, data);
     if (current) {
       try { core.FS.unlink(current); } catch (e) { /* already gone */ }
     }
