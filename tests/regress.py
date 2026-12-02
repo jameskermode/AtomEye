@@ -16,6 +16,11 @@ repository that would differ from one platform to the next.
     regress.py NEW REF -k NAME  only the cases with NAME in their name
     regress.py NEW -x NAME      all but the cases with NAME in their name
     regress.py NEW --keep DIR   leave the files of each case in DIR
+
+"sdl3" as a further argument (meson passes the window system) leaves out the
+case that needs a second window. A viewer still running after
+ATOMEYE_REGRESS_TIMEOUT seconds (120) has failed; gdb, if there is one, is
+asked what its threads were doing.
 """
 import filecmp
 import os
@@ -381,15 +386,38 @@ def run(viewer, case, where):
     with open(os.path.join(where, "case.script"), "w", newline="\n") as f:
         f.write(script.strip() + "\nquit\n")
     with open(os.path.join(where, "output.txt"), "wb") as out:
+        process = subprocess.Popen(
+            [viewer, "-nowindow", "-f=case.script", start], cwd=where,
+            stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         try:
-            code = subprocess.call(
-                [viewer, "-nowindow", "-f=case.script", start], cwd=where,
-                stdin=subprocess.DEVNULL, stdout=out,
-                stderr=subprocess.STDOUT, timeout=TIMEOUT)
+            code = process.wait(timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
             code = "none: still running after %d s" % TIMEOUT
+            where_stuck(process.pid)
+            process.kill()
+            process.wait()
     pictures = re.findall(r"^capture_(?:png|jpg|eps) (\S+)", script, re.M)
     return code, pictures
+
+
+def where_stuck(pid):
+    """Print what each thread of a viewer that has not finished is doing,
+    if there is a gdb to ask"""
+    gdb = shutil.which("gdb")
+    if gdb is None:
+        return
+    try:
+        out = subprocess.run(
+            [gdb, "-q", "-batch", "-p", str(pid), "-ex",
+             "thread apply all bt 12"], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=60).stdout.decode(errors="replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    print("     its threads:")
+    for line in out.splitlines():
+        if line.startswith(("Thread", "#")):
+            print("       " + line[:150])
 
 
 def printed(where):
@@ -418,7 +446,10 @@ def main(argv):
     if "no-extxyz" in args:
         print("built without Extended XYZ support, skipping")
         return 77
-    args = [a for a in args if a != "extxyz"]
+    # SDL's windows belong to the main thread, so there is no second one
+    if "sdl3" in args:
+        skip = "windows"
+    args = [a for a in args if a not in ("extxyz", "sdl3", "x11", "none")]
     new = os.path.abspath(args[0])
     ref = args[1] if len(args) > 1 else os.environ.get("ATOMEYE_REF")
     ref = os.path.abspath(ref) if ref else None

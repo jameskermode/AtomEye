@@ -296,7 +296,8 @@ test('usr', find_program('tests/usr.sh'),
 # A corpus of command scripts: each has to run to its end and write its
 # pictures. tests/regress.py also compares two builds of the viewer.
 test('regress', import('python').find_installation('python3'),
-  args: [files('tests/regress.py'), viewer, have_extxyz ? 'extxyz' : 'no-extxyz'],
+  args: [files('tests/regress.py'), viewer, have_extxyz ? 'extxyz' : 'no-extxyz',
+         get_option('window_system')],
   timeout: 600,
 )
 

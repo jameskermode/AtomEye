@@ -94,7 +94,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libpng-dev libjpeg-dev \
-            liblapack-dev libblas-dev libpcre2-dev libedit-dev
+            liblapack-dev libblas-dev libpcre2-dev libedit-dev gdb
           pip install meson ninja pyleri
       - name: Address and undefined-behaviour sanitizers
         env:
@@ -116,7 +116,8 @@ jobs:
           meson compile -C build-tsan
           # not the case with two windows: each window has a thread, and
           # the two use the one configuration with no lock between them
-          python tests/regress.py build-tsan/A -x windows
+          sudo sysctl -w kernel.yama.ptrace_scope=0   # for gdb, should a case hang
+          ATOMEYE_REGRESS_TIMEOUT=60 python tests/regress.py build-tsan/A -x windows
       - name: The same pictures and output as the base commit
         if: github.event_name == 'pull_request'
         env:
