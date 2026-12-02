@@ -60,10 +60,10 @@ void paint_scene (int iw)
     AX_bg (iw, bgcarrier);
     AX_clearzmap (iw);
     AX_3D_Balls_Zdet (iw, B);
-    /* pr ("%d\n", 0); */
-    if (n[iw].bond_mode) AX_3D_Cylinders_Zdet (iw, C);
-    /* pr ("%d\n", 1); */
+    /* the atoms go into the z-buffer first, so that the bonds behind */
+    /* them can be told from it and left out early                    */
     AX_3D_Balls_Zpaper (iw, B);
+    if (n[iw].bond_mode) AX_3D_Cylinders_Zdet (iw, C);
     if (n[iw].bond_mode) AX_3D_Cylinders_Zpaper (iw, C);
     AX_3D_Balls_ZBprint (iw, B);
     if (n[iw].bond_mode) AX_3D_Cylinders_ZBprint (iw, C);

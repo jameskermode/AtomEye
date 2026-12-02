@@ -2765,6 +2765,54 @@ const AX_Float table[2*AX_3D_CYLINDER_MESH] =
   else (xm)=(xp)=-(B)/(A); }
 
 /* Calculate coordinates in viewport frame and determine visibility */
+/* Whether nothing no nearer than znear can show in the pixels of a  */
+/* box on the window: everything drawn there so far is in front of   */
+/* it (or the box is off the window). Most of the bonds of a large   */
+/* configuration are behind atoms, and this costs far less than to   */
+/* work out the outline of the cylinder, scan it and solve for its   */
+/* depth at each pixel only to find that out.                        */
+static int AX_3D_box_hidden
+(int iw, double xmin, double xmax, double ymin, double ymax, double znear)
+{
+    register AX_Float *z, *zend;
+    int i0, i1, j0, j1, j;
+    /* a pixel more on each side than the box covers */
+    i0 = (int)floor(xmin) - 1;  if (i0 < 0) i0 = 0;
+    j0 = (int)floor(ymin) - 1;  if (j0 < 0) j0 = 0;
+    i1 = (int)floor(xmax) + 1;
+    if (i1 > AX_size[iw].width-1) i1 = AX_size[iw].width-1;
+    j1 = (int)floor(ymax) + 1;
+    if (j1 > AX_size[iw].height-1) j1 = AX_size[iw].height-1;
+    if (i1 < i0) return (1);
+    for (j=j0; j<=j1; j++)
+    {
+        z = AX_zmap[iw] + AX_OFF(iw,i0,j);
+        for (zend=z+(i1-i0); z<=zend; z++)
+            if (*z > znear) return (0);
+    }
+    return (1);
+} /* end AX_3D_box_hidden() */
+
+/* The same for the pixels that a polygon touches */
+static int AX_3D_polygon_hidden (int iw, AX_Polygon *p, double znear)
+{
+    double xmin, xmax, ymin, ymax;
+    int m;
+    xmin = xmax = p->Vertex[0].x;
+    ymin = ymax = p->Vertex[0].y;
+    for (m=1; m<p->nVertex; m++)
+    {
+        if (p->Vertex[m].x < xmin) xmin = p->Vertex[m].x;
+        else if (p->Vertex[m].x > xmax) xmax = p->Vertex[m].x;
+        if (p->Vertex[m].y < ymin) ymin = p->Vertex[m].y;
+        else if (p->Vertex[m].y > ymax) ymax = p->Vertex[m].y;
+    }
+    return (AX_3D_box_hidden (iw, xmin, xmax, ymin, ymax, znear));
+} /* end AX_3D_polygon_hidden() */
+
+
+/* If the atoms are already in the z-buffer (AX_3D_Balls_Zpaper() before */
+/* this), the cylinders wholly behind them are dropped here.             */
 void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
 {
     register AX_3D_Cylinder *cylinder;
@@ -2876,6 +2924,24 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
             if ( radius2 * AX_3D[iw].k/power->y0[2] * AX_3D[iw].k/x1[2] *
                  (SQUARE(X1[0]-X0[0])+SQUARE(X1[1]-X0[1])) <
                  AX_3D_CYLINDERS_MINAREA2 ) continue;
+            /* Hidden already? A point of the cylinder is within its    */
+            /* radius r of a point (x,y,z) of the axis, and so on the   */
+            /* window within k*r/(z-r)*(1+|X|/k) of where that point    */
+            /* is, X=k*x/z: with the least z and the most |X| of the    */
+            /* two ends, that is a box around them which holds it all.  */
+            tmp = MIN(power->y0[2], x1[2]);
+            if (tmp > 1.01 * cylinder->radius)
+            {
+                A = AX_3D[iw].k * cylinder->radius / (tmp - cylinder->radius);
+                B = A * (1 + MAX(fabs(X0[1]),fabs(X1[1])) / AX_3D[iw].k);
+                A = A * (1 + MAX(fabs(X0[0]),fabs(X1[0])) / AX_3D[iw].k);
+                if ( AX_3D_box_hidden
+                     (iw, AX_3D[iw].wx + MIN(X0[0],X1[0]) - A,
+                      AX_3D[iw].wx + MAX(X0[0],X1[0]) + A,
+                      AX_3D[iw].wy + MIN(X0[1],X1[1]) - B,
+                      AX_3D[iw].wy + MAX(X0[1],X1[1]) + B,
+                      tmp - cylinder->radius) ) continue;
+            }
             tmp = AX_V3LENGTH2(power->y0);
             power->dx[0] = -AX_V3DOT(power->U, power->y0);
             power->dx[1] = tmp - power->dx[0]*power->dx[0] - radius2;
@@ -3014,7 +3080,10 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
             }
             AX_SH_PolygonWindowClip (power->p, AX_size[iw].width,
                                      AX_size[iw].height, power->p);
-            if (power->p->nVertex >= 3)
+            if ( (power->p->nVertex >= 3) &&
+                 !AX_3D_polygon_hidden
+                 (iw, power->p,
+                  MIN(power->y0[2],x1[2]) - cylinder->radius) )
             {
                 C->cylinder[power-C->power] = cylinder;
                 C->vz[power-C->power] = power->y0[2] + x1[2];
@@ -3068,6 +3137,11 @@ void AX_3D_Cylinders_Zpaper(int iw, AX_3D_Cylinders *C)
     {
         power = C->power + C->idx[i];
         cylinder = C->cylinder[C->idx[i]];
+        /* behind the atoms, or the cylinders in front of it */
+        tmp = power->y0[2] + power->U[3] * power->U[2];
+        if ( AX_3D_polygon_hidden
+             (iw, power->p, MIN(power->y0[2],tmp) - cylinder->radius) )
+            continue;
         AX_PolygonScan (power->p, AX_AOP_top(iw), AX_BOP_top(iw));
         if (AX_BOP_TOP(iw,0).offset == 1) continue;
         if (stack_top+AX_AOP_TOP(iw,0).b.offset+AX_BOP_TOP(iw,0).offset
