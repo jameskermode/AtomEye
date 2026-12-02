@@ -415,8 +415,8 @@ def where_stuck(pid):
     except (OSError, subprocess.TimeoutExpired):
         return
     print("     its threads:")
-    for line in out.splitlines():
-        if line.startswith(("Thread", "#")):
+    for line in out.splitlines()[-80:]:
+        if line.strip() and not line.startswith(("[New ", "Reading ")):
             print("       " + line[:150])
 
 
