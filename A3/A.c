@@ -1074,6 +1074,10 @@ int main (int argc, char *argv[])
       /* Extended XYZ names may carry a ":frame" suffix; Extxyz.c checks */
       if (!Config_extxyz_name_end(config_fname)) {
 #endif
+    /* started without a file, the name stands for the built-in example */
+    /* (CONFIG_LOAD in cui.h): no such file is opened, and on Windows   */
+    /* there is none                                                    */
+    if (strcmp(config_fname, "/dev/null")) {
     if (!Fexists(config_fname))
     {
         pr ("\n** %s: **\n", config_fname);
@@ -1085,6 +1089,7 @@ int main (int argc, char *argv[])
         pr ("\n** %s: **\n", config_fname);
         pr ("** This file is unreadable! **\n");
         return(1);
+    }
     }
 #ifdef HAVE_EXTXYZ
       }
