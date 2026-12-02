@@ -21,6 +21,12 @@
 #include <cleri/cleri.h>
 #include "extxyz_kv_grammar.h"
 #include "extxyz.h"
+/* a second thread counts the frames of a large file (not in the browser, */
+/* where there are no threads)                                            */
+#ifndef __EMSCRIPTEN__
+#define EXTXYZ_THREADS
+#include <pthread.h>
+#endif
 
 /* Margin added around the atoms when the file has no Lattice [A] */
 #define EXTXYZ_NO_LATTICE_MARGIN 10.0
@@ -50,6 +56,100 @@ static int extxyz_frame = 0;
 
 
 /* Forget the index if fname is another file, or has changed */
+#ifdef EXTXYZ_THREADS
+/* The rest of a large file is searched for frames by a second thread,  */
+/* started when a load stops short of the end of the file, so that the  */
+/* number of frames is known a little later without anything having     */
+/* waited for it. It keeps what it finds to itself; the index takes it  */
+/* over when it has finished (extxyz_count_collect()). The index itself */
+/* belongs to the thread that loads configurations.                     */
+static struct
+{
+    int running;       /* started, and not yet joined */
+    int stop, done;    /* asked to give up; finished (atomic) */
+    pthread_t thread;
+    char *fname;
+    long long from;    /* where it began: the start of a frame */
+    long long *offset; /* the frames it found */
+    int n_frame, n_alloc;
+} extxyz_count = {0};
+
+static void *extxyz_count_thread (void *arg)
+{
+    FILE *fp = extxyz_fopen(extxyz_count.fname, "rb");
+    long long start;
+    if (fp && (extxyz_fseek64(fp, extxyz_count.from, SEEK_SET) == 0))
+        while ( !__atomic_load_n(&extxyz_count.stop, __ATOMIC_RELAXED) &&
+                (extxyz_skip_frame (fp, NULL, &start) == 1) )
+        {
+            if (extxyz_count.n_frame == extxyz_count.n_alloc)
+            {
+                long long *more;
+                extxyz_count.n_alloc = (extxyz_count.n_alloc == 0) ?
+                    1024 : 2*extxyz_count.n_alloc;
+                more = (long long *) realloc
+                    (extxyz_count.offset,
+                     extxyz_count.n_alloc*sizeof(long long));
+                if (more == NULL)
+                { /* give up: the frames are then counted when asked for */
+                    __atomic_store_n(&extxyz_count.stop, 1, __ATOMIC_RELAXED);
+                    break;
+                }
+                extxyz_count.offset = more;
+            }
+            extxyz_count.offset[extxyz_count.n_frame++] = start;
+        }
+    else __atomic_store_n(&extxyz_count.stop, 1, __ATOMIC_RELAXED);
+    if (fp) extxyz_fclose(fp);
+    __atomic_store_n(&extxyz_count.done, 1, __ATOMIC_RELEASE);
+    return (NULL);
+} /* end extxyz_count_thread() */
+
+/* Start counting from where the index has got to */
+static void extxyz_count_start (char *fname, long long from)
+{
+    if (extxyz_count.running) return;
+    extxyz_count.fname = strdup(fname);
+    if (extxyz_count.fname == NULL) return;
+    extxyz_count.from = from;
+    extxyz_count.offset = NULL;
+    extxyz_count.n_frame = extxyz_count.n_alloc = 0;
+    extxyz_count.stop = extxyz_count.done = 0;
+    if (pthread_create (&extxyz_count.thread, NULL,
+                        extxyz_count_thread, NULL) == 0)
+        extxyz_count.running = 1;
+    else free (extxyz_count.fname);
+    return;
+} /* end extxyz_count_start() */
+
+/* End it: at once and to no effect (the file is another one now, or  */
+/* has changed) if `keep` is 0. Otherwise, if it has finished, or     */
+/* after waiting for it if `wait` is not 0, the frames it found are   */
+/* returned in *offset (to be freed) and counted in *n_frame; -1 if   */
+/* it is still at work or found nothing to rely on.                   */
+static int extxyz_count_end (int keep, int wait, long long **offset)
+{
+    int n_frame = -1;
+    if (!extxyz_count.running) return (-1);
+    if (!keep) __atomic_store_n(&extxyz_count.stop, 1, __ATOMIC_RELAXED);
+    else if (!wait &&
+             !__atomic_load_n(&extxyz_count.done, __ATOMIC_ACQUIRE))
+        return (-1);
+    pthread_join (extxyz_count.thread, NULL);
+    extxyz_count.running = 0;
+    free (extxyz_count.fname);
+    if (keep && !extxyz_count.stop)
+    {
+        n_frame = extxyz_count.n_frame;
+        *offset = extxyz_count.offset;
+    }
+    else free (extxyz_count.offset);
+    extxyz_count.offset = NULL;
+    return (n_frame);
+} /* end extxyz_count_end() */
+#endif /* EXTXYZ_THREADS */
+
+
 static void extxyz_index_check (char *fname)
 {
     struct stat st;
@@ -59,6 +159,9 @@ static void extxyz_index_check (char *fname)
          (extxyz_index.mtime == st.st_mtime) &&
          (extxyz_index.size == st.st_size) )
         return;
+#ifdef EXTXYZ_THREADS
+    extxyz_count_end (0, 0, NULL);
+#endif
     free (extxyz_index.fname);
     free (extxyz_index.offset);
     extxyz_index.fname = strdup(fname);
@@ -77,11 +180,50 @@ static void extxyz_index_check (char *fname)
 /* of them are known or the file ends. What is left of the file is     */
 /* read as well if it is little (EXTXYZ_SCAN_EAGER), so that the       */
 /* number of frames of an ordinary file is always known.               */
+static void extxyz_index_add (long long start)
+{
+    if (extxyz_index.n_frame == extxyz_index.n_alloc)
+    {
+        extxyz_index.n_alloc = (extxyz_index.n_alloc == 0) ?
+            64 : 2*extxyz_index.n_alloc;
+        extxyz_index.offset = (long long *) realloc
+            (extxyz_index.offset, extxyz_index.n_alloc*sizeof(long long));
+        if (extxyz_index.offset == NULL)
+            pe ("Config_load_extxyz: out of memory.\n");
+    }
+    extxyz_index.offset[extxyz_index.n_frame++] = start;
+    return;
+} /* end extxyz_index_add() */
+
+#ifdef EXTXYZ_THREADS
+/* Take over what the counting thread found, if it has finished, or */
+/* after waiting for it. It began at the start of a frame, so the   */
+/* frames it found beyond what is known here are the rest of them.  */
+static void extxyz_count_collect (int wait)
+{
+    long long *offset = NULL;
+    int i, n_frame = extxyz_count_end (1, wait, &offset);
+    if (n_frame < 0) return;
+    for (i=0; i<n_frame; i++)
+        if (offset[i] >= extxyz_index.next) extxyz_index_add (offset[i]);
+    free (offset);
+    extxyz_index.next = extxyz_index.size;
+    extxyz_index.complete = 1;
+    return;
+} /* end extxyz_count_collect() */
+#endif
+
 static void extxyz_index_extend (char *fname, int want)
 {
     FILE *fp = NULL;
     long long start;
     int found;
+#ifdef EXTXYZ_THREADS
+    extxyz_count_collect (0);
+    /* all of them are asked for: the other thread is on its way there */
+    if (!extxyz_index.complete && (want == INT_MAX))
+        extxyz_count_collect (1);
+#endif
     while (!extxyz_index.complete)
     {
         if ( (extxyz_index.n_frame >= want) &&
@@ -106,20 +248,14 @@ static void extxyz_index_extend (char *fname, int want)
             extxyz_index.complete = 1;
             break;
         }
-        if (extxyz_index.n_frame == extxyz_index.n_alloc)
-        {
-            extxyz_index.n_alloc = (extxyz_index.n_alloc == 0) ?
-                64 : 2*extxyz_index.n_alloc;
-            extxyz_index.offset = (long long *) realloc
-                (extxyz_index.offset,
-                 extxyz_index.n_alloc*sizeof(long long));
-            if (extxyz_index.offset == NULL)
-                pe ("Config_load_extxyz: out of memory.\n");
-        }
-        extxyz_index.offset[extxyz_index.n_frame++] = start;
+        extxyz_index_add (start);
         extxyz_index.next = extxyz_ftell64(fp);
     }
     if (fp) extxyz_fclose(fp);
+#ifdef EXTXYZ_THREADS
+    if (!extxyz_index.complete)
+        extxyz_count_start (fname, extxyz_index.next);
+#endif
     return;
 } /* end extxyz_index_extend() */
 
@@ -354,7 +490,7 @@ void Config_load_extxyz_filename (char *fname, FILE *info, Alib_Declare_Config)
                 "of %d\n", nfname, extxyz_frame, n_frame);
     else
         Fprintf(info, "Config_load_extxyz: reading from \"%s\" frame %d "
-                "(the frames after it have not been counted)\n",
+                "(the frames after it have not been counted yet)\n",
                 nfname, extxyz_frame);
 
     fp = extxyz_fopen(nfname, "rb");
