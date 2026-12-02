@@ -21,6 +21,7 @@ if is_wasm
   # threaded module needs cross-origin isolation, which notebooks lack.
   port_args = ['-sUSE_ZLIB=1', '-sUSE_LIBPNG=1', '-sUSE_LIBJPEG=1']
   deps = [declare_dependency(compile_args: port_args, link_args: port_args)]
+  have_openmp = false
 else
   deps = [
     dependency('threads'),
@@ -32,7 +33,16 @@ else
   # OpenMP, where the compiler has it, for the loops over all atoms that
   # take the time with large configurations (the neighbour list)
   openmp_dep = dependency('openmp', language: 'c', required: get_option('openmp'))
-  if openmp_dep.found()
+  # (a compiler can accept -fopenmp without its library being installed,
+  # as GCC of MSYS2 does without the libgomp package)
+  have_openmp = openmp_dep.found() and cc.links('''
+    #include <omp.h>
+    int main(void) { return omp_get_max_threads() > 0 ? 0 : 1; }
+    ''', dependencies: openmp_dep, name: 'OpenMP program links')
+  if get_option('openmp').enabled() and not have_openmp
+    error('OpenMP was asked for but a program using it does not link')
+  endif
+  if have_openmp
     deps += openmp_dep
   endif
 endif
@@ -372,5 +382,6 @@ summary({
   'LAPACK': have_lapack,
   'GSL splines': gsl_dep.found(),
   'Extended XYZ (extxyz)': have_extxyz,
+  'OpenMP threads': have_openmp,
   'Python module': get_option('python').enabled(),
 }, bool_yn: true)
