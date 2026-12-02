@@ -38,8 +38,8 @@ static struct
     off_t size;
     int n_frame;     /* frames found so far, whole ones */
     int n_alloc;
-    long *offset;    /* where each of them starts */
-    long next;       /* where the search for more goes on */
+    long long *offset; /* where each of them starts */
+    long long next;    /* where the search for more goes on */
     int complete;    /* the file has been read to its end */
 } extxyz_index = {NULL, 0, 0, 0, 0, NULL, 0, 0};
 
@@ -47,57 +47,6 @@ static cleri_grammar_t *extxyz_grammar = NULL;
 
 /* Current frame; kept between calls for "forward" and "backward" */
 static int extxyz_frame = 0;
-
-
-/* Skip the rest of a line of any length, or all of it; with first, */
-/* its start is copied there (size nfirst). Returns 0 at the end of */
-/* the file before any character. fgets looks for the end of the    */
-/* line a block at a time, which getc does not.                     */
-static int extxyz_skip_line (FILE *fp, char *first, int nfirst)
-{
-    char block[4096];
-    size_t len;
-    int got = 0;
-    if (first) first[0] = EOS;
-    while (fgets(block, sizeof(block), fp))
-    {
-        len = strlen(block);
-        if (first && !got)
-        {
-            strncpy (first, block, nfirst-1);
-            first[nfirst-1] = EOS;
-        }
-        got = 1;
-        if ((len > 0) && (block[len-1] == '\n')) break;
-        /* a NUL character in the line would end up here as well: go on */
-    }
-    return (got);
-} /* end extxyz_skip_line() */
-
-
-/* Skip one frame without reading what is in it: the line with the   */
-/* number of atoms, the comment line and a line for each atom.       */
-/* Returns 1 if all of them were there, 0 at the end of the file (or */
-/* at anything that is not a frame), -1 for a frame that is cut      */
-/* short. Blank lines before the frame are passed over; *start is    */
-/* where the frame itself starts.                                    */
-static int extxyz_skip_frame (FILE *fp, long *start)
-{
-    char buf[64];
-    int nat, i;
-    while (1)
-    {
-        *start = extxyz_ftell(fp);
-        if (!extxyz_skip_line(fp, buf, sizeof(buf))) return (0);
-        if (sscanf(buf, "%d", &nat) == 1) break;
-        /* tolerate blank lines, stop at anything else */
-        for (i=0; buf[i] && isspace((unsigned char)buf[i]); i++);
-        if (buf[i] != EOS) return (0);
-    }
-    for (i=0; i<nat+1; i++)
-        if (!extxyz_skip_line(fp, NULL, 0)) return (-1);
-    return (1);
-} /* end extxyz_skip_frame() */
 
 
 /* Forget the index if fname is another file, or has changed */
@@ -131,12 +80,12 @@ static void extxyz_index_check (char *fname)
 static void extxyz_index_extend (char *fname, int want)
 {
     FILE *fp = NULL;
-    long start;
+    long long start;
     int found;
     while (!extxyz_index.complete)
     {
         if ( (extxyz_index.n_frame >= want) &&
-             ((long)extxyz_index.size - extxyz_index.next >
+             ((long long)extxyz_index.size - extxyz_index.next >
               EXTXYZ_SCAN_EAGER) )
             break;
         if (fp == NULL)
@@ -147,10 +96,11 @@ static void extxyz_index_extend (char *fname, int want)
             fp = extxyz_fopen(fname, "rb");
             if (fp == NULL)
                 pe ("Config_load_extxyz: cannot open \"%s\".\n", fname);
-            if (extxyz_fseek(fp, extxyz_index.next, SEEK_SET) != 0)
+            if (extxyz_fseek64(fp, extxyz_index.next, SEEK_SET) != 0)
                 pe ("Config_load_extxyz: cannot seek in \"%s\".\n", fname);
         }
-        found = extxyz_skip_frame (fp, &start);
+        /* (libextxyz: one frame, by its lines alone) */
+        found = extxyz_skip_frame (fp, NULL, &start);
         if (found != 1)
         { /* the end, or a last frame that is not all there (yet) */
             extxyz_index.complete = 1;
@@ -160,13 +110,14 @@ static void extxyz_index_extend (char *fname, int want)
         {
             extxyz_index.n_alloc = (extxyz_index.n_alloc == 0) ?
                 64 : 2*extxyz_index.n_alloc;
-            extxyz_index.offset = (long *) realloc
-                (extxyz_index.offset, extxyz_index.n_alloc*sizeof(long));
+            extxyz_index.offset = (long long *) realloc
+                (extxyz_index.offset,
+                 extxyz_index.n_alloc*sizeof(long long));
             if (extxyz_index.offset == NULL)
                 pe ("Config_load_extxyz: out of memory.\n");
         }
         extxyz_index.offset[extxyz_index.n_frame++] = start;
-        extxyz_index.next = extxyz_ftell(fp);
+        extxyz_index.next = extxyz_ftell64(fp);
     }
     if (fp) extxyz_fclose(fp);
     return;
@@ -181,31 +132,25 @@ static void extxyz_index_extend (char *fname, int want)
 /* it, is left alone unless little of the file remains. So a large    */
 /* configuration is not read twice, once to count the frames (one)    */
 /* and once to load it.                                               */
-static long extxyz_frame_offset (char *fname, int k)
+static long long extxyz_frame_offset (char *fname, int k)
 {
     FILE *fp;
-    char buf[64];
-    long offset = -1;
-    int nat;
+    long long offset = -1;
+    int c;
     if (k < 0) return (-1);
     extxyz_index_extend (fname, k);
     if (k < extxyz_index.n_frame) return (extxyz_index.offset[k]);
     if (extxyz_index.complete || (k > extxyz_index.n_frame)) return (-1);
     /* the frames before it are known and the rest of the file is not: */
-    /* it starts where they end, if a number of atoms is there         */
+    /* it starts where they end, after any blank lines, if there is    */
+    /* anything there (to load it will tell whether it is a frame)     */
     fp = extxyz_fopen(fname, "rb");
     if (fp == NULL)
         pe ("Config_load_extxyz: cannot open \"%s\".\n", fname);
-    if (extxyz_fseek(fp, extxyz_index.next, SEEK_SET) != 0)
+    if (extxyz_fseek64(fp, extxyz_index.next, SEEK_SET) != 0)
         pe ("Config_load_extxyz: cannot seek in \"%s\".\n", fname);
-    while (1)
-    {
-        offset = extxyz_ftell(fp);
-        if (!extxyz_skip_line(fp, buf, sizeof(buf))) { offset = -1; break; }
-        if (sscanf(buf, "%d", &nat) == 1) break;
-        for (nat=0; buf[nat] && isspace((unsigned char)buf[nat]); nat++);
-        if (buf[nat] != EOS) { offset = -1; break; }
-    }
+    while (((c = getc(fp)) != EOF) && isspace(c));
+    if (isdigit(c)) offset = extxyz_ftell64(fp) - 1;
     extxyz_fclose(fp);
     if (offset < 0) extxyz_index.complete = 1;
     return (offset);
@@ -334,7 +279,7 @@ void Config_load_extxyz_filename (char *fname, FILE *info, Alib_Declare_Config)
 {
     char buf[EXTXYZ_FNAME_SIZE], fmt[32], *framestr, *nfname;
     int n_frame, inc, requested;
-    long offset;
+    long long offset;
     FILE *fp;
 
     strncpy (buf, fname, sizeof(buf)-1);
@@ -410,7 +355,7 @@ void Config_load_extxyz_filename (char *fname, FILE *info, Alib_Declare_Config)
     fp = extxyz_fopen(nfname, "rb");
     if (fp == NULL)
         pe ("Config_load_extxyz: cannot open \"%s\".\n", nfname);
-    if (extxyz_fseek(fp, offset, SEEK_SET) != 0)
+    if (extxyz_fseek64(fp, offset, SEEK_SET) != 0)
         pe ("Config_load_extxyz: cannot seek in \"%s\".\n", nfname);
     extxyz_load_frame (fp, nfname, info, Config_Alib_to_Alib);
     extxyz_fclose (fp);
