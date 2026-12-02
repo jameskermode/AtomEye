@@ -293,6 +293,13 @@ test('usr', find_program('tests/usr.sh'),
   timeout: 120,
 )
 
+# A corpus of command scripts: each has to run to its end and write its
+# pictures. tests/regress.py also compares two builds of the viewer.
+test('regress', import('python').find_installation('python3'),
+  args: [files('tests/regress.py'), viewer, have_extxyz ? 'extxyz' : 'no-extxyz'],
+  timeout: 600,
+)
+
 # The interactive prompt, tab completion and history, through a
 # pseudo-terminal (so not on Windows).
 if have_extxyz and host_machine.system() != 'windows'

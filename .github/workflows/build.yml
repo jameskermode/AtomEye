@@ -14,10 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {window_system: x11,  cc: gcc,   line_editor: readline, packages: "libx11-dev libxext-dev libxpm-dev libreadline-dev", tests: 7}
-          - {window_system: x11,  cc: clang, line_editor: libedit,  packages: "libx11-dev libxext-dev libxpm-dev libedit-dev", tests: 7}
-          - {window_system: sdl3, cc: gcc,   line_editor: libedit,  packages: "libsdl3-dev libedit-dev", tests: 8}
-          - {window_system: none, cc: gcc,   line_editor: libedit,  packages: "libedit-dev", tests: 7}
+          - {window_system: x11,  cc: gcc,   line_editor: readline, packages: "libx11-dev libxext-dev libxpm-dev libreadline-dev", tests: 8}
+          - {window_system: x11,  cc: clang, line_editor: libedit,  packages: "libx11-dev libxext-dev libxpm-dev libedit-dev", tests: 8}
+          - {window_system: sdl3, cc: gcc,   line_editor: libedit,  packages: "libsdl3-dev libedit-dev", tests: 9}
+          - {window_system: none, cc: gcc,   line_editor: libedit,  packages: "libedit-dev", tests: 8}
     env:
       CC: ${{ matrix.cc }}
     steps:
@@ -72,6 +72,69 @@ jobs:
           cd tests && python test_ase.py && python test_process.py | tee process.out
           grep -q 'ASE plugin tested' process.out
 
+  # The corpus of command scripts in tests/regress.py, three ways: under the
+  # address and undefined-behaviour sanitizers, under the thread sanitizer
+  # (the Extended XYZ reader counts frames and reads ahead on threads of its
+  # own), and, for a pull request, against a viewer built from its base
+  # commit: the pictures and the output have to be the same, unless the
+  # pull request carries the label "changes-output".
+  regress:
+    name: regression corpus (sanitizers, base commit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libpng-dev libjpeg-dev \
+            liblapack-dev libblas-dev libpcre2-dev libedit-dev
+          pip install meson ninja pyleri
+      - name: Address and undefined-behaviour sanitizers
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: |
+          meson setup build-asan -Dwindow_system=none -Dextxyz=enabled \
+            -Dbuildtype=debugoptimized -Db_sanitize=address,undefined -Db_lundef=false
+          meson compile -C build-asan
+          python tests/regress.py build-asan/A --keep out-asan
+          # what the undefined-behaviour sanitizer reports does not stop a
+          # case: say how much there is
+          echo "undefined behaviour reports: $(cat out-asan/*/new/output.txt | grep -ac 'runtime error:')"
+          cat out-asan/*/new/output.txt | grep -a 'runtime error:' | sed 's/^.*\(A3\|AX\|Atoms\|IO\|Scalar\|VecMat3\|VecMat\|Timer\|extxyz\)\//\1\//' | sort | uniq -c | sort -rn | head -40
+      - name: Thread sanitizer
+        run: |
+          meson setup build-tsan -Dwindow_system=none -Dextxyz=enabled -Dopenmp=disabled \
+            -Dbuildtype=debugoptimized -Db_sanitize=thread -Db_lundef=false
+          meson compile -C build-tsan
+          python tests/regress.py build-tsan/A
+      - name: The same pictures and output as the base commit
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # asked for now, not taken from the event, so that the label counts
+          # when the job is run again after it is added
+          if gh pr view ${{ github.event.pull_request.number }} --repo ${{ github.repository }} \
+               --json labels --jq '.labels[].name' | grep -qx changes-output; then
+            echo "labelled changes-output: not compared with the base commit"
+            exit 0
+          fi
+          git worktree add ../base ${{ github.event.pull_request.base.sha }}
+          git -C ../base submodule update --init --recursive
+          meson setup ../base/build ../base -Dwindow_system=none -Dextxyz=enabled
+          meson compile -C ../base/build
+          meson setup build-new -Dwindow_system=none -Dextxyz=enabled
+          meson compile -C build-new
+          python tests/regress.py build-new/A ../base/build/A
+
   windows:
     name: windows (${{ matrix.window_system }})
     runs-on: windows-latest
@@ -82,8 +145,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {window_system: sdl3, tests: 5}
-          - {window_system: none, tests: 4}
+          - {window_system: sdl3, tests: 6}
+          - {window_system: none, tests: 5}
     defaults:
       run:
         shell: msys2 {0}
@@ -202,9 +265,9 @@ jobs:
         include:
           # X11 client libraries from Homebrew are enough to build;
           # running that viewer needs an X server such as XQuartz.
-          - {window_system: x11,  line_editor: readline, packages: "libx11 libxext libxpm readline", tests: 7}
+          - {window_system: x11,  line_editor: readline, packages: "libx11 libxext libxpm readline", tests: 8}
           # libedit is part of macOS
-          - {window_system: sdl3, line_editor: libedit,  packages: "sdl3", tests: 8}
+          - {window_system: sdl3, line_editor: libedit,  packages: "sdl3", tests: 9}
     steps:
       - uses: actions/checkout@v7
         with:

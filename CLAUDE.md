@@ -14,13 +14,14 @@ The `extxyz` directory is a git submodule (`git submodule update --init --recurs
 meson setup build -Dwindow_system=none -Dextxyz=enabled   # or x11 (default), sdl3
 meson compile -C build                                    # build/A
 meson test -C build --print-errorlogs
-meson test -C build smoke                                 # one test: smoke, help, remote, usr, terminal, window, ase, process
+meson test -C build smoke                                 # one test: smoke, help, remote, usr, regress, terminal, window, ase, process
 ```
 
 - Build directories match `/build*/` in `.gitignore`; keep one per configuration (`build-sdl3`, `build-wasm`, …).
 - `-Dpython=enabled` (needs numpy) adds the `_atomeye` extension and the `ase` and `process` tests (`-Dpython_extension=false` leaves the extension out: the Windows wheel, built with MinGW-w64 by the `windows` job of `wheels.yml`, is the viewer program and its DLLs only, tagged `py3-none-win_amd64`). `pip install .` does the same via meson-python; pass options as `-Csetup-args=-Dwindow_system=sdl3`.
 - Which tests exist depends on the configuration: `window` only with `sdl3`, `terminal` only with extxyz and not on Windows, `ase`/`process` only with Python. CI asserts the exact count of passing tests per matrix entry (`tests:` in `.github/workflows/build.yml`), so adding a test means updating those numbers.
 - Tests are shell or Python scripts that take the viewer path as an argument, so they can be run directly: `tests/smoke.sh build/A extxyz`, `ATOMEYE_BINARY=build/A PYTHONPATH=Python python tests/test_process.py`. All render offscreen (`-nowindow`, or SDL's dummy video driver) and need no display. `tests/test_process_window.py` opens real windows and is run by CI under `xvfb-run` only.
+- `tests/regress.py NEW [REF]` runs a corpus of command scripts (`CASES` in that file) through the viewer. With a second viewer built from another commit it requires the same pictures, byte for byte, and the same printed output: the check for a change that should not alter behaviour. The `regress` job of `build.yml` does this against a pull request's base commit (the label `changes-output` on the pull request says the difference is meant), and runs the corpus under the address, undefined-behaviour and thread sanitizers. Add a case when adding a command.
 
 WebAssembly (needs an activated Emscripten SDK, Node with `npx`):
 
