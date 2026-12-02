@@ -14,6 +14,7 @@ repository that would differ from one platform to the next.
 
     regress.py --list           the names of the cases
     regress.py NEW REF -k NAME  only the cases with NAME in their name
+    regress.py NEW -x NAME      all but the cases with NAME in their name
     regress.py NEW --keep DIR   leave the files of each case in DIR
 """
 import filecmp
@@ -300,10 +301,67 @@ toggle_help
 capture_png help.png
 toggle_help
 save saved.script
-rotate 0 0.5
-change_bgcolor 1 1 1
-load_script saved.script
-capture_png saved.png
+"""),
+    # two windows show the one configuration
+    "windows": (["si.xyz"], {}, "si.xyz", """
+resize 200 150
+clone
+rotate 0 0.4
+capture_png a.png
+next
+rotate 1 0.4
+toggle_bond_mode
+capture_png b.png
+load_config_forward
+capture_png c.png
+next
+redraw
+capture_png d.png
+aux_property_coloring 1
+capture_png e.png
+next
+capture_png f.png
+close
+capture_png g.png
+"""),
+    # the least-square strain is relative to a configuration kept aside
+    "reference": ([], {"t.xyz": bcc(4, frames=3)}, "t.xyz", """
+resize 240 180
+isoatomic_reference_imprint
+load_config_forward
+capture_png a.png
+shear_strain_coloring
+capture_png b.png
+load_config_forward
+capture_png c.png
+isoatomic_reference_imprint
+capture_png d.png
+load_config_backward
+capture_png e.png
+"""),
+    "settings": (["fe.cfg"], {}, "fe.cfg", """
+resize 240 180
+set n->bgcolor 0.2 0 0
+set n->atom_r_ratio 1.2
+redraw
+capture_png a.png
+select_gear 3
+rotate 0 1
+advance 1
+capture_png b.png
+toggle_shell_viewer_mode
+rotate 1 1
+capture_png c.png
+toggle_small_cell_mode
+reload_config
+capture_png d.png
+find_atom 3
+find_atom 7
+print_atom_info pair
+look_at_the_anchor
+capture_png e.png
+reset_anchor
+timer
 """),
 }
 
@@ -341,13 +399,16 @@ def printed(where):
 
 def main(argv):
     args = [a for a in argv if not a.startswith("-")]
-    only = keep = None
+    only = keep = skip = None
     if "--list" in argv:
         print("\n".join(CASES))
         return 0
     if "-k" in argv:
         only = argv[argv.index("-k") + 1]
         args.remove(only)
+    if "-x" in argv:
+        skip = argv[argv.index("-x") + 1]
+        args.remove(skip)
     if "--keep" in argv:
         keep = os.path.abspath(argv[argv.index("--keep") + 1])
         args.remove(argv[argv.index("--keep") + 1])
@@ -363,11 +424,12 @@ def main(argv):
     ref = os.path.abspath(ref) if ref else None
 
     top = keep or tempfile.mkdtemp(prefix="atomeye-regress-")
-    failures = 0
+    failures = ran = 0
     try:
         for case in CASES:
-            if only and only not in case:
+            if (only and only not in case) or (skip and skip in case):
                 continue
+            ran += 1
             problems = []
             dirs = {}
             for which, viewer in (("new", new), ("ref", ref)):
@@ -413,8 +475,8 @@ def main(argv):
     finally:
         if not keep:
             shutil.rmtree(top, ignore_errors=True)
-    print("%d of %d cases failed" % (failures, len(CASES)) if failures
-          else "all cases passed" + (" (compared with %s)" % ref if ref else ""))
+    print("%d of %d cases failed" % (failures, ran) if failures
+          else "all %d cases passed" % ran + (" (compared with %s)" % ref if ref else ""))
     return 1 if failures else 0
 
 

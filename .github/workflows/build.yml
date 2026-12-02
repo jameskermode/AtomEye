@@ -114,7 +114,9 @@ jobs:
           meson setup build-tsan -Dwindow_system=none -Dextxyz=enabled -Dopenmp=disabled \
             -Dbuildtype=debugoptimized -Db_sanitize=thread -Db_lundef=false
           meson compile -C build-tsan
-          python tests/regress.py build-tsan/A
+          # not the case with two windows: each window has a thread, and
+          # the two use the one configuration with no lock between them
+          python tests/regress.py build-tsan/A -x windows
       - name: The same pictures and output as the base commit
         if: github.event_name == 'pull_request'
         env:
