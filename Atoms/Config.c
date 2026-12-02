@@ -2875,10 +2875,17 @@ int Config_load_arrays
             safe_symbol (ATOM_SYMBOL(i), SYMBOL(n));
         }
 
-        /* Mass from the symbol; unknown symbols get element 0 */
-        for (i=MENDELEYEV_MAX; i>0; i--)
-            if (!strcasecmp(SYMBOL(n), ATOM_SYMBOL(i))) break;
-        (*mass)[n] = ATOM_MASS_IN_AMU(i);
+        /* Mass from the symbol; unknown symbols get element 0. Most  */
+        /* atoms are of the element of the one before them, which     */
+        /* saves looking through the whole table for each.            */
+        if ( (n > 0) && !memcmp(SYMBOL(n), SYMBOL(n-1), SYMBOL_SIZE) )
+            (*mass)[n] = (*mass)[n-1];
+        else
+        {
+            for (i=MENDELEYEV_MAX; i>0; i--)
+                if (!strcasecmp(SYMBOL(n), ATOM_SYMBOL(i))) break;
+            (*mass)[n] = ATOM_MASS_IN_AMU(i);
+        }
     }
 
     for (k=0; k<n_property; k++)

@@ -18,3 +18,6 @@ option('python', type: 'feature', value: 'disabled',
 
 option('python_extension', type: 'boolean', value: true,
   description: 'With -Dpython=enabled, build the in-process extension module _atomeye (AtomEyeViewer); without it the package holds the viewer program only, which AtomEyeProcess, the ASE plugin and the atomeye command run')
+
+option('openmp', type: 'feature', value: 'auto',
+  description: 'Use OpenMP threads for the neighbour list of large configurations')

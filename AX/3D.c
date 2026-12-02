@@ -1502,9 +1502,71 @@ void AX_3D_Balls_Free (AX_3D_Balls *B)
 INDEXSORT_DEFINE (AX_sort_balls_range, AX_3D_Ball, AX_Float, AX_BALL_DEPTH)
 #undef AX_BALL_DEPTH
 
+/* The same order for many balls, in time proportional to their number: */
+/* a radix sort on the depth as a 32-bit float (three passes, of 11, 11 */
+/* and 10 bits), then an insertion pass with the depth itself, which    */
+/* has little to do. Balls of equal depth stay in the order they had.   */
+/* Returns 0 when there is no memory for it.                            */
+#define AX_RADIX_SORT_MIN 4096
+static int AX_radix_sort_balls (AX_3D_Ball *ball, int *idx, int n)
+{
+    static const int shift[3] = {0, 11, 22}, bits[3] = {11, 11, 10};
+    unsigned int *key, *key2, *kswap, u, count[2048], sum, c;
+    int *idx2, *from, *to, *iswap, i, j, pass, t;
+    float f;
+    AX_Float depth;
+    key  = (unsigned int *) malloc ((size_t)n * sizeof(unsigned int));
+    key2 = (unsigned int *) malloc ((size_t)n * sizeof(unsigned int));
+    idx2 = (int *) malloc ((size_t)n * sizeof(int));
+    if (!key || !key2 || !idx2)
+    {
+        free (key); free (key2); free (idx2);
+        return (0);
+    }
+    for (i=0; i<n; i++)
+    { /* the bits of a float, changed to sort as an unsigned integer */
+        f = (float) ball[idx[i]].vx[2];
+        memcpy (&u, &f, sizeof(u));
+        key[i] = (u & 0x80000000u) ? ~u : (u | 0x80000000u);
+    }
+    from = idx; to = idx2;
+    for (pass=0; pass<3; pass++)
+    {
+        c = (1u << bits[pass]) - 1;
+        memset (count, 0, sizeof(count));
+        for (i=0; i<n; i++) count[(key[i] >> shift[pass]) & c]++;
+        for (sum=0,i=0; i<=(int)c; i++)
+        {
+            u = count[i]; count[i] = sum; sum += u;
+        }
+        for (i=0; i<n; i++)
+        {
+            u = count[(key[i] >> shift[pass]) & c]++;
+            key2[u] = key[i];
+            to[u] = from[i];
+        }
+        kswap = key; key = key2; key2 = kswap;
+        iswap = from; from = to; to = iswap;
+    }
+    /* three passes: the result is in idx2 */
+    memcpy (idx, idx2, (size_t)n * sizeof(int));
+    for (i=1; i<n; i++)
+    {
+        t = idx[i];
+        depth = ball[t].vx[2];
+        for (j=i-1; (j>=0) && (ball[idx[j]].vx[2] > depth); j--)
+            idx[j+1] = idx[j];
+        idx[j+1] = t;
+    }
+    free (key); free (key2); free (idx2);
+    return (1);
+} /* end AX_radix_sort_balls() */
+
 static void AX_sort_3D_Balls (AX_3D_Balls *B)
 {
-    AX_sort_balls_range (B->BALL, B->idx, 0, B->n_shown-1);
+    if ( (B->n_shown < AX_RADIX_SORT_MIN) ||
+         !AX_radix_sort_balls (B->BALL, B->idx, B->n_shown) )
+        AX_sort_balls_range (B->BALL, B->idx, 0, B->n_shown-1);
     return;
 } /* end AX_sort_3D_Balls() */
 

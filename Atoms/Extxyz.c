@@ -16,6 +16,7 @@
 #ifdef HAVE_EXTXYZ
 
 #include <ctype.h>
+#include <limits.h>
 #include <sys/stat.h>
 #include <cleri/cleri.h>
 #include "extxyz_kv_grammar.h"
@@ -42,16 +43,46 @@ static cleri_grammar_t *extxyz_grammar = NULL;
 static int extxyz_frame = 0;
 
 
+/* The file in large blocks, for the pass that finds where the frames */
+/* start: one character at a time (getc) took most of the time of     */
+/* loading a large configuration.                                     */
+#define EXTXYZ_SCAN_BLOCK (1<<18)
+typedef struct
+{
+    FILE *fp;
+    char *block;
+    size_t n;     /* characters in the block */
+    size_t at;    /* next one to be read */
+    long start;   /* offset in the file of the first */
+} extxyz_scan;
+
+static int extxyz_scan_fill (extxyz_scan *sc)
+{
+    sc->start += (long) sc->n;
+    sc->n = fread (sc->block, 1, EXTXYZ_SCAN_BLOCK, sc->fp);
+    sc->at = 0;
+    return (sc->n > 0);
+} /* end extxyz_scan_fill() */
+
 /* Read one line of arbitrary length; return 0 at EOF before any char. */
 /* If first!=NULL, copy the start of the line into it (size nfirst).   */
-static int extxyz_skip_line (FILE *fp, char *first, int nfirst)
+static int extxyz_skip_line (extxyz_scan *sc, char *first, int nfirst)
 {
-    int c, n = 0;
-    while ((c = getc(fp)) != EOF)
+    int n = 0, k, found = 0;
+    char *nl;
+    size_t len;
+    while (!found)
     {
-        if (first && (n < nfirst-1)) first[n] = (char) c;
-        n++;
-        if (c == '\n') break;
+        if ((sc->at == sc->n) && !extxyz_scan_fill(sc)) break;
+        nl = (char *) memchr (sc->block+sc->at, '\n', sc->n-sc->at);
+        if (nl) { len = (size_t)(nl - (sc->block+sc->at)) + 1; found = 1; }
+        else len = sc->n - sc->at;
+        if (first)
+            for (k=0; (k < (int)len) && (n+k < nfirst-1); k++)
+                first[n+k] = sc->block[sc->at+k];
+        if (len > (size_t)(INT_MAX/2 - n)) n = INT_MAX/2;
+        else n += (int) len;
+        sc->at += len;
     }
     if (first) first[MIN(n,nfirst-1)] = EOS;
     return (n > 0);
@@ -66,6 +97,7 @@ static void extxyz_build_index (char *fname)
     char buf[64];
     int nat, i, nalloc = 0;
     long pos;
+    extxyz_scan sc[1];
 
     if (stat(fname, &st) != 0)
         pe ("Config_load_extxyz: cannot stat \"%s\".\n", fname);
@@ -87,10 +119,16 @@ static void extxyz_build_index (char *fname)
     fp = extxyz_fopen(fname, "rb");
     if (fp == NULL)
         pe ("Config_load_extxyz: cannot open \"%s\".\n", fname);
+    sc->fp = fp;
+    sc->n = sc->at = 0;
+    sc->start = 0;
+    sc->block = (char *) malloc(EXTXYZ_SCAN_BLOCK);
+    if (sc->block == NULL)
+        pe ("Config_load_extxyz: out of memory.\n");
     while (1)
     {
-        pos = extxyz_ftell(fp);
-        if (!extxyz_skip_line(fp, buf, sizeof(buf))) break;
+        pos = sc->start + (long) sc->at;
+        if (!extxyz_skip_line(sc, buf, sizeof(buf))) break;
         if (sscanf(buf, "%d", &nat) != 1)
         { /* tolerate trailing blank lines, stop at anything else */
             for (i=0; buf[i] && isspace((unsigned char)buf[i]); i++);
@@ -99,7 +137,7 @@ static void extxyz_build_index (char *fname)
         }
         /* comment line + nat atom lines must all be present */
         for (i=0; i<nat+1; i++)
-            if (!extxyz_skip_line(fp, NULL, 0)) break;
+            if (!extxyz_skip_line(sc, NULL, 0)) break;
         if (i < nat+1) break;
         if (extxyz_index.n_frame == nalloc)
         {
@@ -111,6 +149,7 @@ static void extxyz_build_index (char *fname)
         }
         extxyz_index.offset[extxyz_index.n_frame++] = pos;
     }
+    free (sc->block);
     extxyz_fclose(fp);
     return;
 } /* end extxyz_build_index() */

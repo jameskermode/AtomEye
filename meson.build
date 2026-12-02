@@ -29,6 +29,12 @@ else
     dependency('libjpeg'),
     dependency('zlib'),
   ]
+  # OpenMP, where the compiler has it, for the loops over all atoms that
+  # take the time with large configurations (the neighbour list)
+  openmp_dep = dependency('openmp', language: 'c', required: get_option('openmp'))
+  if openmp_dep.found()
+    deps += openmp_dep
+  endif
 endif
 
 # GSL is only used by the spline routines in Scalar, which the viewer does
