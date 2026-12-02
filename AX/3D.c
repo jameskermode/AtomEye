@@ -2811,8 +2811,44 @@ static int AX_3D_polygon_hidden (int iw, AX_Polygon *p, double znear)
 } /* end AX_3D_polygon_hidden() */
 
 
+/* The first cylinder that is shown and has the viewpoint in it, or -1; */
+/* y0 is then from the viewpoint to its axis.                           */
+static int AX_3D_Cylinders_holding_viewpoint
+(int iw, AX_3D_Cylinders *C, int fp_activated, int *activated, double *y0)
+{
+    register AX_3D_Cylinder *cylinder;
+    double dx[3], x1[4], A;
+    int i, j;
+    for (i=0; i<C->n_cylinders; i++)
+    {
+        cylinder = C->CYLINDER + i;
+        if (cylinder->radius <= 0) continue;
+        if (fp_activated)
+        {
+            AX_V3addmul (cylinder->x0, cylinder->axis[3], cylinder->axis, x1);
+            for (j=0; j<AX_3D_MAX_FILTER_PLANE; j++)
+                if ( activated[j] )
+                    if ( ( AX_V3DOT(AX_3D[iw].fp[j].dx, cylinder->x0) >
+                           AX_3D[iw].fp[j].d0-AX_TINY ) ||
+                         ( AX_V3DOT(AX_3D[iw].fp[j].dx, x1) >
+                           AX_3D[iw].fp[j].d0-AX_TINY ) )
+                        break;
+            if (j<AX_3D_MAX_FILTER_PLANE) continue;
+        }
+        AX_V3sub (cylinder->x0, AX_3D[iw].x, dx);
+        A = AX_V3DOT (dx, cylinder->axis);
+        AX_V3submul (dx, A, cylinder->axis, y0);
+        if ( (AX_V3LENGTH2(y0) <=
+              SQUARE(cylinder->radius) * (1+AX_3D_CYLINDER_REIL)) &&
+             (A<=0) && (A>=-cylinder->axis[3]) ) return (i);
+    }
+    return (-1);
+} /* end AX_3D_Cylinders_holding_viewpoint() */
+
+
 /* If the atoms are already in the z-buffer (AX_3D_Balls_Zpaper() before */
 /* this), the cylinders wholly behind them are dropped here.             */
+#define AX_3D_CYLINDERS_MAX_EJECTIONS 100
 void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
 {
     register AX_3D_Cylinder *cylinder;
@@ -2821,6 +2857,7 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
     int i, m;
     double x1[4], radius2, UU[3],VV[3], xx[3], X0[4],X1[4], A,B,c;
     int j, fp_activated, activated[AX_3D_MAX_FILTER_PLANE];
+    double x_old[3], dx[3], y0[3];
     MALLOC (AX_3D_Cylinders_Zdet, C->power, C->n_cylinders,
             AX_3D_Cylinder_Power );
     MALLOC (AX_3D_Cylinders_Zdet, C->vz, C->n_cylinders, AX_Float);
@@ -2832,7 +2869,37 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
         activated[j] = AX_V3NEZERO(AX_3D[iw].fp[j].dx);
         fp_activated = fp_activated || activated[j];
     }
-    for (power=C->power,m=0; ; power=C->power,m++)
+    /* The viewpoint is moved out of a cylinder that it is in, which can */
+    /* put it in another. Where thick cylinders overlap all through a    */
+    /* crystal there is no way out: it is then put back where it was,    */
+    /* and the cylinders it is in are not drawn. (The moves used to be   */
+    /* counted in m, to stop at 1000, but the loops over the mesh below  */
+    /* set m again, and it went on for ever.)                            */
+    AX_V3EQV (AX_3D[iw].x, x_old);
+    for (m=0; ; m++)
+    {
+        i = AX_3D_Cylinders_holding_viewpoint
+            (iw, C, fp_activated, activated, y0);
+        if (i < 0) break;
+        if (m >= AX_3D_CYLINDERS_MAX_EJECTIONS)
+        {
+            AX_V3EQV (x_old, AX_3D[iw].x);
+            break;
+        }
+        cylinder = C->CYLINDER + i;
+        tmp = AX_V3LENGTH2(y0);
+        AX_V3ADD(AX_3D[iw].x, y0);
+        while (tmp == 0)
+        { /* get a random orientation */
+            AX_V3FRANDOM(dx);
+            tmp = AX_V3DOT(dx, cylinder->axis);
+            AX_V3submul(dx, tmp, cylinder->axis, y0);
+            tmp = AX_V3LENGTH2(y0);
+        }
+        tmp = (1+AX_3D_CYLINDER_REIL)*cylinder->radius / sqrt(tmp);
+        AX_V3SUBMUL(AX_3D[iw].x, tmp, y0);
+    }
+    power = C->power;
     {
         for (i=0; i<C->n_cylinders; i++)
         {
@@ -2859,8 +2926,7 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
             radius2 = SQUARE (cylinder->radius);
             if (tmp <= radius2 * (1+AX_3D_CYLINDER_REIL))
             {
-                if ((A<=0) && (A>=-cylinder->axis[3])) break;
-                else continue; /* invisible */
+                continue; /* invisible, or the viewpoint is in it */
             }
             /* Convert to viewport frame */
             AX_M3mulV3 (AX_3D[iw].V, power->dx, power->y0);
@@ -3090,22 +3156,6 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
                 power++;
             }
         }
-        if (i < C->n_cylinders)
-        {  /* viewpoint ejection */
-            AX_V3ADD(AX_3D[iw].x, power->y0);
-            while (tmp == 0)
-            { /* get a random orientation */
-                AX_V3FRANDOM(power->dx);
-                tmp = AX_V3DOT(power->dx, cylinder->axis);
-                AX_V3submul(power->dx, tmp, cylinder->axis, power->y0);
-                tmp = AX_V3LENGTH2(power->y0);
-            }
-            tmp = (1+AX_3D_CYLINDER_REIL)*cylinder->radius / sqrt(tmp);
-            AX_V3SUBMUL(AX_3D[iw].x, tmp, power->y0);
-            if (m>=1000)
-                pe ("AX_3D_Cylinders_Zdet: viewpoint ejection failed\n");
-        }
-        else break;
     }
     C->n_power = power - C->power;
     REALLOC(AX_3D_Cylinders_Zdet, C->power, C->n_power, AX_3D_Cylinder_Power);
