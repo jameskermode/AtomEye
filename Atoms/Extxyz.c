@@ -150,6 +150,12 @@ static int extxyz_count_end (int keep, int wait, long long **offset)
 #endif /* EXTXYZ_THREADS */
 
 
+#ifdef EXTXYZ_THREADS
+static int extxyz_ahead_take
+(char *fname, long long offset, int *nat, DictEntry **xinfo,
+ DictEntry **arrays);
+#endif
+
 static void extxyz_index_check (char *fname)
 {
     struct stat st;
@@ -161,6 +167,7 @@ static void extxyz_index_check (char *fname)
         return;
 #ifdef EXTXYZ_THREADS
     extxyz_count_end (0, 0, NULL);
+    extxyz_ahead_take (NULL, 0, NULL, NULL, NULL);
 #endif
     free (extxyz_index.fname);
     free (extxyz_index.offset);
@@ -298,11 +305,95 @@ static long long extxyz_frame_offset (char *fname, int k)
 
 
 /* Load the frame starting at the current position of fp */
-static void extxyz_load_frame
-(FILE *fp, char *fname, FILE *info, Alib_Declare_Config)
+#define EXTXYZ_READ(fp,nat,xinfo,arrays,error_message) \
+    extxyz_read_ll_opts(extxyz_grammar,fp,nat,xinfo,arrays,NULL,error_message,1,1)
+
+#ifdef EXTXYZ_THREADS
+/* While a frame is looked at, the one that stepping on in the same    */
+/* direction would load is read by another thread, so that the step    */
+/* does not wait for the file. Only the reading: what is made of a     */
+/* frame goes into the one configuration there is. One frame at most   */
+/* is kept. libextxyz is never in use by two threads at once: a load   */
+/* waits for the thread to finish before it does anything else.        */
+static struct
 {
-    int i, j, n, nat, n_property = 0, n_entry = 0, width;
-    DictEntry *xinfo = NULL, *arrays = NULL, *e;
+    int running;       /* started, and not yet joined */
+    pthread_t thread;
+    char *fname;
+    long long offset;  /* of the frame in the file */
+    int ok, nat;
+    DictEntry *xinfo, *arrays;
+    char error_message[1024];
+} extxyz_ahead = {0};
+
+static void *extxyz_ahead_thread (void *arg)
+{
+    FILE *fp = extxyz_fopen(extxyz_ahead.fname, "rb");
+    extxyz_ahead.ok = 0;
+    if (fp && (extxyz_fseek64(fp, extxyz_ahead.offset, SEEK_SET) == 0))
+        extxyz_ahead.ok = EXTXYZ_READ
+            (fp, &extxyz_ahead.nat, &extxyz_ahead.xinfo, &extxyz_ahead.arrays,
+             extxyz_ahead.error_message);
+    if (fp) extxyz_fclose(fp);
+    return (NULL);
+} /* end extxyz_ahead_thread() */
+
+/* The frame at `offset` of fname, if that is the one that was read   */
+/* ahead: 1, and it is the caller's to free. Whatever else was read   */
+/* ahead is thrown away (fname NULL: all of it).                      */
+static int extxyz_ahead_take
+(char *fname, long long offset, int *nat, DictEntry **xinfo,
+ DictEntry **arrays)
+{
+    int found;
+    if (!extxyz_ahead.running) return (0);
+    pthread_join (extxyz_ahead.thread, NULL);
+    extxyz_ahead.running = 0;
+    found = extxyz_ahead.ok && fname &&
+        (strcmp(fname, extxyz_ahead.fname) == 0) &&
+        (offset == extxyz_ahead.offset);
+    if (found)
+    {
+        *nat = extxyz_ahead.nat;
+        *xinfo = extxyz_ahead.xinfo;
+        *arrays = extxyz_ahead.arrays;
+    }
+    else if (extxyz_ahead.ok)
+    {
+        free_dict (extxyz_ahead.xinfo);
+        free_dict (extxyz_ahead.arrays);
+    }
+    free (extxyz_ahead.fname);
+    extxyz_ahead.xinfo = extxyz_ahead.arrays = NULL;
+    return (found);
+} /* end extxyz_ahead_take() */
+
+static void extxyz_ahead_start (char *fname, long long offset)
+{
+    if (extxyz_ahead.running || (offset < 0)) return;
+    if (extxyz_grammar == NULL)
+        extxyz_grammar = compile_extxyz_kv_grammar();
+    extxyz_ahead.fname = strdup(fname);
+    if (extxyz_ahead.fname == NULL) return;
+    extxyz_ahead.offset = offset;
+    extxyz_ahead.xinfo = extxyz_ahead.arrays = NULL;
+    if (pthread_create (&extxyz_ahead.thread, NULL,
+                        extxyz_ahead_thread, NULL) == 0)
+        extxyz_ahead.running = 1;
+    else free (extxyz_ahead.fname);
+    return;
+} /* end extxyz_ahead_start() */
+#endif /* EXTXYZ_THREADS */
+
+
+/* Load the frame starting at the current position of fp or, if fp is */
+/* NULL, the frame that has been read into xinfo and arrays already.  */
+static void extxyz_load_frame
+(FILE *fp, int nat, DictEntry *xinfo, DictEntry *arrays,
+ char *fname, FILE *info, Alib_Declare_Config)
+{
+    int i, j, n, n_property = 0, n_entry = 0, width;
+    DictEntry *e;
     Config_property *property, *p, *pos = NULL;
     char error_message[1024] = "", *strbuf = NULL, *str;
     char errmsg[CONFIG_PROPERTY_ERRMSG_SIZE];
@@ -312,13 +403,12 @@ static void extxyz_load_frame
     if (extxyz_grammar == NULL)
         extxyz_grammar = compile_extxyz_kv_grammar();
 
-    /* (the atoms' lines split at white space and each field checked,  */
-    /* not matched against a regular expression: that is quick only    */
-    /* where PCRE2 can compile it to machine code, which it cannot in  */
-    /* WebAssembly, where it took 3.5 s of the 3.8 s for a million     */
-    /* atoms)                                                          */
-    if (!extxyz_read_ll_opts(extxyz_grammar, fp, &nat, &xinfo, &arrays, NULL,
-                             error_message, 1, 1))
+    /* (the atoms' lines are split at white space and each field    */
+    /* checked, not matched against a regular expression: that is    */
+    /* quick only where PCRE2 can compile it to machine code, which  */
+    /* it cannot in WebAssembly, where it took 3.5 s of the 3.8 s    */
+    /* for a million atoms)                                          */
+    if (fp && !EXTXYZ_READ(fp, &nat, &xinfo, &arrays, error_message))
         pe ("Config_load_extxyz: error reading \"%s\":\n%s\n",
             fname, error_message);
 
@@ -422,6 +512,8 @@ void Config_load_extxyz_filename (char *fname, FILE *info, Alib_Declare_Config)
     int n_frame, inc, requested;
     long long offset;
     FILE *fp;
+    int nat = 0, ahead = 0, previous_frame = extxyz_frame, same_file;
+    DictEntry *xinfo = NULL, *arrays = NULL;
 
     strncpy (buf, fname, sizeof(buf)-1);
     buf[sizeof(buf)-1] = EOS;
@@ -430,7 +522,9 @@ void Config_load_extxyz_filename (char *fname, FILE *info, Alib_Declare_Config)
     if (framestr != NULL) *framestr++ = EOS;
     else framestr = "first";
 
+    same_file = extxyz_index.fname && (strcmp(extxyz_index.fname, nfname) == 0);
     extxyz_index_check (nfname);
+    same_file = same_file && (extxyz_index.n_alloc > 0);  /* and unchanged */
     if (sscanf(framestr, "%d", &requested) == 1)
     {
         if ((offset = extxyz_frame_offset(nfname, requested)) < 0)
@@ -493,13 +587,33 @@ void Config_load_extxyz_filename (char *fname, FILE *info, Alib_Declare_Config)
                 "(the frames after it have not been counted yet)\n",
                 nfname, extxyz_frame);
 
-    fp = extxyz_fopen(nfname, "rb");
-    if (fp == NULL)
-        pe ("Config_load_extxyz: cannot open \"%s\".\n", nfname);
-    if (extxyz_fseek64(fp, offset, SEEK_SET) != 0)
-        pe ("Config_load_extxyz: cannot seek in \"%s\".\n", nfname);
-    extxyz_load_frame (fp, nfname, info, Config_Alib_to_Alib);
-    extxyz_fclose (fp);
+#ifdef EXTXYZ_THREADS
+    ahead = extxyz_ahead_take (nfname, offset, &nat, &xinfo, &arrays);
+#endif
+    if (ahead)
+        extxyz_load_frame (NULL, nat, xinfo, arrays, nfname, info,
+                           Config_Alib_to_Alib);
+    else
+    {
+        fp = extxyz_fopen(nfname, "rb");
+        if (fp == NULL)
+            pe ("Config_load_extxyz: cannot open \"%s\".\n", nfname);
+        if (extxyz_fseek64(fp, offset, SEEK_SET) != 0)
+            pe ("Config_load_extxyz: cannot seek in \"%s\".\n", nfname);
+        extxyz_load_frame (fp, 0, NULL, NULL, nfname, info,
+                           Config_Alib_to_Alib);
+        extxyz_fclose (fp);
+    }
+#ifdef EXTXYZ_THREADS
+    /* stepping through the file: the frame after this one the same way */
+    if (same_file && (extxyz_frame != previous_frame))
+    {
+        inc = (extxyz_frame > previous_frame) ? 1 : -1;
+        if (extxyz_frame + inc >= 0)
+            extxyz_ahead_start
+                (nfname, extxyz_frame_offset (nfname, extxyz_frame + inc));
+    }
+#endif
 
     /* nfname points into buf, so build the new name before copying */
     snprintf (fmt, sizeof(fmt), "%%s:%%0%dd",
