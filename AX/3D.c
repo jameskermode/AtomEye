@@ -1173,6 +1173,8 @@ static int AX_BC_offshift [AX_MAXWIN];
 /* this may sound ironic, but BC is going to provide */
 /* scratch space for on-the-fly scan conversions.    */
 static int AX_BC_bp_top [AX_MAXWIN];
+/* how many AX_3D_pixel AX_BC_bp[iw] has room for */
+static int AX_BC_bp_size [AX_MAXWIN];
 static AX_3D_pixel *AX_BC_bp [AX_MAXWIN];
 
 /* Install ball cache for this window */
@@ -1327,8 +1329,9 @@ int AX_plugin_BC_module (int iw)
     /* a0*(sizeof(AX_BC_Unit)+sizeof(AX_PAIR)) + */
     /* INT(AX_BC_BP_RATIO * AX_size[iw].width * */
     /* AX_size[iw].height * sizeof(AX_3D_pixel)) ); */
-    MALLOC ( AX_plugin_BC_module, AX_BC_bp[iw],
-             INT(AX_BC_BP_RATIO *AX_size[iw].width * AX_size[iw].height),
+    AX_BC_bp_size [iw] =
+        INT(AX_BC_BP_RATIO *AX_size[iw].width * AX_size[iw].height);
+    MALLOC ( AX_plugin_BC_module, AX_BC_bp[iw], AX_BC_bp_size[iw],
              AX_3D_pixel );
     AX_BC_bp_top [iw] = 0;
     AX_Module_Is_PluggedIn [iw] [MODULE_BC] = 1;
@@ -1423,8 +1426,9 @@ int AX_resize_BC_module (int iw)
         }
     }
     AX_BC_rmax[iw] = new_rmax;
-    REALLOC(AX_resize_BC_module, AX_BC_bp[iw],
-            INT(AX_BC_BP_RATIO * AX_size[iw].width * AX_size[iw].height),
+    AX_BC_bp_size [iw] =
+        INT(AX_BC_BP_RATIO * AX_size[iw].width * AX_size[iw].height);
+    REALLOC(AX_resize_BC_module, AX_BC_bp[iw], AX_BC_bp_size[iw],
             AX_3D_pixel);
     AX_BC_bp_top [iw] = 0;
     return(1);
@@ -1734,6 +1738,26 @@ void AX_3D_Balls_Zpaper (int iw, AX_3D_Balls *B)
                 ( ball->vx[0], ball->vx[1], vradius,
                   AX_size[iw].width, AX_size[iw].height,
                   AX_AOP_top(iw), AX_BOP_top(iw) );
+            /* The pixels of a ball scanned on the fly are kept in         */
+            /* AX_BC_bp[iw], which was given room for AX_BC_BP_RATIO times */
+            /* the window. Balls larger than the cached ones overlap, and  */
+            /* an edge pixel is kept by every ball that touches it, so a   */
+            /* close view of large atoms needs more than that: make room   */
+            /* for all this ball can take, and point the balls already     */
+            /* scanned at where their pixels have moved to.                */
+            k = AX_BC_bp_top[iw] + AX_AOP_TOP(iw,0).b.offset +
+                AX_BOP_TOP(iw,0).offset + 2;
+            if (k > AX_BC_bp_size[iw])
+            {
+                AX_3D_pixel *old = AX_BC_bp[iw];
+                AX_BC_bp_size[iw] = 2 * k;
+                REALLOC (AX_3D_Balls_Zpaper, AX_BC_bp[iw],
+                         AX_BC_bp_size[iw], AX_3D_pixel);
+                for (m=0; m<B->n_shown; m++)
+                    if (!(B->status[B->idx[m]] & AX_3D_BALL_CACHED))
+                        B->BALL[B->idx[m]].vs.bp =
+                            AX_BC_bp[iw] + (B->BALL[B->idx[m]].vs.bp - old);
+            }
             ball->vs.bp = bp = AX_BC_bp [iw] + AX_BC_bp_top [iw];
             for (k=m=1; m<AX_AOP_TOP(iw,0).b.offset; m++)
             {
