@@ -622,6 +622,7 @@ int Config_load_arrays
 /* where the ".xyz" or ".extxyz" of an Extended XYZ file name ends, or */
 /* NULL if fname is not one; Config.c */
 char *Config_extxyz_name_end(char *fname);
+int Config_extxyz_one_frame (char *fname);
 void Config_extxyz_threads_end (void);
 /* Having the next frame ready before it is asked for: see Extxyz.c */
 extern int (*Config_extxyz_ahead) (char *fname, long long offset, FILE *info);

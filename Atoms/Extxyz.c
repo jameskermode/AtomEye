@@ -372,6 +372,19 @@ static long long extxyz_frame_offset (char *fname, int k)
 } /* end extxyz_frame_offset() */
 
 
+/* Is fname (with no frame after it) a file of one frame and no more? */
+/* Such a file may be one of a numbered sequence of files, which is   */
+/* then stepped through as its frames would be.                       */
+int Config_extxyz_one_frame (char *fname)
+{
+    struct stat st;
+    if (stat(fname, &st) != 0) return (0);
+    extxyz_index_check (fname);
+    return ( (extxyz_frame_offset (fname, 0) >= 0) &&
+             (extxyz_frame_offset (fname, 1) < 0) );
+} /* end Config_extxyz_one_frame() */
+
+
 /* Number of columns of a per-atom array (scalars are stored as vectors) */
 #define EXTXYZ_NCOLS(e) (((e)->nrows == 0) ? 1 : (e)->ncols)
 

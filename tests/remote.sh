@@ -17,6 +17,7 @@ if [ "$2" = "no-extxyz" ]; then
 fi
 # (a shell script cannot stand in for ssh.exe: on Windows only "watch"
 # and URLs are tested)
+PYTHON=$(command -v python3 || command -v python || true)
 windows=
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) windows=yes;;
@@ -172,7 +173,93 @@ sent=$(wc -c < "$FAKE_SSH_LOG.bytes"); all=$(wc -c < traj.xyz)
 test "$sent" -lt $((all/2)) || { why="$sent bytes were sent of a file of $all"; exit 1; }
 test -z "$(ls "$TMPDIR")" || { why="copies were left behind"; exit 1; }
 
+
+# a .zip of files of a frame each is a trajectory: the frames are its
+# .xyz files in the order of the numbers in their names, each unpacked
+# when it is asked for (packed and not, and with the 64-bit records of a
+# large archive); Python makes the archives
+if [ -n "$PYTHON" ]; then
+head -n 66 "$tests/si.xyz" > one.xyz
+tail -n +67 "$tests/si.xyz" > two.xyz
+$PYTHON - <<'PY'
+import zipfile
+one, two = open("one.xyz").read(), open("two.xyz").read()
+def archive(name, how, large=False, strip=False):
+    with zipfile.ZipFile(name, "w", how) as z:
+        z.writestr("README.txt", "not a frame")
+        z.writestr("__MACOSX/run/._md_1.xyz", "nor this")
+        for k in (10, 2, 1, 9, 3):
+            text = one if k % 2 else two
+            info = zipfile.ZipInfo("run/md_%d.xyz" % k)
+            info.compress_type = how
+            with z.open(info, "w", force_zip64=large) as f:
+                f.write((text.rstrip("\n") if strip else text).encode())
+archive("packed.zip", zipfile.ZIP_DEFLATED)
+archive("stored.zip", zipfile.ZIP_STORED)
+archive("large.zip", zipfile.ZIP_DEFLATED, large=True)
+archive("noend.zip", zipfile.ZIP_DEFLATED, strip=True)
+with zipfile.ZipFile("none.zip", "w") as z:
+    z.writestr("a.txt", "x")
+PY
+# (md_1 md_2 md_3 md_9 md_10 are one two one one two)
+cat > zip.script <<'SCRIPT'
+capture_png zip_0.png
+load_config_forward
+capture_png zip_1.png
+load_config_last
+capture_png zip_4.png
+load_config_backward
+capture_png zip_3.png
+load_config none.zip
+load_config NAME.zip:2
+capture_png zip_2.png
+quit
+SCRIPT
+printf 'capture_png one.png\nload_config two.xyz\ncapture_png two.png\nquit\n' > onetwo.script
+"$A" -nowindow -f=onetwo.script one.xyz < /dev/null > onetwo.log 2>&1
+for z in packed stored large noend; do
+    rm -f zip_?.png
+    sed "s/NAME/$z/" zip.script > z.script
+    "$A" -nowindow -f=z.script $z.zip < /dev/null > zip_$z.log 2>&1
+    grep -q "$z.zip: 5 frames" zip_$z.log || { why="$z.zip: its frames were not found"; exit 1; }
+    for f in 0:one 1:two 4:two 3:one 2:one; do
+        cmp zip_${f%:*}.png ${f#*:}.png || { why="$z.zip: frame ${f%:*} is not the file it should be"; exit 1; }
+    done
+    grep -q "no .xyz or .extxyz files in it" zip_$z.log || { why="an archive without frames was not refused"; exit 1; }
+done
+test -z "$(ls "$TMPDIR")" || { why="what was unpacked was left behind"; exit 1; }
 fi
+
+fi
+
+# files of one frame each with numbers in their names are stepped through
+# as a sequence, as files of other kinds are; a file of several frames is
+# stepped through by its frames, whatever its name
+head -n 66 "$tests/si.xyz" > seq_1.xyz
+tail -n +67 "$tests/si.xyz" > seq_2.xyz
+cp seq_1.xyz seq_10.xyz
+cp "$tests/si.xyz" both_1.xyz
+cp "$tests/si.xyz" both_2.xyz
+cat > seq.script <<'SCRIPT'
+capture_png seq_a.png
+load_config_forward
+capture_png seq_b.png
+load_config_last
+load_config_backward
+capture_png seq_c.png
+load_config_forward
+load_config_forward
+capture_png seq_d.png
+quit
+SCRIPT
+"$A" -nowindow -f=seq.script seq_1.xyz < /dev/null > seq.log 2>&1
+grep -q 'reading from "seq_2.xyz"' seq.log && grep -q 'reading from "seq_10.xyz"' seq.log || { why="a sequence of .xyz files was not stepped through"; exit 1; }
+if cmp -s seq_a.png seq_b.png; then why="stepping on in a sequence of .xyz files changed nothing"; exit 1; fi
+cmp seq_b.png seq_c.png || { why="back from the last of a sequence of .xyz files"; exit 1; }
+cmp seq_a.png seq_d.png || { why="on from the last of a sequence of .xyz files"; exit 1; }
+"$A" -nowindow -f=seq.script both_1.xyz < /dev/null > both.log 2>&1
+if grep -q 'reading from "both_2.xyz"' both.log; then why="a file of two frames was stepped past"; exit 1; fi
+grep -q 'reading from "both_1.xyz" frame 1 of 2' both.log || { why="the frames of a numbered file were not stepped through"; exit 1; }
 
 # (The viewer is given ten seconds in which to notice a change made after
 # one: on a busy machine the change itself can come seconds late.)
