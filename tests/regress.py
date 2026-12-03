@@ -329,6 +329,16 @@ capture_png f.png
 close
 capture_png g.png
 """),
+    # a copy of a window is there by the next command, and carries on
+    # when the window it was copied from closes
+    "windows_close": (["si.xyz"], {}, "si.xyz", """
+resize 200 150
+rotate 0 0.3
+clone
+close
+rotate 1 0.4
+capture_png a.png
+"""),
     # the least-square strain is relative to a configuration kept aside
     "reference": ([], {"t.xyz": bcc(4, frames=3)}, "t.xyz", """
 resize 240 180
@@ -447,6 +457,7 @@ def main(argv):
         print("built without Extended XYZ support, skipping")
         return 77
     # SDL's windows belong to the main thread, so there is no second one
+    # (this leaves out every case with "windows" in its name)
     if "sdl3" in args:
         skip = "windows"
     args = [a for a in args if a not in ("extxyz", "sdl3", "x11", "none")]

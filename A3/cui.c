@@ -1139,7 +1139,7 @@ static bool proc_close(int iw, char *instr, char **outstr)
       /* Make sure we don't close with the lock held */
       //      pthread_mutex_unlock(&global_lock);      
 #endif
-      pthread_exit ((void *)NULL);
+      viewer_thread_exit();
 
     exit(-1);
 }
@@ -1238,8 +1238,11 @@ static bool proc_new(int iw, char *instr, char **outstr)
         n[iw].mitosis = -1;
     
     *outstr = NULL;
+    viewer_window_starting();
     pthread_create(&tid, NULL,  (void *(*)(void *)) thread_start,
                                 (void *)(&(n[iw].mitosis)));
+    /* until the window is there, so that the next command finds it */
+    viewer_window_wait();
     return FALSE;
 }
 
@@ -4530,7 +4533,12 @@ static bool cui_treatevent_commands(int iw)
                 }
             }
 
+            /* the other windows work while this one waits for a command */
+            viewer_unlock();
             select(maxfd_plus_1, &rfds, NULL, NULL, &timeout);
+            viewer_lock();
+            /* one of them may have taken over, or said to quit */
+            if (quit || iw != cui_iw) return FALSE;
 
             len = 0;
             for (i = 0; i < CUI_N_FILE; i++) {
@@ -4654,7 +4662,9 @@ static bool cui_treatevent_commands(int iw)
     }
     else {
         struct timeval timeout = CUI_TIMEOUT;
+        viewer_unlock();
         select(0, NULL, NULL, NULL, &timeout);
+        viewer_lock();
     }
     return result;
 }

@@ -45,6 +45,85 @@ struct Mendeleyev Dmitri[MENDELEYEV_MAX+1];
 pthread_mutex_t global_lock = PTHREAD_MUTEX_INITIALIZER;
 #endif
 
+/* The viewer's lock. Every window is a thread, and they all show the  */
+/* one configuration and share the command interpreter, so a window's  */
+/* thread holds this lock whenever it is doing anything: it gives the  */
+/* lock up only to wait (for a window event, for a command, for a      */
+/* timeout) and when it ends. Turns are taken in order of asking, so a */
+/* window working through a script cannot keep the others out.         */
+#ifdef AX_BACKEND_WASM
+/* one thread, and the page calls in from outside the event loop */
+void viewer_lock (void) {}
+void viewer_unlock (void) {}
+void viewer_window_starting (void) {}
+void viewer_window_started (void) {}
+void viewer_window_wait (void) {}
+#else
+static pthread_mutex_t viewer_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t viewer_cond = PTHREAD_COND_INITIALIZER;
+static unsigned long viewer_next = 0, viewer_serving = 0;
+static int viewer_starting = 0;
+
+static void viewer_take_turn (void)
+{ /* viewer_mutex is held */
+    unsigned long mine = viewer_next++;
+    while (mine != viewer_serving)
+        pthread_cond_wait (&viewer_cond, &viewer_mutex);
+} /* end viewer_take_turn() */
+
+void viewer_lock (void)
+{
+    pthread_mutex_lock (&viewer_mutex);
+    viewer_take_turn();
+    pthread_mutex_unlock (&viewer_mutex);
+} /* end viewer_lock() */
+
+void viewer_unlock (void)
+{
+    pthread_mutex_lock (&viewer_mutex);
+    viewer_serving++;
+    pthread_cond_broadcast (&viewer_cond);
+    pthread_mutex_unlock (&viewer_mutex);
+} /* end viewer_unlock() */
+
+/* A window's thread, holding the lock, is about to start another */
+void viewer_window_starting (void)
+{
+    pthread_mutex_lock (&viewer_mutex);
+    viewer_starting++;
+    pthread_mutex_unlock (&viewer_mutex);
+} /* end viewer_window_starting() */
+
+/* The new window's thread: its window is set up, or could not be */
+void viewer_window_started (void)
+{
+    pthread_mutex_lock (&viewer_mutex);
+    if (viewer_starting > 0) viewer_starting--;
+    pthread_cond_broadcast (&viewer_cond);
+    pthread_mutex_unlock (&viewer_mutex);
+} /* end viewer_window_started() */
+
+/* The thread that started a window gives the lock up until that  */
+/* window is set up, so that the next command finds it there.     */
+void viewer_window_wait (void)
+{
+    pthread_mutex_lock (&viewer_mutex);
+    viewer_serving++;
+    pthread_cond_broadcast (&viewer_cond);
+    while (viewer_starting > 0)
+        pthread_cond_wait (&viewer_cond, &viewer_mutex);
+    viewer_take_turn();
+    pthread_mutex_unlock (&viewer_mutex);
+} /* end viewer_window_wait() */
+#endif
+
+/* The thread of a window that has just been closed ends */
+void viewer_thread_exit (void)
+{
+    viewer_unlock();
+    pthread_exit ((void *)NULL);
+} /* end viewer_thread_exit() */
+
 /* Render scene to shared memory pixmap */
 void paint_scene (int iw)
 {
@@ -193,8 +272,10 @@ bool treatevent (int iw)
                 case XK_F4:
                 case XK_n:
                     n[iw].mitosis = -1;
+                    viewer_window_starting();
                     pthread_create (&tid, NULL, (void *(*)(void *))
                                     thread_start, (void *)(&(n[iw].mitosis)));
+                    viewer_window_wait();
                     return (FALSE);
                 case XK_F5:
                 case XK_p:
@@ -284,7 +365,7 @@ bool treatevent (int iw)
                     return (FALSE);
                 case XK_q:
                     AX_closewindow(iw);
-                    pthread_exit ((void *)NULL);
+                    viewer_thread_exit();
                 case XK_v:
                     n[iw].shell_viewer_mode = !n[iw].shell_viewer_mode;
                     if (n[iw].shell_viewer_mode)
@@ -384,12 +465,14 @@ bool treatevent (int iw)
                         if (AXCTRL(iw))
                         {
                             AX_closewindow(iw);
-                            pthread_exit ((void *)NULL);
+                            viewer_thread_exit();
                         }
                         n[iw].mitosis = iw;
+                        viewer_window_starting();
                         pthread_create (&tid, NULL, (void *(*)(void *))
                                         thread_start,
                                         (void *)(&(n[iw].mitosis)));
+                        viewer_window_wait();
                         return (FALSE);
                     }
                 case XK_d:
@@ -832,18 +915,24 @@ void thread_start (void *icopy)
     bool nontrivial_event;
     double tmp[3];
 
+    /* held from here on, except while waiting: see viewer_lock() */
+    viewer_lock();
     if (*((int *)icopy) >= 0)
     {
         if ((iw=AX_openwindow(getpid(), fbasename,
                               AX_size[*((int *)icopy)].width,
                               AX_size[*((int *)icopy)].height)) < 0)
-            pthread_exit ((void *)NULL);
+        {
+            viewer_window_started();
+            viewer_thread_exit();
+        }
     }
     else
     {
         if ((iw=AX_openwindow(getpid(), fbasename,
                               DEFAULT_WIDTH, DEFAULT_HEIGHT)) < 0) {
-            pthread_exit ((void *)NULL);
+            viewer_window_started();
+            viewer_thread_exit();
 	}
         /* n[iw].bgcolor[0] = n[iw].bgcolor[1] = n[iw].bgcolor[2] = 0; */
         n[iw].bgcolor[0] = n[iw].bgcolor[1] = n[iw].bgcolor[2] = 1;
@@ -919,6 +1008,8 @@ void thread_start (void *icopy)
         /* XMapWindow(AX_display[iw], xterm_win); */
 #endif
     }
+    /* whoever asked for this window can go on */
+    viewer_window_started();
 #ifdef ATOMEYE_LIB
     /* Initialisation complete */
     (*atomeyelib_on_new)(atomeyelib_mod_id, iw);
@@ -936,7 +1027,10 @@ void thread_start (void *icopy)
           if (cui_enabled >= 0 && (!cui_enabled || AXPending(iw)))
           {
 #endif
+	    /* this is where a window without commands waits */
+	    viewer_unlock();
 	    AXNextEvent(iw);
+	    viewer_lock();
 	    nontrivial_event = treatevent (iw) ;
             for (j=3; ;j*=2)
             { /* preventing long queue to freeze the control */
@@ -958,7 +1052,12 @@ void thread_start (void *icopy)
           }
 	  if (cui_enabled && !nontrivial_event)
 #ifdef ATOMEYE_LIB
+          {
+	    /* let the other windows have a turn */
+	    viewer_unlock();
+	    viewer_lock();
 	    nontrivial_event = atomeyelib_treatevent(iw) && cui_diligence;
+          }
 #else
   	    nontrivial_event = cui_treatevent(iw) && cui_diligence;
 #endif
