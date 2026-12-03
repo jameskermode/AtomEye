@@ -16,9 +16,6 @@ option('extxyz', type: 'feature', value: 'auto',
 option('hdf5', type: 'feature', value: 'auto',
   description: 'Read NetCDF-4 trajectories, which are HDF5 files, with the HDF5 library (classic NetCDF files need no library)')
 
-option('hdf5_static', type: 'boolean', value: false,
-  description: 'Link the HDF5 library statically (the binaries that are released do: see tools/build_hdf5.sh)')
-
 option('python', type: 'feature', value: 'disabled',
   description: 'Build and install the atomeye Python module (needs numpy)')
 

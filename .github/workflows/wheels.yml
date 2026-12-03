@@ -145,7 +145,7 @@ jobs:
             -Csetup-args=-Dwindow_system=sdl3 -Csetup-args=-Dline_editor=none \
             -Csetup-args=-Dgsl=disabled -Csetup-args=-Dlapack=disabled \
             -Csetup-args=-Dextxyz=enabled -Csetup-args=-Dpython_extension=false \
-            -Csetup-args=-Dhdf5=enabled -Csetup-args=-Dhdf5_static=true
+            -Csetup-args=-Dhdf5=enabled
           ls -l raw
           # the DLLs of MSYS2 that the viewer needs go next to it, where
           # Windows looks first
@@ -326,7 +326,7 @@ jobs:
           CIBW_BUILD: "cp313-manylinux_*"
           CIBW_BEFORE_ALL_LINUX: "sh {project}/tools/manylinux_sdl3.sh"
           CIBW_ENVIRONMENT_LINUX: "PKG_CONFIG_PATH=/usr/local/lib64/pkgconfig:/usr/local/lib/pkgconfig"
-          CIBW_CONFIG_SETTINGS_LINUX: "setup-args=-Dwindow_system=sdl3 setup-args=-Dline_editor=libedit setup-args=-Dgsl=disabled setup-args=-Dhdf5=enabled setup-args=-Dhdf5_static=true"
+          CIBW_CONFIG_SETTINGS_LINUX: "setup-args=-Dwindow_system=sdl3 setup-args=-Dline_editor=libedit setup-args=-Dgsl=disabled setup-args=-Dhdf5=enabled"
         run: python -m cibuildwheel --output-dir wheelhouse
       - name: Standalone viewer bundle
         run: |

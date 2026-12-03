@@ -71,7 +71,7 @@ manylinux-aarch64-image = "manylinux_2_28"
 # GSL is left out too (it is GPL, and the viewer does not use it).
 # HDF5 (for NetCDF-4 trajectories) is built here and linked statically:
 # tools/build_hdf5.sh.
-config-settings = { setup-args = ["-Dwindow_system=x11", "-Dline_editor=libedit", "-Dgsl=disabled", "-Dhdf5=enabled", "-Dhdf5_static=true"] }
+config-settings = { setup-args = ["-Dwindow_system=x11", "-Dline_editor=libedit", "-Dgsl=disabled", "-Dhdf5=enabled"] }
 environment = { PKG_CONFIG_PATH = "/usr/local/lib/pkgconfig" }
 before-all = [
     "dnf -y install dnf-plugins-core",
@@ -83,5 +83,5 @@ before-all = [
 [tool.cibuildwheel.macos]
 # SDL3 on macOS: native windows, with SDL bundled into the wheel. Line
 # editing uses the libedit that is part of macOS.
-config-settings = { setup-args = ["-Dwindow_system=sdl3", "-Dline_editor=libedit", "-Dgsl=disabled", "-Dhdf5=enabled", "-Dhdf5_static=true"] }
+config-settings = { setup-args = ["-Dwindow_system=sdl3", "-Dline_editor=libedit", "-Dgsl=disabled", "-Dhdf5=enabled"] }
 before-all = "brew install pkgconf libpng jpeg-turbo pcre2 sdl3 && sh {project}/tools/build_hdf5.sh /tmp/atomeye-hdf5"

@@ -195,8 +195,7 @@ endif
 # browser there is none.
 have_hdf5 = false
 if have_extxyz and backend != 'wasm'
-  hdf5_dep = dependency('hdf5', language: 'c', required: get_option('hdf5'),
-    static: get_option('hdf5_static'))
+  hdf5_dep = dependency('hdf5', language: 'c', required: get_option('hdf5'))
   if hdf5_dep.found()
     have_hdf5 = true
     deps += hdf5_dep

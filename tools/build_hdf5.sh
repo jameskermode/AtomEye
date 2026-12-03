@@ -7,7 +7,7 @@
 #     tools/build_hdf5.sh [prefix]      (default /usr/local)
 #
 # then configure AtomEye with
-#     PKG_CONFIG_PATH=prefix/lib/pkgconfig  -Dhdf5=enabled -Dhdf5_static=true
+#     PKG_CONFIG_PATH=prefix/lib/pkgconfig  -Dhdf5=enabled
 #
 # HDF5 is under a BSD-style licence (LICENSES/HDF5.txt), which has to go
 # with a binary that contains it. For a build of your own the HDF5 of the
@@ -55,7 +55,9 @@ cmake --install "$work/build" > "$work/install.log" 2>&1 ||
     { tail -n 20 "$work/install.log"; exit 1; }
 
 # what HDF5 writes for pkg-config leaves the library itself out when only
-# the static one is built: say it here, with what it needs in turn
+# the static one is built: say it here, with what it needs in turn (as
+# libraries to link like any other: asked for as "static", zlib would be
+# linked a second time beside the one the viewer already has)
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) needs="-lz -lws2_32 -lwsock32 -lshlwapi";;
     Darwin) needs="-lz -lm";;
@@ -71,7 +73,6 @@ Name: hdf5
 Description: HDF5 (Hierarchical Data Format 5) Software Library
 Version: $HDF5_VERSION
 Cflags: -I\${includedir}
-Libs: -L\${libdir} -lhdf5
-Libs.private: $needs
+Libs: -L\${libdir} -lhdf5 $needs
 PC
 echo "HDF5 $HDF5_VERSION (static) installed in $prefix"

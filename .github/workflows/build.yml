@@ -192,7 +192,7 @@ jobs:
       - name: Configure
         run: >
           meson setup build -Dextxyz=enabled -Dlapack=disabled -Dgsl=disabled
-          -Dhdf5=enabled -Dhdf5_static=true
+          -Dhdf5=enabled
           -Dwindow_system=${{ matrix.window_system }}
       - name: Build
         run: meson compile -C build
@@ -301,7 +301,7 @@ jobs:
           # readline and jpeg-turbo are keg-only in Homebrew
           export PKG_CONFIG_PATH="$(brew --prefix readline)/lib/pkgconfig:$(brew --prefix jpeg-turbo)/lib/pkgconfig:$HOME/hdf5/lib/pkgconfig"
           meson setup build -Dpython=enabled -Dextxyz=enabled \
-            -Dhdf5=enabled -Dhdf5_static=true \
+            -Dhdf5=enabled \
             -Dwindow_system=${{ matrix.window_system }} \
             -Dline_editor=${{ matrix.line_editor }}
       - name: Build
