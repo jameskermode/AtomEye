@@ -1972,6 +1972,7 @@ bool proc_change_bond_color(int iw, char *instr, char **outstr)
     instr = buf;
 
     *outstr = NULL;
+    bonds_ensure (iw);
 #ifdef USE_P3D
     if (!p3dp_enabled || p3dp_rank_grab == p3d_rank(p3dp_cell)) {
 #endif

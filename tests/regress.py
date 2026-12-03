@@ -223,6 +223,27 @@ rotate 2 0.4
 advance -1.5
 capture_png b.png
 """),
+    # the bonds are not made until they are wanted: by a command that is
+    # about one of them, or by being switched on some frames later
+    "bonds_late": ([], {"t.xyz": bcc(3, frames=4)}, "t.xyz", """
+resize 240 180
+change_bond_color 3 1 0 0 0.3
+toggle_bond_mode
+capture_png a.png
+toggle_bond_mode
+load_config_forward
+load_config_forward
+aux_property_coloring w
+toggle_bond_mode
+capture_png b.png
+toggle_bond_mode
+load_config_forward
+shift_xtal 0 0.2
+normal_coloring
+change_bond_color 5 0 1 0 0.2
+toggle_bond_mode
+capture_png c.png
+"""),
     "water": (["water.pdb"], {}, "water.pdb", """
 resize 320 240
 toggle_bond_mode
@@ -387,6 +408,20 @@ next
 capture_png f.png
 close
 capture_png g.png
+"""),
+    # one window shows bonds and the other, which does not, loads
+    "windows_bonds": (["si.xyz"], {}, "si.xyz", """
+resize 200 150
+clone
+next
+toggle_bond_mode
+capture_png a.png
+next
+load_config_forward
+capture_png b.png
+next
+redraw
+capture_png c.png
 """),
     # a copy of a window is there by the next command, and carries on
     # when the window it was copied from closes

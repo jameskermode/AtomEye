@@ -128,6 +128,7 @@ void paint_scene (int iw)
         ( n[iw].bgcolor[0], n[iw].bgcolor[1], n[iw].bgcolor[2] );
     AX_bg (iw, bgcarrier);
     AX_clearzmap (iw);
+    if (n[iw].bond_mode) bonds_ensure (iw);
     AX_3D_Balls_Zdet (iw, frame->B);
     /* the atoms go into the z-buffer first, so that the bonds behind */
     /* them can be told from it and left out early                    */

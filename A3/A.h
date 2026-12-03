@@ -148,6 +148,9 @@ typedef struct Frame
     /* from libAX: */
     AX_3D_Balls B[1];      /* invisibility flag: red < 0 */
     AX_3D_Cylinders C[1];  /* invisibility flag: radius <= 0 */
+    /* C[] has yet to be made from this configuration's neighbour */
+    /* list, which is put off until bonds are wanted: bonds_ensure() */
+    bool bonds_due;
     AX_3D_Lines arrows[1];
     int *CylinderAtoms;    /* bonds given by the file: see USER_BONDS */
     /* geo.c: */
@@ -202,9 +205,12 @@ extern int temporary_disable_bond;
 /* The bonds are shared by all windows, so whether they are the user's */
 /* is a property of the bonds, not of a window.                         */
 #define USER_BONDS (frame->CylinderAtoms != NULL)
-/* after a configuration has been loaded: (re)make the bonds and apply */
-/* the colour patch file named after it, if there is one               */
+/* after a configuration has been loaded: (re)make the bonds, now or */
+/* when they are wanted, and apply the colour patch file named after */
+/* it, if there is one                                               */
 void Config_to_3D_Bonds_after_load (int iw);
+/* before the bonds are drawn or one of them is asked after */
+void bonds_ensure (int iw);
 void Config_to_3D_Balls (double atom_r_ratio);
 void Config_to_3D_Bonds (double bond_radius);
 void Config_to_3D_Arrows (int arrow_idx, double scale_factor, double head_height, double head_width, double up[3], int overlay, double colors[3]);

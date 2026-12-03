@@ -268,6 +268,7 @@ static int frame_ahead_take (char *fname, long long offset, FILE *info)
         f->C[0] = frame->C[0];
         f->arrows[0] = frame->arrows[0];
         f->CylinderAtoms = frame->CylinderAtoms;
+        f->bonds_due = frame->bonds_due;
         *frame = *f;
         ahead_print (&ahead.out[0], info);
         ahead.taken = 1;

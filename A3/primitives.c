@@ -37,6 +37,7 @@ void Config_to_3D_Bonds (double bond_radius)
     AX_Float ds[3], DS[3];
     /* bonds from the neighbour list replace any the user defined */
     Free (frame->CylinderAtoms);
+    frame->bonds_due = FALSE;
     AX_3D_Cylinders_Realloc (frame->C, frame->N->idx[frame->np]);
     for (i=0; i<frame->np; i++)
         for (j=frame->N->idx[i]; j<frame->N->idx[i+1]; j++)
@@ -489,6 +490,7 @@ bool load_atom_color_from_file (int iw, char *fname)
     double c[4];
     AX_Float ds[3], DS[3];
 
+    bonds_ensure (iw);
     if (!Freadable(fname))
     {
         printf ("\n** %s: **\n", fname);
@@ -703,16 +705,31 @@ static bool user_bonds_refresh (void)
 } /* end user_bonds_refresh() */
 
 
+/* The bonds of the neighbour list are not made at every load: with */
+/* none on show, as when stepping through the frames of a file, that */
+/* is work for nothing, and as much as drawing the atoms. They are   */
+/* made when a window is about to draw them or something asks after  */
+/* one of them, as this window would have had them made at the load. */
+/* (What the window has put off doing to its bonds since then, it  */
+/* still has to do when it shows them.)                            */
+void bonds_ensure (int iw)
+{
+    int origin = n[iw].bond_xtal_origin_need_update;
+    int color = n[iw].bond_atom_color_need_update;
+    if (!frame->bonds_due) return;
+    Config_to_3D_Bonds (n[iw].bond_radius);
+    bond_xtal_origin_update (iw);
+    bond_atom_color_update (iw);
+    n[iw].bond_xtal_origin_need_update = origin;
+    n[iw].bond_atom_color_need_update = color;
+    return;
+} /* end bonds_ensure() */
+
+
 void Config_to_3D_Bonds_after_load (int iw)
 {
     char fname[MAX_FILENAME_SIZE], *p;
-    if (USER_BONDS && !user_bonds_refresh())
-    {
-        Free (frame->CylinderAtoms);
-        if (n[iw].bond_mode) n[iw].bond_mode = BOND_MODE_AUTO;
-    }
-    if (!USER_BONDS && !temporary_disable_bond)
-        Config_to_3D_Bonds (n[iw].bond_radius);
+    bool patch;
     /* a colour patch named after the configuration is applied to it */
     /* ("traj.xyz:3" and every other frame of it: "traj.usr") */
     snprintf (fname, sizeof(fname)-4, "%s", fbasename);
@@ -720,7 +737,20 @@ void Config_to_3D_Bonds_after_load (int iw)
     if ((p = Config_extxyz_name_end(fname)) && (*p == EOS))
         *strrchr(fname, '.') = EOS;
     strcat (fname, ".usr");
-    if (Fexists(fname) && !temporary_disable_bond)
+    patch = Fexists(fname) && !temporary_disable_bond;
+    if (USER_BONDS && !user_bonds_refresh())
+    {
+        Free (frame->CylinderAtoms);
+        if (n[iw].bond_mode) n[iw].bond_mode = BOND_MODE_AUTO;
+    }
+    if (!USER_BONDS && !temporary_disable_bond)
+    {
+        /* (the patch may say things about bonds) */
+        if (n[iw].bond_mode || patch)
+            Config_to_3D_Bonds (n[iw].bond_radius);
+        else frame->bonds_due = TRUE;
+    }
+    if (patch)
         load_atom_color_from_file (iw, fname);
     else if (USER_BONDS) bond_xtal_origin_update (iw);
     return;

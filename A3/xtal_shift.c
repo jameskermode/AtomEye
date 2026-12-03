@@ -28,6 +28,11 @@ void bond_xtal_origin_update (int iw)
     int k;
     double *new_s, ds[3], tmp[3];
     if (temporary_disable_bond) return;
+    if (frame->bonds_due)
+    { /* bonds that are yet to be made get this when they are */
+        n[iw].bond_xtal_origin_need_update = FALSE;
+        return;
+    }
     MALLOC( bond_xtal_origin_update, new_s, DIMENSION*frame->np, double );
     V3mM3 (n[iw].xtal_origin, frame->HI, ds);
     V3TRIM (ds, ds);

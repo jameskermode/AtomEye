@@ -553,6 +553,11 @@ void bond_atom_color_update (int iw)
     register int i,j;
     /* (the user's bonds have their own colours) */
     if (temporary_disable_bond || USER_BONDS) return;
+    if (frame->bonds_due)
+    { /* bonds that are yet to be made get this when they are */
+        n[iw].bond_atom_color_need_update = FALSE;
+        return;
+    }
     for (i=0; i<frame->np; i++)
         for (j=frame->N->idx[i]; j<frame->N->idx[i+1]; j++)
             if ( (frame->B->BALL[i].r >= 0) && (frame->B->BALL[frame->N->list[j]].r >= 0) )
@@ -993,6 +998,7 @@ bool bond_color_change (int iw, int i, bool invisible)
     int items;
     double c[4];
     char question[MAX_FILENAME_SIZE],danswer[MAX_FILENAME_SIZE],*answer;
+    bonds_ensure (iw);
     if (invisible)
     {
         frame->C->CYLINDER[i].r = -1;
