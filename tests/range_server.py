@@ -12,6 +12,7 @@ import email.utils
 import http.server
 import os
 import re
+import socketserver
 import sys
 
 
@@ -77,11 +78,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.answer(False)
 
 
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # (not HTTPServer's, which asks for the name of the host and on
+        # some systems waits many seconds for the answer)
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     Handler.directory = sys.argv[1]
     Handler.log = sys.argv[2] if len(sys.argv) > 2 else None
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = Server(("127.0.0.1", 0), Handler)
     print("Serving HTTP on 127.0.0.1 port %d" % server.server_address[1], flush=True)
     server.serve_forever()

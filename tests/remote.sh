@@ -537,12 +537,14 @@ if [ -f nc.xyz ] && [ -f packed.zip ] && command -v curl > /dev/null; then
     "$PYTHON" -u "$tests/range_server.py" "$out/web" "$out/web.asked" > "$out/ranges.out" 2>&1 &
     ranges=$!
     port=
-    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    i=0
+    while [ $i -lt 120 ]; do
         port=$(sed -n 's/.*port \([0-9][0-9]*\).*/\1/p' "$out/ranges.out" | head -n 1)
         [ -n "$port" ] && break
         sleep 0.25
+        i=$((i+1))
     done
-    [ -n "$port" ] || { why="the web server of the tests did not start"; exit 1; }
+    [ -n "$port" ] || { why="the web server of the tests did not start: $(cat "$out/ranges.out")"; exit 1; }
     web="http://127.0.0.1:$port"
     viewer() { env -u http_proxy -u HTTP_PROXY -u all_proxy -u ALL_PROXY NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ATOMEYE_REMOTE_FRAMES_MB=0 "$A" -nowindow "$@" < /dev/null; }
     sent() { awk '{ b += $3 } END { printf "%d\n", b }' "$out/web.asked"; }
