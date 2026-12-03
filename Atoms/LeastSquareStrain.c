@@ -24,7 +24,8 @@ unsigned int ConfigChecksum (Alib_Declare_Config)
     for (i=2*(*np); i--;)
     {
         cipher = (*symbol)[i] ^ (r >> 8);
-        r = (cipher + r) * c1 + c2;
+        /* (unsigned, so that the product wraps instead of overflowing) */
+        r = ((unsigned int) (cipher + r)) * c1 + c2;
         sum += cipher;
     }
     return (sum);

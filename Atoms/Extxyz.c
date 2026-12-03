@@ -385,6 +385,18 @@ static void extxyz_ahead_start (char *fname, long long offset)
 } /* end extxyz_ahead_start() */
 #endif /* EXTXYZ_THREADS */
 
+/* Stop the threads that count frames and read ahead, and wait for    */
+/* them: before the program ends, so that it is not left to whichever */
+/* of them happens to finish last to end it.                          */
+void Config_extxyz_threads_end (void)
+{
+#ifdef EXTXYZ_THREADS
+    extxyz_count_end (0, 0, NULL);
+    extxyz_ahead_take (NULL, 0, NULL, NULL, NULL);
+#endif
+    return;
+} /* end Config_extxyz_threads_end() */
+
 
 /* Load the frame starting at the current position of fp or, if fp is */
 /* NULL, the frame that has been read into xinfo and arrays already.  */

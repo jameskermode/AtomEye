@@ -605,6 +605,7 @@ int Config_load_arrays
 /* where the ".xyz" or ".extxyz" of an Extended XYZ file name ends, or */
 /* NULL if fname is not one; Config.c */
 char *Config_extxyz_name_end(char *fname);
+void Config_extxyz_threads_end (void);
 /* where the ":" of "file.xyz:frame" is, or NULL; Config.c */
 char *Config_extxyz_frame_separator(char *fname);
 /* Load one frame from a (multi-frame) Extended XYZ file; Extxyz.c */

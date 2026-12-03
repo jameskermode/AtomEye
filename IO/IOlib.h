@@ -495,7 +495,10 @@ FILE *Fopen (char filename[], char operations[]);
   STR(fun) ":CALLOC: error occurred when allocating %d bytes\n" \
   "for pointer \"" STR(ptr) "\" of type \"" STR(type) "\".\n", \
   (n)*sizeof(type)); }
+/* (to no elements: freed and NULL, which is what realloc(ptr,0) does in */
+/* glibc but is left open, and from C23 undefined, by the standard)     */
 #define REALLOC(fun,ptr,n,type) { \
+  if ((n)<=0) { free((void *)(ptr)); (ptr)=NULL; } else \
   if ((((ptr)=(type *)realloc((ptr),(n)*sizeof(type)))==NULL)&&((n)>0)) \
   pe (__FILE__ ": line " STR(__LINE__) ":\n" \
   STR(fun) ":REALLOC: error occurred when allocating %d bytes\n" \

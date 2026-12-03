@@ -147,6 +147,13 @@ extern pthread_mutex_t global_lock;
 void paint_scene (int iw);
 bool treatevent (int iw);
 void thread_start(void *icopy);
+/* the lock a window's thread holds except while it waits (A.c) */
+void viewer_lock (void);
+void viewer_unlock (void);
+void viewer_window_starting (void);
+void viewer_window_started (void);
+void viewer_window_wait (void);
+void viewer_thread_exit (void);
 void select_fbasename (char *raw);
 
 /* primitives.c */
