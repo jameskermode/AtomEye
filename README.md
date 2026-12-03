@@ -374,6 +374,28 @@ directly. A NetCDF-4 file, which is HDF5 inside, is not read and says
 so: ASE writes a classic file unless told otherwise, and `nccopy -k
 cdf5 in.nc out.nc` converts one. Not in the browser.
 
+**Anything else that ASE reads** is shown by having ASE write it out
+again as Extended XYZ while you look:
+
+    A ase:OUTCAR                      # a format ASE tells by itself
+    A ase+lammps-dump-text:dump.lammpstrj
+    A md.traj                         # ASE's own trajectories need no prefix
+    load_config ase:vasprun.xml:20
+
+The viewer runs Python (`python3`, or the one named by the environment
+variable `ATOMEYE_PYTHON`; from the `atomeye` Python package, the Python
+you are in), which reads the file a frame at a time and adds each to a
+temporary Extended XYZ file. The first frame is on show as soon as it
+has been written, and the others can be stepped to as they arrive;
+asking for one that has not been reached yet (`:last`, say) waits for
+it. `reload_config` converts the file again if it has changed, and the
+conversion stops when the viewer is quit. That Python needs `ase`, and
+should have `ase-extxyz` (`pip install ase ase-extxyz`): frames are then
+written by the same library that reads them here, to the letter of the
+Extended XYZ specification. Without it ASE's own writer is used, and the
+viewer says so. Only for files on this computer, and not in the browser.
+On Windows the whole file is converted before the first frame is shown.
+
 A trajectory may also be **a file for each frame**, with numbers in the
 names (`md_0001.xyz`, `md_0002.xyz`, ...): the same keys and commands
 then step from file to file, as they do for CFG and PDB files. That is
