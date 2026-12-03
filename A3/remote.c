@@ -6,7 +6,9 @@
 /*   A https://example.org/file.xyz    through curl                   */
 /*                                                                    */
 /* The file is copied to a temporary directory by the ssh or curl     */
-/* program of this computer and the copy is shown. Nothing is linked  */
+/* program of this computer and the copy is shown (of a large         */
+/* Extended XYZ file through ssh only the frames that are asked for   */
+/* are copied: see REMOTE_FRAMES below). Nothing is linked            */
 /* in for this: ssh is the user's own, with their ~/.ssh/config,      */
 /* keys, agent and jump hosts.                                        */
 /*                                                                    */
@@ -35,7 +37,14 @@ const char *Remote_origin (const char *name) { return (NULL); }
 #include <unistd.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#include <sys/socket.h>
+#include <signal.h>
+#include <pthread.h>
 extern char **environ;
+/* a large Extended XYZ file is fetched frame by frame: see below */
+#ifdef HAVE_EXTXYZ
+#define REMOTE_FRAMES
+#endif
 #endif
 
 #define REMOTE_NONE 0
@@ -44,11 +53,33 @@ extern char **environ;
 #define REMOTE_MAX  256
 #define REMOTE_PATH (MAX_FILENAME_SIZE + 64)
 
+#ifdef REMOTE_FRAMES
+/* A file of which the frames are fetched as they are asked for */
+typedef struct
+{
+    pid_t pid;           /* the ssh that is asked, or 0 */
+    int fd;              /* to it and from it */
+    char buf[65536];     /* read from it and not yet used */
+    int buf_n, buf_i;
+    long long size;      /* of the file there */
+    long long mtime;     /* its time there, as it says */
+    long long stamp;     /* goes up when the file there has changed */
+    long long *start;    /* where the frames known of start */
+    char *have;          /* is that frame here */
+    int n, n_alloc;
+    long long next;      /* where the search for more goes on */
+    int complete;        /* the file there has been read to its end */
+} RemoteFrames;
+#endif
+
 static struct
 {
     char *spec;   /* as given, without a frame */
     char *local;  /* the copy */
     int kind;
+#ifdef REMOTE_FRAMES
+    RemoteFrames *frames;  /* NULL: the copy is the whole file */
+#endif
 } remote_table[REMOTE_MAX];
 static int remote_count = 0;
 static char remote_dir[REMOTE_PATH] = "";
@@ -183,6 +214,7 @@ static int remote_fetch (const char *spec, int kind, const char *local)
 #endif
         argv[i++] = "ssh";
         argv[i++] = "-T";
+        argv[i++] = "-C";  /* (text, of which half and more goes) */
 #ifdef _WIN32
         argv[i++] = "-n";
 #endif
@@ -203,6 +235,480 @@ static int remote_fetch (const char *spec, int kind, const char *local)
 } /* end remote_fetch() */
 
 
+#ifdef REMOTE_FRAMES
+/**********************************************************************/
+/* A large trajectory on another computer, frame by frame              */
+/*                                                                     */
+/* To copy all of an Extended XYZ file of many frames in order to look */
+/* at a few of them is a long wait on a slow connection. Instead one   */
+/* ssh is kept running for the file, with a loop of the shell at the   */
+/* other end that answers three questions: how large the file is and   */
+/* when it was written, where its frames start (awk counts the lines,  */
+/* there, and sends only the numbers), and what the bytes of one frame */
+/* are. The copy here has the size of the file and is empty (a hole,   */
+/* taking no room) but for the frames that were fetched, each at its   */
+/* place, so that the reader finds them as in the file itself; it asks */
+/* here where the frames are and for each before reading it            */
+/* (Config_extxyz_partial*). ssh compresses what it carries.           */
+/*                                                                     */
+/* The loop needs sh, wc, tail, head and awk at the other end. If the  */
+/* first question gets no proper answer, or the file is small, the     */
+/* whole file is copied as before.                                     */
+/**********************************************************************/
+
+/* one thread at a time asks, and changes what is known of the frames */
+static pthread_mutex_t remote_frames_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* what the shell there runs: $f is the file; a position is counted */
+/* from 1, as tail does                                              */
+static const char remote_frames_loop[] =
+    "while read c a b d; do case \"$c\" in "
+    "s) if [ -f \"$f\" ] && [ -r \"$f\" ]; then "
+    "echo S $(wc -c < \"$f\") "
+    "$(stat -c %Y \"$f\" 2>/dev/null || stat -f %m \"$f\" 2>/dev/null "
+    "|| echo 0); else echo S -1 0; fi;; "
+    /* a frame is a line with the number of atoms, a line of comment */
+    /* and a line for each atom; only whole frames are told of, then */
+    /* N and where to go on, or E at the end of the file: which is   */
+    /* after d bytes, the file being no larger for us than it was    */
+    /* when its size was asked for, though it may have grown         */
+    "x) tail -c +\"$a\" \"$f\" | head -c \"$d\" | awk -v o=$((a-1)) -v m=\"$b\" '"
+    "{ if (n == 0) { if ($0 ~ /^[ \\t\\r]*$/) { o += length($0) + 1; next } "
+    "if (k == m) { full = 1; exit } s = o; n = $1 + 2 } "
+    "n--; o += length($0) + 1; "
+    "if (n == 0) { printf \"%.0f\\n\", s; k++ } } "
+    "END { if (full) printf \"N %.0f\\n\", o; else print \"E\" }' "
+    "|| echo F;; "
+    /* b bytes whatever has become of the file meanwhile */
+    "g) { tail -c +\"$a\" \"$f\"; head -c \"$b\" /dev/zero; } "
+    "| head -c \"$b\";; "
+    "esac; done";
+
+/* 'text' for a shell, added at q: ' in it becomes '\'' */
+static char *remote_quote (char *q, char *end, const char *text)
+{
+    const char *p;
+    if (q < end-1) *q++ = '\'';
+    for (p=text; *p && (q < end-8); p++)
+        if (*p == '\'') q += sprintf (q, "'\\''");
+        else *q++ = *p;
+    if (q < end-1) *q++ = '\'';
+    *q = EOS;
+    return (q);
+} /* end remote_quote() */
+
+static void remote_frames_hang_up (RemoteFrames *r)
+{
+    int status;
+    if (r->pid == 0) return;
+    close (r->fd);
+    kill (r->pid, SIGTERM);
+    while ((waitpid(r->pid, &status, 0) < 0) && (errno == EINTR));
+    r->pid = 0;
+    return;
+} /* end remote_frames_hang_up() */
+
+/* Start the ssh that is asked about spec: TRUE if it could be */
+static int remote_frames_call (RemoteFrames *r, const char *spec)
+{
+    char host[REMOTE_PATH], script[2*REMOTE_PATH+1024];
+    char command[4*REMOTE_PATH+2048], *q, *argv[8];
+    const char *path = strchr(spec, ':') + 1;
+    posix_spawn_file_actions_t actions;
+    int pair[2], error, i = 0;
+#ifdef SO_NOSIGPIPE
+    int on = 1;
+#endif
+    snprintf (host, sizeof(host), "%.*s", (int)(path-1-spec), spec);
+    /* (a leading ~/ is left for the shell there to expand) */
+    q = script + sprintf (script, "LC_ALL=C; export LC_ALL; f=");
+    if ( (path[0] == '~') && (path[1] == '/') )
+    {
+        q += sprintf (q, "~/");
+        path += 2;
+    }
+    q = remote_quote (q, script + 2*REMOTE_PATH, path);
+    snprintf (q, script + sizeof(script) - q, "; %s", remote_frames_loop);
+    /* whatever shell is the user's there is asked for sh */
+    q = command + sprintf (command, "exec sh -c ");
+    remote_quote (q, command + sizeof(command), script);
+    /* a socket and not two pipes: writing to one whose ssh has gone */
+    /* can then be made an error (and not the end of the viewer)     */
+    if (socketpair (AF_UNIX, SOCK_STREAM, 0, pair) != 0) return (FALSE);
+    fcntl (pair[0], F_SETFD, FD_CLOEXEC);
+#ifdef SO_NOSIGPIPE
+    setsockopt (pair[0], SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+#endif
+    argv[i++] = "ssh";
+    argv[i++] = "-T";
+    argv[i++] = "-C";
+    argv[i++] = host;
+    argv[i++] = command;
+    argv[i] = NULL;
+    fflush (stdout);
+    posix_spawn_file_actions_init (&actions);
+    posix_spawn_file_actions_adddup2 (&actions, pair[1], 0);
+    posix_spawn_file_actions_adddup2 (&actions, pair[1], 1);
+    posix_spawn_file_actions_addclose (&actions, pair[1]);
+    error = posix_spawnp (&r->pid, argv[0], &actions, NULL, argv, environ);
+    posix_spawn_file_actions_destroy (&actions);
+    close (pair[1]);
+    if (error != 0)
+    {
+        close (pair[0]);
+        r->pid = 0;
+        return (FALSE);
+    }
+    r->fd = pair[0];
+    r->buf_n = r->buf_i = 0;
+    return (TRUE);
+} /* end remote_frames_call() */
+
+static int remote_frames_say (RemoteFrames *r, const char *text)
+{
+    size_t left = strlen(text);
+    ssize_t n;
+    if (r->pid == 0) return (FALSE);
+    while (left > 0)
+    {
+#ifdef MSG_NOSIGNAL
+        n = send (r->fd, text, left, MSG_NOSIGNAL);
+#else
+        n = send (r->fd, text, left, 0);
+#endif
+        if (n <= 0)
+        {
+            if ((n < 0) && (errno == EINTR)) continue;
+            return (FALSE);
+        }
+        text += n;
+        left -= n;
+    }
+    return (TRUE);
+} /* end remote_frames_say() */
+
+/* More of what it says: FALSE when there is no more */
+static int remote_frames_hear (RemoteFrames *r)
+{
+    ssize_t n;
+    do n = read (r->fd, r->buf, sizeof(r->buf));
+    while ((n < 0) && (errno == EINTR));
+    r->buf_i = 0;
+    r->buf_n = (n > 0) ? (int) n : 0;
+    return (n > 0);
+} /* end remote_frames_hear() */
+
+/* A line of what it says, without its end: FALSE if none came */
+static int remote_frames_line (RemoteFrames *r, char *line, int size)
+{
+    int i = 0, c;
+    while (1)
+    {
+        if ((r->buf_i == r->buf_n) && !remote_frames_hear(r)) return (FALSE);
+        c = r->buf[r->buf_i++];
+        if (c == '\n') break;
+        if (i < size-1) line[i++] = c;
+    }
+    line[i] = EOS;
+    return (TRUE);
+} /* end remote_frames_line() */
+
+/* The size and time of the file there: FALSE if it did not say */
+static int remote_frames_stat (RemoteFrames *r, long long *size,
+                               long long *mtime)
+{
+    char line[256];
+    return ( remote_frames_say (r, "s\n") &&
+             remote_frames_line (r, line, sizeof(line)) &&
+             (sscanf (line, "S %lld %lld", size, mtime) == 2) );
+} /* end remote_frames_stat() */
+
+/* Up to max more frames from where the search stopped: FALSE if they */
+/* could not be asked for                                             */
+static int remote_frames_more (RemoteFrames *r, int max)
+{
+    char line[256];
+    long long start;
+    snprintf (line, sizeof(line), "x %lld %d %lld\n", r->next + 1, max,
+              MAX(r->size - r->next, 0LL));
+    if (!remote_frames_say (r, line)) return (FALSE);
+    while (remote_frames_line (r, line, sizeof(line)))
+    {
+        if (line[0] == 'E')
+        {
+            r->complete = 1;
+            return (TRUE);
+        }
+        if (sscanf (line, "N %lld", &start) == 1)
+        {
+            r->next = start;
+            return (TRUE);
+        }
+        if ( (line[0] == 'F') || (sscanf (line, "%lld", &start) != 1) )
+            break;
+        if (r->n == r->n_alloc)
+        {
+            r->n_alloc = 2*r->n_alloc + 64;
+            r->start = (long long *) realloc
+                (r->start, r->n_alloc*sizeof(long long));
+            r->have = (char *) realloc (r->have, r->n_alloc);
+            if ((r->start == NULL) || (r->have == NULL))
+                pe ("remote_frames_more: out of memory.\n");
+        }
+        r->start[r->n] = start;
+        r->have[r->n++] = 0;
+    }
+    return (FALSE);
+} /* end remote_frames_more() */
+
+/* The bytes of the file there from "from" up to "to", put at that */
+/* place in the copy: FALSE if they did not all come               */
+static int remote_frames_get (RemoteFrames *r, const char *local,
+                              long long from, long long to)
+{
+    char line[64];
+    long long left = to - from;
+    int fd, n, ok = TRUE;
+    ssize_t put;
+    snprintf (line, sizeof(line), "g %lld %lld\n", from + 1, left);
+    if (!remote_frames_say (r, line)) return (FALSE);
+    fd = open (local, O_WRONLY);
+    /* (all of it is taken even if it cannot be kept, so that the */
+    /* next answer starts where an answer should)                 */
+    while (left > 0)
+    {
+        if ((r->buf_i == r->buf_n) && !remote_frames_hear(r)) break;
+        n = (int) MIN((long long)(r->buf_n - r->buf_i), left);
+        if (fd < 0) ok = FALSE;
+        else
+        {
+            put = pwrite (fd, r->buf + r->buf_i, n, (off_t)(to - left));
+            if (put != n) ok = FALSE;
+        }
+        r->buf_i += n;
+        left -= n;
+    }
+    if (fd >= 0) close (fd);
+    return (ok && (left == 0));
+} /* end remote_frames_get() */
+
+static void remote_frames_close (RemoteFrames *r)
+{
+    remote_frames_hang_up (r);
+    free (r->start);
+    free (r->have);
+    free (r);
+    return;
+} /* end remote_frames_close() */
+
+/* An empty copy of the size of the file there */
+static int remote_frames_empty (const char *local, long long size)
+{
+    int fd = open (local, O_WRONLY|O_CREAT|O_TRUNC, 0600), ok;
+    if (fd < 0) return (FALSE);
+    ok = (ftruncate (fd, (off_t) size) == 0);
+    close (fd);
+    return (ok);
+} /* end remote_frames_empty() */
+
+/* The file from which frames are fetched whose copy is fname, or NULL */
+static RemoteFrames *remote_frames_of (const char *fname, int *which)
+{
+    int i;
+    for (i=0; i<remote_count; i++)
+        if (remote_table[i].frames && !strcmp(remote_table[i].local, fname))
+        {
+            if (which) *which = i;
+            return (remote_table[i].frames);
+        }
+    return (NULL);
+} /* end remote_frames_of() */
+
+/* Config_extxyz_partial */
+static int remote_frames_partial
+(const char *fname, long long *size, long long *stamp)
+{
+    RemoteFrames *r;
+    pthread_mutex_lock (&remote_frames_lock);
+    if ((r = remote_frames_of (fname, NULL)))
+    {
+        if (size) *size = r->size;
+        if (stamp) *stamp = r->stamp;
+    }
+    pthread_mutex_unlock (&remote_frames_lock);
+    return (r != NULL);
+} /* end remote_frames_partial() */
+
+/* Config_extxyz_partial_index */
+static int remote_frames_index
+(const char *fname, long long from, int max, long long *offset,
+ long long *next, int *complete)
+{
+    RemoteFrames *r;
+    int i, n = -1;
+    pthread_mutex_lock (&remote_frames_lock);
+    if ((r = remote_frames_of (fname, NULL)))
+    {
+        for (i=0; (i<r->n) && (r->start[i] < from); i++);
+        /* (a few more than are asked for: the next steps need them) */
+        while ( (r->n - i < max) && !r->complete )
+            if (!remote_frames_more (r, MAX(max - (r->n - i), 8))) break;
+        if ( (r->n - i >= max) || r->complete )
+        {
+            for (n=0; (n<max) && (i+n<r->n); n++) offset[n] = r->start[i+n];
+            *next = (i+n < r->n) ? r->start[i+n] : r->next;
+            *complete = r->complete && (i+n == r->n);
+        }
+    }
+    pthread_mutex_unlock (&remote_frames_lock);
+    return (n);
+} /* end remote_frames_index() */
+
+/* Config_extxyz_partial_fetch */
+static int remote_frames_fetch (const char *fname, long long offset)
+{
+    RemoteFrames *r;
+    long long end;
+    int i, which, ok = FALSE;
+    pthread_mutex_lock (&remote_frames_lock);
+    if ((r = remote_frames_of (fname, &which)))
+    {
+        for (i=0; (i<r->n) && (r->start[i] != offset); i++);
+        /* it ends where the next one starts, or the file ends */
+        if ( (i == r->n-1) && !r->complete ) remote_frames_more (r, 8);
+        if (i < r->n)
+        {
+            end = (i+1 < r->n) ? r->start[i+1] :
+                (r->complete ? r->size : -1);
+            ok = r->have[i] ||
+                ( (end > offset) &&
+                  remote_frames_get (r, remote_table[which].local,
+                                     offset, end) );
+            if (ok) r->have[i] = 1;
+        }
+    }
+    pthread_mutex_unlock (&remote_frames_lock);
+    return (ok);
+} /* end remote_frames_fetch() */
+
+/* Fetch the Extended XYZ file of entry i through an ssh that stays to */
+/* be asked for more. Returns 1 if its frames will be fetched as they  */
+/* are asked for, which is when it is of some size (4 MB, or           */
+/* ATOMEYE_REMOTE_FRAMES_MB in the environment; negative for never):   */
+/* then the copy is empty so far. 2 if all of it was fetched, being    */
+/* small; -1 if it could not be fetched, which has been said; 0 if     */
+/* this is not the way to fetch it (not such a file, or the other end  */
+/* gave no answer that makes sense, as one without sh would).          */
+static int remote_frames_begin (int i)
+{
+    const char *spec = remote_table[i].spec, *local = remote_table[i].local;
+    const char *p;
+    char *said = getenv("ATOMEYE_REMOTE_FRAMES_MB"), line[256];
+    double megabytes = 4;
+    long long size = 0, mtime = 0;
+    RemoteFrames *r;
+    size_t len = strlen(spec);
+    int status = 0, answered, whole;
+    if (remote_table[i].kind != REMOTE_SSH) return (0);
+    if ( !((len > 4) && !strcmp(spec+len-4, ".xyz")) &&
+         !((len > 7) && !strcmp(spec+len-7, ".extxyz")) ) return (0);
+    for (p=spec; *p; p++) if ((unsigned char)*p < 32) return (0);
+    if (said && (sscanf(said, "%lf", &megabytes) != 1)) megabytes = 4;
+    r = (RemoteFrames *) calloc (1, sizeof(RemoteFrames));
+    if (r == NULL) return (0);
+    if (!remote_frames_call (r, spec))
+    {
+        free (r);
+        printf ("\n** %s: **\n** this needs the program \"ssh\", which "
+                "could not be run. **\n", spec);
+        return (-1);
+    }
+    answered = remote_frames_say (r, "s\n") &&
+        remote_frames_line (r, line, sizeof(line));
+    if (!answered)
+    { /* no connection (and no second try: it may count against us) */
+        close (r->fd);
+        while ((waitpid(r->pid, &status, 0) < 0) && (errno == EINTR));
+        free (r);
+        status = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        if (status == 127)
+            printf ("\n** %s: **\n** this needs the program \"ssh\", which "
+                    "could not be run. **\n", spec);
+        else
+            printf ("\n** %s: **\n** ssh could not get it (status %d). **\n",
+                    spec, status);
+        return (-1);
+    }
+    if (sscanf (line, "S %lld %lld", &size, &mtime) != 2)
+    {
+        remote_frames_close (r);
+        return (0);
+    }
+    if (size < 0)
+    {
+        remote_frames_close (r);
+        printf ("\n** %s: **\n** there is no such file there, or it cannot "
+                "be read. **\n", spec);
+        return (-1);
+    }
+    whole = (megabytes < 0) || (size < megabytes * 1024 * 1024);
+    if ( !remote_frames_empty (local, size) ||
+         (whole && !remote_frames_get (r, local, 0, size)) )
+    {
+        remote_frames_close (r);
+        remove (local);
+        printf ("\n** %s: **\n** the copy could not be made. **\n", spec);
+        return (-1);
+    }
+    if (whole)
+    {
+        remote_frames_close (r);
+        return (2);
+    }
+    r->size = size;
+    r->mtime = mtime;
+    Config_extxyz_partial = &remote_frames_partial;
+    Config_extxyz_partial_index = &remote_frames_index;
+    Config_extxyz_partial_fetch = &remote_frames_fetch;
+    pthread_mutex_lock (&remote_frames_lock);
+    remote_table[i].frames = r;
+    pthread_mutex_unlock (&remote_frames_lock);
+    return (1);
+} /* end remote_frames_begin() */
+
+/* Has the file there of entry i changed? 1 and all that was known of */
+/* it is forgotten, 0 if not, -1 if it could not be asked (once more  */
+/* with a new ssh, should the old one have gone).                     */
+static int remote_frames_refresh (int i)
+{
+    RemoteFrames *r = remote_table[i].frames;
+    long long size, mtime;
+    int changed = -1;
+    pthread_mutex_lock (&remote_frames_lock);
+    if ( remote_frames_stat (r, &size, &mtime) ||
+         ( remote_frames_hang_up (r), 
+           remote_frames_call (r, remote_table[i].spec) &&
+           remote_frames_stat (r, &size, &mtime) ) )
+    {
+        changed = (size != r->size) || (mtime != r->mtime) || (size < 0);
+        if (changed && (size >= 0) &&
+            remote_frames_empty (remote_table[i].local, size))
+        {
+            r->size = size;
+            r->mtime = mtime;
+            r->stamp++;
+            r->n = 0;
+            r->next = 0;
+            r->complete = 0;
+        }
+        else if (changed) changed = -1;
+    }
+    pthread_mutex_unlock (&remote_frames_lock);
+    return (changed);
+} /* end remote_frames_refresh() */
+#endif /* REMOTE_FRAMES */
+
+
 static void remote_cleanup (void)
 {
     char dir[REMOTE_PATH];
@@ -210,6 +716,9 @@ static void remote_cleanup (void)
     for (i=0; i<remote_count; i++)
     {
         char *slash;
+#ifdef REMOTE_FRAMES
+        if (remote_table[i].frames) remote_frames_close (remote_table[i].frames);
+#endif
         remove (remote_table[i].local);
         snprintf (dir, sizeof(dir), "%s", remote_table[i].local);
         if ((slash = strrchr(dir, '/')) != NULL)
@@ -283,7 +792,7 @@ int Remote_localize (char *name, int size)
 {
     char spec[REMOTE_PATH], frame[64], local[REMOTE_PATH], base[256];
     char *f, *b, *q;
-    int kind, i;
+    int kind, i, how = 0;
 
     if (strlen(name) >= sizeof(spec)) return (0);
     strcpy (spec, name);
@@ -329,13 +838,21 @@ int Remote_localize (char *name, int size)
         printf ("\n** %s: **\n** the name is too long. **\n", spec);
         return (-1);
     }
-    printf ("Fetching %s ...\n", spec);
     /* (in the table first, so that what is left is cleaned up) */
     remote_table[remote_count].spec = strdup(spec);
     remote_table[remote_count].local = strdup(local);
     remote_table[remote_count].kind = kind;
+    printf ("Fetching %s ...\n", spec);
     remote_count++;
-    if (!remote_fetch(spec, kind, local))
+#ifdef REMOTE_FRAMES
+    remote_table[remote_count-1].frames = NULL;
+    how = remote_frames_begin (remote_count-1);
+    if (how == 1)
+        printf ("(%.1f MB there: its frames are fetched as they are "
+                "asked for)\n",
+                remote_table[remote_count-1].frames->size / 1048576.);
+#endif
+    if ( (how < 0) || ((how == 0) && !remote_fetch(spec, kind, local)) )
     {
         remote_count--;
         free (remote_table[remote_count].spec);
@@ -380,6 +897,9 @@ int Remote_refresh (const char *name)
     strcpy (local, name);
     *remote_frame(local) = EOS;
     if ((i = remote_find(local)) < 0) return (0);
+#ifdef REMOTE_FRAMES
+    if (remote_table[i].frames) return (remote_frames_refresh (i));
+#endif
     snprintf (fresh, sizeof(fresh), "%s.new", remote_table[i].local);
     if (!remote_fetch(remote_table[i].spec, remote_table[i].kind, fresh))
         return (-1);

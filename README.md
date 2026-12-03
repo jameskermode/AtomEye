@@ -114,6 +114,14 @@ printed.
   and in `load_config`. The viewer shows a temporary copy, which
   `reload_config` (F10) fetches again. Log in with a key or an agent: a
   password can only be asked for before the viewer has started.
+  Of an Extended XYZ trajectory of 4 MB or more through `ssh`, only the
+  frames you look at are copied, with the two that further steps would
+  show, and compressed on the way: one `ssh` stays connected for the
+  file, and the other end needs nothing but `sh`, `awk`, `head`, `tail`
+  and `wc`. So a few frames of a trajectory of many gigabytes can be
+  looked at over a slow connection. `ATOMEYE_REMOTE_FRAMES_MB` in the
+  environment sets another size (`-1`: always the whole file). On
+  Windows the whole file is copied.
 - **Watching a running simulation:** the command `watch` keeps showing the
   newest there is - the last frame of an Extended XYZ file, or the last
   of a numbered sequence of files - looking every second (every 10 s for
