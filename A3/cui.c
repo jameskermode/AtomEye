@@ -5584,6 +5584,7 @@ int atomeyelib_init(int argc, char *argv[], Atomeyelib_atoms *data)
     char command[512], *TTYname;
 #endif
 
+    frame_show (frame);
     memcpy(CoordColor, ATOM_COORDINATION_COLOR,
            (ATOM_COORDINATION_MAX+1)*sizeof(Atom_coordination_color));
     memcpy(Dmitri, MENDELEYEV, (MENDELEYEV_MAX+1)*sizeof(struct Mendeleyev));

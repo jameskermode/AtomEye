@@ -8,6 +8,15 @@
 #include "cui.h"
 #endif
 
+/* The frame on show, and with it the auxiliary properties that the */
+/* names of Atoms.h (CONFIG_auxiliary[], ...) stand for.            */
+void frame_show (Frame *f)
+{
+    frame = f;
+    CONFIG_aux = f->aux;
+} /* end frame_show() */
+
+
 /* The atoms, cell and properties are in place (from a file by           */
 /* CONFIG_LOAD(), or handed over by Config_load_arrays()): work out all  */
 /* that follows from them and does not depend on a window. That is the   */

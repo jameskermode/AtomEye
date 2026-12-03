@@ -138,6 +138,9 @@ typedef struct Frame
     double *mass;
     double *s;                       /* reduced coordinates */
     double *s1;                      /* and their time derivative */
+    /* auxiliary properties: CONFIG_auxiliary[] and the other names */
+    /* of Atoms.h mean these while this frame is the one on show     */
+    ConfigAuxiliary aux[1];
     double HI[3][3], volume, lengthscale, cm[3];
     Chemtab ct[1];
     Tp *tp;
@@ -154,6 +157,8 @@ typedef struct Frame
     int coordination_hist[ATOM_COORDINATION_MAX+1];
 } Frame;
 extern Frame *frame;
+/* make this the frame on show (load.c) */
+void frame_show (Frame *f);
 /* the configuration as the functions of libAtoms take it */
 #define Config_of(frame) &(frame)->np, (frame)->H, &(frame)->symbol, \
   &(frame)->mass, &(frame)->s, &(frame)->s1, \
