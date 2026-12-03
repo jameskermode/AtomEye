@@ -2741,6 +2741,15 @@ int Config_Load (char *fname, FILE *info, Alib_Declare_Config)
     char *p, *q;
     Fprintf(info, "Guessing file format of \"%s\":\n",
             fname);
+#ifdef HAVE_EXTXYZ
+    if (Config_netcdf_name_end (fname) &&
+        (Config_netcdf_name_end (fname) == Config_extxyz_name_end (fname)))
+    {
+        Fprintf(info, "should be a NetCDF trajectory.\n\n");
+        Config_load_extxyz_filename(fname, info, Config_Alib_to_Alib);
+        return(CONFIG_CFG_LOADED);
+    }
+#endif
     p = strrchr(fname, '/');
     if (p == NULL) p = fname;
     q = strchr(p, '.');
@@ -3277,12 +3286,18 @@ int main (int argc, char *argv[])
 /* Whether fname is the name of an Extended XYZ file, which may have */
 /* several frames: where its last ".xyz" or ".extxyz" (in either case) */
 /* ends, or NULL if it has neither. "traj.extxyz:3" gives the ":3".    */
+/* A NetCDF trajectory ("traj.nc") is such a file to all who ask: its  */
+/* frames are asked for and stepped through in the same way.           */
 char *Config_extxyz_name_end (char *fname)
 {
     char *p, *end = NULL;
     for (p=fname; (p=strchr(p, '.')) != NULL; p++)
         if (!strncasecmp(p, ".xyz", 4)) end = p + 4;
         else if (!strncasecmp(p, ".extxyz", 7)) end = p + 7;
+#ifdef HAVE_EXTXYZ
+    p = Config_netcdf_name_end (fname);
+    if (p > end) end = p;
+#endif
     return (end);
 } /* end Config_extxyz_name_end() */
 

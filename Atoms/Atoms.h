@@ -622,6 +622,12 @@ int Config_load_arrays
 /* where the ".xyz" or ".extxyz" of an Extended XYZ file name ends, or */
 /* NULL if fname is not one; Config.c */
 char *Config_extxyz_name_end(char *fname);
+/* Netcdf.c: trajectories in the AMBER convention, which are shown */
+/* through what shows the frames of an Extended XYZ file           */
+char *Config_netcdf_name_end (char *fname);
+long long Config_netcdf_frames (char *fname, long long *first, long long *each);
+void Config_netcdf_load_at
+(char *fname, long long offset, FILE *info, Alib_Declare_Config);
 int Config_extxyz_one_frame (char *fname);
 void Config_extxyz_threads_end (void);
 /* Having the next frame ready before it is asked for: see Extxyz.c */

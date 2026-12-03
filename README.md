@@ -352,8 +352,27 @@ file name:
     set n->glob_advance 100          # the step of Delete and Insert
 
 `reload_config` (F10) reads the file again, so frames written by a
-running simulation since it was opened become available. NetCDF
-trajectories are no longer read; convert them, for example with ASE.
+running simulation since it was opened become available.
+
+**NetCDF trajectories** in the AMBER convention (`traj.nc`), as written
+by ASE's `NetCDFTrajectory`, LAMMPS `dump netcdf` and QUIP, are opened
+and stepped through in the same way (`A traj.nc`, `load_config
+traj.nc:45`, `traj.nc:last`). Every frame of such a file is a record of
+one size, so any of them is read at once however long the file is, with
+nothing to count first; this is the format to choose for a long
+trajectory, most of all one that is looked at from another computer,
+where `A cluster:traj.nc` fetches the header and then only the frames
+that are shown. What is read: `coordinates`, the cell from
+`cell_lengths` and `cell_angles` (and `cell_origin`), the atoms from
+`atom_types`, `type` or `Z` (atomic numbers) or else `species`
+(symbols), and every other variable of numbers that has a value, or up
+to nine, for each atom, as an auxiliary property. The cell is laid down
+as ASE does it, the first edge along x and the second in the xy plane;
+a file without a cell gets the box around its atoms. No NetCDF library
+is needed, since the classic formats (CDF-1, CDF-2 and CDF-5) are read
+directly. A NetCDF-4 file, which is HDF5 inside, is not read and says
+so: ASE writes a classic file unless told otherwise, and `nccopy -k
+cdf5 in.nc out.nc` converts one. Not in the browser.
 
 A trajectory may also be **a file for each frame**, with numbers in the
 names (`md_0001.xyz`, `md_0002.xyz`, ...): the same keys and commands

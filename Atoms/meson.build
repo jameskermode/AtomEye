@@ -13,5 +13,6 @@ atoms_src = files(
   'LeastSquareStrain.c',
   'ChainofStates.c',
   'Extxyz.c',
+  'Netcdf.c',
 )
 atoms_inc = include_directories('.')
