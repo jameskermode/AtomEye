@@ -624,13 +624,7 @@ bool color_encode_auxiliary (int iw)
     XSetIconName(AX_display[iw],xterm_win,AX_title[iw]);
     if ( OUW(n[iw].auxiliary_idx,CONFIG_num_auxiliary) )
     {
-        if (!geolist[n[iw].auxiliary_idx-CONFIG_MAX_AUXILIARY].has_evaluated)
-        {
-            geo_set_should_evaluate_flag
-                (n[iw].auxiliary_idx-CONFIG_MAX_AUXILIARY);
-            evaluate_geo_measures();
-            reset_auxiliary_threshold(iw,n[iw].auxiliary_idx);
-        }
+        geo_require (iw, n[iw].auxiliary_idx-CONFIG_MAX_AUXILIARY);
         measure = geo[n[iw].auxiliary_idx-CONFIG_MAX_AUXILIARY];
     }
     else measure = CONFIG_auxiliary[n[iw].auxiliary_idx];

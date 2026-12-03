@@ -2190,10 +2190,21 @@ static bool proc_aux_property_coloring(int iw, char *instr, char **outstr)
     return FALSE;
 }
 
+/* (These two had the numbers 48 and 49, from when CONFIG_MAX_AUXILIARY */
+/* was 48, and so did nothing but report "Auxiliary 48 is not          */
+/* available".)                                                        */
+static bool proc_shear_strain_coloring(int iw, char *instr, char **outstr)
+{
+    *outstr = NULL;
+    n[iw].auxiliary_idx = CONFIG_MAX_AUXILIARY + GEO_SHEAR_STRAIN;
+    n[iw].color_mode = COLOR_MODE_AUXILIARY;
+    return color_encode_auxiliary(iw);
+}
+
 static bool proc_central_symmetry_coloring(int iw, char *instr, char **outstr)
 {
     *outstr = NULL;
-    n[iw].auxiliary_idx = 49;
+    n[iw].auxiliary_idx = CONFIG_MAX_AUXILIARY + GEO_CENTRAL_SYMM;
     n[iw].color_mode = COLOR_MODE_AUXILIARY;
     n[iw].auxiliary_threshold[n[iw].auxiliary_idx][0] = 0.00376;
     n[iw].auxiliary_thresholds_rigid = 1;
@@ -4227,7 +4238,7 @@ static struct aec atomeye_commands[] = {
     {AEC_EP(aux_property_coloring, 29), "29", NULL},
     {AEC_EP(aux_property_coloring, 30), "30", NULL},
     {AEC_EP(aux_property_coloring, 31), "31", NULL},
-    {"shear_strain_coloring",     proc_aux_property_coloring, "48", NULL},
+    {AEC_NP(shear_strain_coloring), NULL, NULL},
     {AEC_NP(central_symmetry_coloring), NULL, NULL},
     {AEC_EP(aux_property_coloring,  a), "10", NULL}, /* obsolete */
     {AEC_EP(aux_property_coloring,  b), "11", NULL}, /* obsolete */
@@ -5710,11 +5721,7 @@ int atomeyelib_init(int argc, char *argv[], Atomeyelib_atoms *data)
     if (!cui_enabled || IS_MANAGER) {
 #endif
     print_coordination_histogram(); cr();
-    if (guess_to_be_PBC)
-    {
-        S3PR("avg. M = %M\n ", avg_M);
-        printf ("avg. microscopic shear strain = %g\n", avg_shear_strain);
-    }
+    print_shear_strain_summary();
 #ifdef USE_CUI
     }
 #endif
@@ -5727,8 +5734,8 @@ int atomeyelib_init(int argc, char *argv[], Atomeyelib_atoms *data)
 #endif
     /* pmemusage(); */
     Config_to_3D_Balls (DEFAULT_ATOM_R_RATIO);
-    /* pmemusage(); */
-    Config_to_3D_Bonds (DEFAULT_BOND_RADIUS);
+    /* (the bonds are made by Config_to_3D_Bonds_after_load(), when the */
+    /* first window starts)                                             */
 #ifdef USE_CUI
     if (cui_enabled && IS_MANAGER) {
         timing[3] = cui_wtime() - timing[0];

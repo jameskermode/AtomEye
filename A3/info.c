@@ -47,6 +47,38 @@ void print_coordination_histogram()
 } /* end print_coordination_histogram() */
 
 
+/* The average strain, once it has been worked out */
+void print_shear_strain_summary()
+{
+    extern bool guess_to_be_PBC;
+    if (!geolist[GEO_SHEAR_STRAIN].has_evaluated || !guess_to_be_PBC) return;
+    S3PR("avg. M = %M\n ", avg_M);
+    printf ("avg. microscopic shear strain = %g\n", avg_shear_strain);
+    return;
+} /* end print_shear_strain_summary() */
+
+
+/* Work out a measure that has not been yet, for this configuration and */
+/* those loaded after it; TRUE if it had to be. Every window gets its   */
+/* range as the thresholds, as when it was worked out at load.          */
+bool geo_require (int iw, int k)
+{
+    int i;
+    if (geolist[k].has_evaluated) return (FALSE);
+    geo_set_should_evaluate_flag (k);
+    evaluate_geo_measures();
+    for (i=0; i<AX_MAXWIN; i++)
+        if ( (i == iw) || !n[i].auxiliary_thresholds_rigid ||
+             (n[i].auxiliary_threshold[CONFIG_MAX_AUXILIARY+k][0] ==
+              n[i].auxiliary_threshold[CONFIG_MAX_AUXILIARY+k][1]) )
+            reset_auxiliary_threshold (i, CONFIG_MAX_AUXILIARY+k);
+    /* what a load prints when the strain is worked out there */
+    if ((k == GEO_SHEAR_STRAIN) && !n[iw].suppress_printout)
+        print_shear_strain_summary();
+    return (TRUE);
+} /* end geo_require() */
+
+
 /* print info about atom "i" */
 bool print_atom (int iw, int i)
 {
@@ -55,6 +87,8 @@ bool print_atom (int iw, int i)
     char keycode[3][3]={{'a','b','c'},{'d','e','f'},{'g','h','i'}};
 
     if (n[iw].suppress_printout) return(FALSE);
+    /* its shear strain is printed: work it out if it has not been */
+    geo_require (iw, GEO_SHEAR_STRAIN);
     printf ("\n%d atom (0-%d): %d/%s, s=[%g %g %g],\n"
             "x=[%g %g %g] A, coordination number = %d,\n",
             i, np-1, tp[i],

@@ -276,6 +276,9 @@ bool xtal_origin_zero (int iw);
 
 /* info.c: */
 void print_coordination_histogram();
+void print_shear_strain_summary();
+bool geo_require (int iw, int k);
+void evaluate_coordination();
 bool print_atom (int iw, int i);
 bool find_atom (int iw);
 bool print_bond (int iw, int k);

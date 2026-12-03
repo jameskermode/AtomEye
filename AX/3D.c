@@ -9,6 +9,9 @@
 /********************************************/
 
 #include "AX.h"
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 /***************/
 /* 3D Renderer */
@@ -2783,7 +2786,7 @@ static int AX_3D_box_hidden
     if (i1 > AX_size[iw].width-1) i1 = AX_size[iw].width-1;
     j1 = (int)floor(ymax) + 1;
     if (j1 > AX_size[iw].height-1) j1 = AX_size[iw].height-1;
-    if (i1 < i0) return (1);
+    if ((i1 < i0) || (j1 < j0)) return (1);
     for (j=j0; j<=j1; j++)
     {
         z = AX_zmap[iw] + AX_OFF(iw,i0,j);
@@ -2809,6 +2812,310 @@ static int AX_3D_polygon_hidden (int iw, AX_Polygon *p, double znear)
     }
     return (AX_3D_box_hidden (iw, xmin, xmax, ymin, ymax, znear));
 } /* end AX_3D_polygon_hidden() */
+
+
+/* What is needed to draw one cylinder, in power, and twice its depth */
+/* in vz; 0 if none of it can show: it is switched off or filtered    */
+/* out, the viewpoint is in it, it is off the window or too small, or */
+/* what is in the z-buffer already hides it. Nothing but power and vz */
+/* is written to, so this can be done for many cylinders at once.     */
+static int AX_3D_Cylinder_Zdet
+(int iw, AX_3D_Cylinder *cylinder, int fp_activated, int *activated,
+ AX_3D_Cylinder_Power *power, AX_Float *vz)
+{
+    register double tmp;
+    int j, m;
+    double x1[4], radius2, UU[3],VV[3], xx[3], X0[4],X1[4], A,B,c;
+    /* invisibility flag */
+    if (cylinder->radius <= 0) return (0);
+    if (fp_activated)
+    {
+        AX_V3addmul (cylinder->x0, cylinder->axis[3],
+                     cylinder->axis, x1);
+        for (j=0; j<AX_3D_MAX_FILTER_PLANE; j++)
+            if ( activated[j] )
+                if ( ( AX_V3DOT(AX_3D[iw].fp[j].dx, cylinder->x0) >
+                       AX_3D[iw].fp[j].d0-AX_TINY ) ||
+                     ( AX_V3DOT(AX_3D[iw].fp[j].dx, x1) >
+                       AX_3D[iw].fp[j].d0-AX_TINY ) )
+                    break;
+        if (j<AX_3D_MAX_FILTER_PLANE) return (0); /* invisibility flag */
+    }
+    AX_V3sub (cylinder->x0, AX_3D[iw].x, power->dx);
+    A = AX_V3DOT (power->dx, cylinder->axis);
+    AX_V3submul (power->dx, A, cylinder->axis, power->y0);
+    tmp = AX_V3LENGTH2 (power->y0);
+    radius2 = SQUARE (cylinder->radius);
+    if (tmp <= radius2 * (1+AX_3D_CYLINDER_REIL))
+    {
+        return (0); /* invisible, or the viewpoint is in it */
+    }
+    /* Convert to viewport frame */
+    AX_M3mulV3 (AX_3D[iw].V, power->dx, power->y0);
+    AX_M3mulV3 (AX_3D[iw].V, cylinder->axis, power->U);
+    AX_V3addmul (power->y0, cylinder->axis[3], power->U, x1);
+    if ( (power->y0[2] <= 0) || (power->y0[2] > AX_3D[iw].zcut) ||
+         (x1[2] <= 0) || (x1[2] > AX_3D[iw].zcut) )
+    { /* intercepted by the z=0 plane */
+        if ((power->y0[2] <= 0) && (x1[2] <= 0)) return (0);
+        else if ( (power->y0[2] <= 0) && (x1[2] > 0) )
+        {
+            tmp = AX_3D_CYLINDER_VEIL * x1[2] - power->y0[2];
+            power->y0[0] += tmp * (x1[0] - power->y0[0]) /
+                (x1[2] - power->y0[2]);
+            power->y0[1] += tmp * (x1[1] - power->y0[1]) /
+                (x1[2] - power->y0[2]);
+            power->y0[2] = AX_3D_CYLINDER_VEIL * x1[2];
+        }
+        else if ( (power->y0[2] > 0) && (x1[2] <= 0) )
+        {
+            tmp = AX_3D_CYLINDER_VEIL * power->y0[2] - x1[2];
+            x1[0] += tmp * (power->y0[0] - x1[0]) /
+                (power->y0[2] - x1[2]);
+            x1[1] += tmp * (power->y0[1] - x1[1]) /
+                (power->y0[2] - x1[2]);
+            x1[2] = AX_3D_CYLINDER_VEIL * power->y0[2];
+        }
+        /* intercepted by the z=AX_3D[iw].zcut plane */
+        if ( (power->y0[2] > AX_3D[iw].zcut) &&
+             (x1[2] > AX_3D[iw].zcut) ) return (0);
+        else if ( (power->y0[2] > AX_3D[iw].zcut) &&
+                  (x1[2] <= AX_3D[iw].zcut) )
+        {
+            tmp = AX_3D[iw].zcut - power->y0[2];
+            power->y0[0] += tmp * (x1[0] - power->y0[0]) /
+                (x1[2] - power->y0[2]);
+            power->y0[1] += tmp * (x1[1] - power->y0[1]) /
+                (x1[2] - power->y0[2]);
+            power->y0[2] = AX_3D[iw].zcut;
+        }
+        else if ( (power->y0[2] <= AX_3D[iw].zcut) &&
+                  (x1[2] > AX_3D[iw].zcut) )
+        {
+            tmp = AX_3D[iw].zcut - x1[2];
+            x1[0] += tmp * (power->y0[0] - x1[0]) /
+                (power->y0[2] - x1[2]);
+            x1[1] += tmp * (power->y0[1] - x1[1]) /
+                (power->y0[2] - x1[2]);
+            x1[2] = AX_3D[iw].zcut;
+        }
+        power->U[3] = DISTANCE( x1[0] - power->y0[0],
+                                x1[1] - power->y0[1],
+                                x1[2] - power->y0[2] );
+    }
+    else power->U[3] = cylinder->axis[3];
+    /* both centers are at front and we are not in the cylinder */
+    X0[0] = AX_3D[iw].k * power->y0[0] / power->y0[2];
+    X0[1] = AX_3D[iw].k * power->y0[1] / power->y0[2];
+    X1[0] = AX_3D[iw].k * x1[0] / x1[2];
+    X1[1] = AX_3D[iw].k * x1[1] / x1[2];
+    if ( radius2 * AX_3D[iw].k/power->y0[2] * AX_3D[iw].k/x1[2] *
+         (SQUARE(X1[0]-X0[0])+SQUARE(X1[1]-X0[1])) <
+         AX_3D_CYLINDERS_MINAREA2 ) return (0);
+    /* Hidden already? A point of the cylinder is within its    */
+    /* radius r of a point (x,y,z) of the axis, and so on the   */
+    /* window within k*r/(z-r)*(1+|X|/k) of where that point    */
+    /* is, X=k*x/z: with the least z and the most |X| of the    */
+    /* two ends, that is a box around them which holds it all.  */
+    tmp = MIN(power->y0[2], x1[2]);
+    if (tmp > 1.01 * cylinder->radius)
+    {
+        A = AX_3D[iw].k * cylinder->radius / (tmp - cylinder->radius);
+        B = A * (1 + MAX(fabs(X0[1]),fabs(X1[1])) / AX_3D[iw].k);
+        A = A * (1 + MAX(fabs(X0[0]),fabs(X1[0])) / AX_3D[iw].k);
+        if ( AX_3D_box_hidden
+             (iw, AX_3D[iw].wx + MIN(X0[0],X1[0]) - A,
+              AX_3D[iw].wx + MAX(X0[0],X1[0]) + A,
+              AX_3D[iw].wy + MIN(X0[1],X1[1]) - B,
+              AX_3D[iw].wy + MAX(X0[1],X1[1]) + B,
+              tmp - cylinder->radius) ) return (0);
+    }
+    tmp = AX_V3LENGTH2(power->y0);
+    power->dx[0] = -AX_V3DOT(power->U, power->y0);
+    power->dx[1] = tmp - power->dx[0]*power->dx[0] - radius2;
+    power->dx[2] = AX_3D[iw].k * AX_3D[iw].k;
+    /* generate perpendicular wheels */
+    AX_V3CROSS (power->U, x1, UU);
+    tmp = cylinder->radius / AX_V3LENGTH(UU);
+    AX_V3MUL (tmp, UU);
+    AX_V3CROSS (power->U, UU, VV);
+    /* scan sequence */
+    ENSURE (X0[0], X1[0], tmp);
+    ENSURE (X0[1], X1[1], tmp);
+    if ( X1[0]-X0[0] >= X1[1]-X0[1] )
+    {
+        for (m=0; m<AX_3D_CYLINDER_MESH; m++)
+        {
+            xx[0] = power->y0[0] + (table[2*m]*UU[0] +
+                                    table[2*m+1]*VV[0]);
+            xx[1] = power->y0[1] + (table[2*m]*UU[1] +
+                                    table[2*m+1]*VV[1]);
+            xx[2] = power->y0[2] + (table[2*m]*UU[2] +
+                                    table[2*m+1]*VV[2]);
+            if (xx[2] > 0)
+            {
+                tmp = AX_3D[iw].k * xx[0] / xx[2];
+                if (tmp > X1[0]) X1[0] = tmp;
+                else if (tmp < X0[0]) X0[0] = tmp;
+            }
+            xx[0] = x1[0] + (table[2*m]*UU[0] + table[2*m+1]*VV[0]);
+            xx[1] = x1[1] + (table[2*m]*UU[1] + table[2*m+1]*VV[1]);
+            xx[2] = x1[2] + (table[2*m]*UU[2] + table[2*m+1]*VV[2]);
+            if (xx[2] > 0)
+            {
+                tmp = AX_3D[iw].k * xx[0] / xx[2];
+                if (tmp > X1[0]) X1[0] = tmp;
+                else if (tmp < X0[0]) X0[0] = tmp;
+            }
+        }
+        if (X0[0] < -AX_3D[iw].wx) X0[0] = -AX_3D[iw].wx;
+        if (X1[0] > AX_size[iw].width-AX_3D[iw].wx)
+            X1[0] = AX_size[iw].width-AX_3D[iw].wx;
+        /* to get the y-limits */
+        X0[2] = power->U[0]*X0[0]/AX_3D[iw].k+power->U[2];
+        X0[3] = -power->y0[0]*X0[0]/AX_3D[iw].k-
+            power->y0[2]-power->dx[0]*X0[2];
+        A = (SQUARE(power->y0[1]+power->dx[0]*power->U[1])-
+             (1-power->U[1]*power->U[1])*power->dx[1])
+            / power->dx[2];
+        B = (X0[3]*(-power->y0[1]-power->dx[0]*power->U[1])+
+             X0[2]*power->U[1]*power->dx[1]) / AX_3D[iw].k;
+        c = X0[3]*X0[3] - (X0[0]*X0[0]/power->dx[2]+1-X0[2]*X0[2])
+            *(power->dx[1]);
+        AX_SOLVE_QUADRATIC(A,B,c,tmp,X0[2],X0[3]);
+        X1[2] = power->U[0]*X1[0]/AX_3D[iw].k+power->U[2];
+        X1[3] = -power->y0[0]*X1[0]/AX_3D[iw].k-power->y0[2]-
+            power->dx[0]*X1[2];
+        A = (SQUARE(power->y0[1]+power->dx[0]*power->U[1])-
+             (1-power->U[1]*power->U[1])*power->dx[1])
+            / power->dx[2];
+        B = (X1[3]*(-power->y0[1]-power->dx[0]*power->U[1])+
+             X1[2]*power->U[1]*power->dx[1]) / AX_3D[iw].k;
+        c = X1[3]*X1[3] - (X1[0]*X1[0]/power->dx[2]+1-X1[2]*X1[2])
+            *(power->dx[1]);
+        AX_SOLVE_QUADRATIC(A,B,c,tmp,X1[2],X1[3]);
+        power->p->nVertex = 4;
+        power->p->Vertex[0].x = power->p->Vertex[1].x =
+            AX_3D[iw].wx + X0[0];
+        power->p->Vertex[0].y = AX_3D[iw].wy + X0[2];
+        power->p->Vertex[1].y = AX_3D[iw].wy + X0[3]; 
+        power->p->Vertex[2].x = power->p->Vertex[3].x =
+            AX_3D[iw].wx + X1[0];
+        power->p->Vertex[2].y = AX_3D[iw].wy + X1[3];
+        power->p->Vertex[3].y = AX_3D[iw].wy + X1[2];
+    }
+    else  /* X1[0]-X0[0] < X1[1]-X0[1] */
+    {
+        for (m=0; m<AX_3D_CYLINDER_MESH; m++)
+        {
+            xx[0] = power->y0[0] + (table[2*m]*UU[0] +
+                                    table[2*m+1]*VV[0]);
+            xx[1] = power->y0[1] + (table[2*m]*UU[1] +
+                                    table[2*m+1]*VV[1]);
+            xx[2] = power->y0[2] + (table[2*m]*UU[2] +
+                                    table[2*m+1]*VV[2]);
+            if (xx[2] > 0)
+            {
+                tmp = AX_3D[iw].k * xx[1] / xx[2];
+                if (tmp > X1[1]) X1[1] = tmp;
+                else if (tmp < X0[1]) X0[1] = tmp;
+            }
+            xx[0] = x1[0] + (table[2*m]*UU[0] + table[2*m+1]*VV[0]);
+            xx[1] = x1[1] + (table[2*m]*UU[1] + table[2*m+1]*VV[1]);
+            xx[2] = x1[2] + (table[2*m]*UU[2] + table[2*m+1]*VV[2]);
+            if (xx[2] > 0)
+            {
+                tmp = AX_3D[iw].k * xx[1] / xx[2];
+                if (tmp > X1[1]) X1[1] = tmp;
+                else if (tmp < X0[1]) X0[1] = tmp;
+            }
+        }
+        if (X0[1] < -AX_3D[iw].wy) X0[1] = -AX_3D[iw].wy;
+        if (X1[1] > AX_size[iw].height-AX_3D[iw].wy)
+            X1[1] = AX_size[iw].height-AX_3D[iw].wy;
+        /* to get the y-limits */
+        X0[2] = power->U[1]*X0[1]/AX_3D[iw].k+power->U[2];
+        X0[3] = -power->y0[1]*X0[1]/AX_3D[iw].k-
+            power->y0[2]-power->dx[0]*X0[2];
+        A = (SQUARE(power->y0[0]+power->dx[0]*power->U[0])-
+             (1-power->U[0]*power->U[0])*power->dx[1])
+            / power->dx[2];
+        B = (X0[3]*(-power->y0[0]-power->dx[0]*power->U[0])+
+             X0[2]*power->U[0]*power->dx[1]) / AX_3D[iw].k;
+        c = X0[3]*X0[3] - (X0[1]*X0[1]/power->dx[2]+1-X0[2]*X0[2])
+            *(power->dx[1]);
+        AX_SOLVE_QUADRATIC(A,B,c,tmp,X0[2],X0[3]);
+        X1[2] = power->U[1]*X1[1]/AX_3D[iw].k+power->U[2];
+        X1[3] = -power->y0[1]*X1[1]/AX_3D[iw].k-
+            power->y0[2]-power->dx[0]*X1[2];
+        A = (SQUARE(power->y0[0]+power->dx[0]*power->U[0])-
+             (1-power->U[0]*power->U[0])*power->dx[1]) /
+            power->dx[2];
+        B = (X1[3]*(-power->y0[0]-power->dx[0]*power->U[0])+
+             X1[2]*power->U[0]*power->dx[1]) / AX_3D[iw].k;
+        c = X1[3]*X1[3] - (X1[1]*X1[1]/power->dx[2]+1-X1[2]*X1[2])
+            *(power->dx[1]);
+        AX_SOLVE_QUADRATIC(A,B,c,tmp,X1[2],X1[3]);
+        power->p->nVertex = 4;
+        power->p->Vertex[1].y = power->p->Vertex[0].y =
+            AX_3D[iw].wy + X0[1];
+        power->p->Vertex[0].x = AX_3D[iw].wx + X0[2];
+        power->p->Vertex[1].x = AX_3D[iw].wx + X0[3]; 
+        power->p->Vertex[2].y = power->p->Vertex[3].y =
+            AX_3D[iw].wy + X1[1];
+        power->p->Vertex[2].x = AX_3D[iw].wx + X1[3];
+        power->p->Vertex[3].x = AX_3D[iw].wx + X1[2];
+    }
+    AX_SH_PolygonWindowClip (power->p, AX_size[iw].width,
+                             AX_size[iw].height, power->p);
+    if ( (power->p->nVertex < 3) ||
+         AX_3D_polygon_hidden
+         (iw, power->p, MIN(power->y0[2],x1[2]) - cylinder->radius) )
+        return (0);
+    *vz = power->y0[2] + x1[2];
+    return (1);
+} /* end AX_3D_Cylinder_Zdet() */
+
+
+/* Cylinders that start at the same point come one after another (the  */
+/* bonds of an atom). Those from cylinder k on are counted, to *end,    */
+/* and if there are a few, one question settles them all: every point   */
+/* of them is within the longest length plus the largest radius of that */
+/* point, and if the z-buffer hides a sphere of that size, it hides     */
+/* them. Returns whether it does.                                       */
+#define AX_3D_CYLINDERS_GROUP_MIN 3
+static int AX_3D_Cylinders_group_hidden
+(int iw, AX_3D_Cylinders *C, int k, int *end)
+{
+    register AX_3D_Cylinder *c0 = C->CYLINDER + k, *c;
+    double R = 0, r = 0, dx[3], z, X, Y, A;
+    int e;
+    for (e=k; e<C->n_cylinders; e++)
+    {
+        c = C->CYLINDER + e;
+        if ( (c->x0[0] != c0->x0[0]) || (c->x0[1] != c0->x0[1]) ||
+             (c->x0[2] != c0->x0[2]) ) break;
+        if (c->radius <= 0) continue;
+        if (c->axis[3] > R) R = c->axis[3];
+        if (c->radius > r) r = c->radius;
+    }
+    *end = e;
+    if ((e - k < AX_3D_CYLINDERS_GROUP_MIN) || (r <= 0)) return (0);
+    R += r;
+    AX_V3sub (c0->x0, AX_3D[iw].x, dx);
+    z = AX_V3DOT (AX_3D[iw].V[2], dx);
+    if (z <= 1.01 * R) return (0);
+    X = AX_3D[iw].k * AX_V3DOT (AX_3D[iw].V[0], dx) / z;
+    Y = AX_3D[iw].k * AX_V3DOT (AX_3D[iw].V[1], dx) / z;
+    A = AX_3D[iw].k * R / (z - R);
+    return ( AX_3D_box_hidden
+             (iw,
+              AX_3D[iw].wx + X - A * (1 + fabs(X) / AX_3D[iw].k),
+              AX_3D[iw].wx + X + A * (1 + fabs(X) / AX_3D[iw].k),
+              AX_3D[iw].wy + Y - A * (1 + fabs(Y) / AX_3D[iw].k),
+              AX_3D[iw].wy + Y + A * (1 + fabs(Y) / AX_3D[iw].k),
+              z - R) );
+} /* end AX_3D_Cylinders_group_hidden() */
 
 
 /* The first cylinder that is shown and has the viewpoint in it, or -1; */
@@ -2849,13 +3156,13 @@ static int AX_3D_Cylinders_holding_viewpoint
 /* If the atoms are already in the z-buffer (AX_3D_Balls_Zpaper() before */
 /* this), the cylinders wholly behind them are dropped here.             */
 #define AX_3D_CYLINDERS_MAX_EJECTIONS 100
+#define AX_3D_CYLINDERS_OMP_MIN 20000
 void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
 {
     register AX_3D_Cylinder *cylinder;
     register AX_3D_Cylinder_Power *power;
     register double tmp=0;
     int i, m;
-    double x1[4], radius2, UU[3],VV[3], xx[3], X0[4],X1[4], A,B,c;
     int j, fp_activated, activated[AX_3D_MAX_FILTER_PLANE];
     double x_old[3], dx[3], y0[3];
     MALLOC (AX_3D_Cylinders_Zdet, C->power, C->n_cylinders,
@@ -2900,262 +3207,64 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
         AX_V3SUBMUL(AX_3D[iw].x, tmp, y0);
     }
     power = C->power;
+#ifdef _OPENMP
+    if ( (C->n_cylinders >= AX_3D_CYLINDERS_OMP_MIN) &&
+         (omp_get_max_threads() > 1) )
     {
-        for (i=0; i<C->n_cylinders; i++)
+        /* Which of them show is found on all the threads, each with a  */
+        /* cylinder's worth of scratch space; those few are then worked */
+        /* out again, in order, where they are kept.                    */
+        char *shows;
+        MALLOC (AX_3D_Cylinders_Zdet, shows, C->n_cylinders, char);
+#pragma omp parallel
         {
-            cylinder = C->CYLINDER + i;
-            /* invisibility flag */
-            if (cylinder->radius <= 0) continue;
-            if (fp_activated)
+            AX_3D_Cylinder_Power scratch;
+            AX_Float vz;
+            int k, group_start = 0, group_end = 0, group_hidden = 0;
+#pragma omp for schedule(dynamic,4096)
+            for (k=0; k<C->n_cylinders; k++)
             {
-                AX_V3addmul (cylinder->x0, cylinder->axis[3],
-                             cylinder->axis, x1);
-                for (j=0; j<AX_3D_MAX_FILTER_PLANE; j++)
-                    if ( activated[j] )
-                        if ( ( AX_V3DOT(AX_3D[iw].fp[j].dx, cylinder->x0) >
-                               AX_3D[iw].fp[j].d0-AX_TINY ) ||
-                             ( AX_V3DOT(AX_3D[iw].fp[j].dx, x1) >
-                               AX_3D[iw].fp[j].d0-AX_TINY ) )
-                            break;
-                if (j<AX_3D_MAX_FILTER_PLANE) continue; /* invisibility flag */
-            }
-            AX_V3sub (cylinder->x0, AX_3D[iw].x, power->dx);
-            A = AX_V3DOT (power->dx, cylinder->axis);
-            AX_V3submul (power->dx, A, cylinder->axis, power->y0);
-            tmp = AX_V3LENGTH2 (power->y0);
-            radius2 = SQUARE (cylinder->radius);
-            if (tmp <= radius2 * (1+AX_3D_CYLINDER_REIL))
-            {
-                continue; /* invisible, or the viewpoint is in it */
-            }
-            /* Convert to viewport frame */
-            AX_M3mulV3 (AX_3D[iw].V, power->dx, power->y0);
-            AX_M3mulV3 (AX_3D[iw].V, cylinder->axis, power->U);
-            AX_V3addmul (power->y0, cylinder->axis[3], power->U, x1);
-            if ( (power->y0[2] <= 0) || (power->y0[2] > AX_3D[iw].zcut) ||
-                 (x1[2] <= 0) || (x1[2] > AX_3D[iw].zcut) )
-            { /* intercepted by the z=0 plane */
-                if ((power->y0[2] <= 0) && (x1[2] <= 0)) continue;
-                else if ( (power->y0[2] <= 0) && (x1[2] > 0) )
+                /* (the first of a group, or of this thread's share) */
+                if ((k >= group_end) || (k < group_start))
                 {
-                    tmp = AX_3D_CYLINDER_VEIL * x1[2] - power->y0[2];
-                    power->y0[0] += tmp * (x1[0] - power->y0[0]) /
-                        (x1[2] - power->y0[2]);
-                    power->y0[1] += tmp * (x1[1] - power->y0[1]) /
-                        (x1[2] - power->y0[2]);
-                    power->y0[2] = AX_3D_CYLINDER_VEIL * x1[2];
+                    group_start = k;
+                    group_hidden = AX_3D_Cylinders_group_hidden
+                        (iw, C, k, &group_end);
                 }
-                else if ( (power->y0[2] > 0) && (x1[2] <= 0) )
-                {
-                    tmp = AX_3D_CYLINDER_VEIL * power->y0[2] - x1[2];
-                    x1[0] += tmp * (power->y0[0] - x1[0]) /
-                        (power->y0[2] - x1[2]);
-                    x1[1] += tmp * (power->y0[1] - x1[1]) /
-                        (power->y0[2] - x1[2]);
-                    x1[2] = AX_3D_CYLINDER_VEIL * power->y0[2];
-                }
-                /* intercepted by the z=AX_3D[iw].zcut plane */
-                if ( (power->y0[2] > AX_3D[iw].zcut) &&
-                     (x1[2] > AX_3D[iw].zcut) ) continue;
-                else if ( (power->y0[2] > AX_3D[iw].zcut) &&
-                          (x1[2] <= AX_3D[iw].zcut) )
-                {
-                    tmp = AX_3D[iw].zcut - power->y0[2];
-                    power->y0[0] += tmp * (x1[0] - power->y0[0]) /
-                        (x1[2] - power->y0[2]);
-                    power->y0[1] += tmp * (x1[1] - power->y0[1]) /
-                        (x1[2] - power->y0[2]);
-                    power->y0[2] = AX_3D[iw].zcut;
-                }
-                else if ( (power->y0[2] <= AX_3D[iw].zcut) &&
-                          (x1[2] > AX_3D[iw].zcut) )
-                {
-                    tmp = AX_3D[iw].zcut - x1[2];
-                    x1[0] += tmp * (power->y0[0] - x1[0]) /
-                        (power->y0[2] - x1[2]);
-                    x1[1] += tmp * (power->y0[1] - x1[1]) /
-                        (power->y0[2] - x1[2]);
-                    x1[2] = AX_3D[iw].zcut;
-                }
-                power->U[3] = DISTANCE( x1[0] - power->y0[0],
-                                        x1[1] - power->y0[1],
-                                        x1[2] - power->y0[2] );
-            }
-            else power->U[3] = cylinder->axis[3];
-            /* both centers are at front and we are not in the cylinder */
-            X0[0] = AX_3D[iw].k * power->y0[0] / power->y0[2];
-            X0[1] = AX_3D[iw].k * power->y0[1] / power->y0[2];
-            X1[0] = AX_3D[iw].k * x1[0] / x1[2];
-            X1[1] = AX_3D[iw].k * x1[1] / x1[2];
-            if ( radius2 * AX_3D[iw].k/power->y0[2] * AX_3D[iw].k/x1[2] *
-                 (SQUARE(X1[0]-X0[0])+SQUARE(X1[1]-X0[1])) <
-                 AX_3D_CYLINDERS_MINAREA2 ) continue;
-            /* Hidden already? A point of the cylinder is within its    */
-            /* radius r of a point (x,y,z) of the axis, and so on the   */
-            /* window within k*r/(z-r)*(1+|X|/k) of where that point    */
-            /* is, X=k*x/z: with the least z and the most |X| of the    */
-            /* two ends, that is a box around them which holds it all.  */
-            tmp = MIN(power->y0[2], x1[2]);
-            if (tmp > 1.01 * cylinder->radius)
-            {
-                A = AX_3D[iw].k * cylinder->radius / (tmp - cylinder->radius);
-                B = A * (1 + MAX(fabs(X0[1]),fabs(X1[1])) / AX_3D[iw].k);
-                A = A * (1 + MAX(fabs(X0[0]),fabs(X1[0])) / AX_3D[iw].k);
-                if ( AX_3D_box_hidden
-                     (iw, AX_3D[iw].wx + MIN(X0[0],X1[0]) - A,
-                      AX_3D[iw].wx + MAX(X0[0],X1[0]) + A,
-                      AX_3D[iw].wy + MIN(X0[1],X1[1]) - B,
-                      AX_3D[iw].wy + MAX(X0[1],X1[1]) + B,
-                      tmp - cylinder->radius) ) continue;
-            }
-            tmp = AX_V3LENGTH2(power->y0);
-            power->dx[0] = -AX_V3DOT(power->U, power->y0);
-            power->dx[1] = tmp - power->dx[0]*power->dx[0] - radius2;
-            power->dx[2] = AX_3D[iw].k * AX_3D[iw].k;
-            /* generate perpendicular wheels */
-            AX_V3CROSS (power->U, x1, UU);
-            tmp = cylinder->radius / AX_V3LENGTH(UU);
-            AX_V3MUL (tmp, UU);
-            AX_V3CROSS (power->U, UU, VV);
-            /* scan sequence */
-            ENSURE (X0[0], X1[0], tmp);
-            ENSURE (X0[1], X1[1], tmp);
-            if ( X1[0]-X0[0] >= X1[1]-X0[1] )
-            {
-                for (m=0; m<AX_3D_CYLINDER_MESH; m++)
-                {
-                    xx[0] = power->y0[0] + (table[2*m]*UU[0] +
-                                            table[2*m+1]*VV[0]);
-                    xx[1] = power->y0[1] + (table[2*m]*UU[1] +
-                                            table[2*m+1]*VV[1]);
-                    xx[2] = power->y0[2] + (table[2*m]*UU[2] +
-                                            table[2*m+1]*VV[2]);
-                    if (xx[2] > 0)
-                    {
-                        tmp = AX_3D[iw].k * xx[0] / xx[2];
-                        if (tmp > X1[0]) X1[0] = tmp;
-                        else if (tmp < X0[0]) X0[0] = tmp;
-                    }
-                    xx[0] = x1[0] + (table[2*m]*UU[0] + table[2*m+1]*VV[0]);
-                    xx[1] = x1[1] + (table[2*m]*UU[1] + table[2*m+1]*VV[1]);
-                    xx[2] = x1[2] + (table[2*m]*UU[2] + table[2*m+1]*VV[2]);
-                    if (xx[2] > 0)
-                    {
-                        tmp = AX_3D[iw].k * xx[0] / xx[2];
-                        if (tmp > X1[0]) X1[0] = tmp;
-                        else if (tmp < X0[0]) X0[0] = tmp;
-                    }
-                }
-                if (X0[0] < -AX_3D[iw].wx) X0[0] = -AX_3D[iw].wx;
-                if (X1[0] > AX_size[iw].width-AX_3D[iw].wx)
-                    X1[0] = AX_size[iw].width-AX_3D[iw].wx;
-                /* to get the y-limits */
-                X0[2] = power->U[0]*X0[0]/AX_3D[iw].k+power->U[2];
-                X0[3] = -power->y0[0]*X0[0]/AX_3D[iw].k-
-                    power->y0[2]-power->dx[0]*X0[2];
-                A = (SQUARE(power->y0[1]+power->dx[0]*power->U[1])-
-                     (1-power->U[1]*power->U[1])*power->dx[1])
-                    / power->dx[2];
-                B = (X0[3]*(-power->y0[1]-power->dx[0]*power->U[1])+
-                     X0[2]*power->U[1]*power->dx[1]) / AX_3D[iw].k;
-                c = X0[3]*X0[3] - (X0[0]*X0[0]/power->dx[2]+1-X0[2]*X0[2])
-                    *(power->dx[1]);
-                AX_SOLVE_QUADRATIC(A,B,c,tmp,X0[2],X0[3]);
-                X1[2] = power->U[0]*X1[0]/AX_3D[iw].k+power->U[2];
-                X1[3] = -power->y0[0]*X1[0]/AX_3D[iw].k-power->y0[2]-
-                    power->dx[0]*X1[2];
-                A = (SQUARE(power->y0[1]+power->dx[0]*power->U[1])-
-                     (1-power->U[1]*power->U[1])*power->dx[1])
-                    / power->dx[2];
-                B = (X1[3]*(-power->y0[1]-power->dx[0]*power->U[1])+
-                     X1[2]*power->U[1]*power->dx[1]) / AX_3D[iw].k;
-                c = X1[3]*X1[3] - (X1[0]*X1[0]/power->dx[2]+1-X1[2]*X1[2])
-                    *(power->dx[1]);
-                AX_SOLVE_QUADRATIC(A,B,c,tmp,X1[2],X1[3]);
-                power->p->nVertex = 4;
-                power->p->Vertex[0].x = power->p->Vertex[1].x =
-                    AX_3D[iw].wx + X0[0];
-                power->p->Vertex[0].y = AX_3D[iw].wy + X0[2];
-                power->p->Vertex[1].y = AX_3D[iw].wy + X0[3]; 
-                power->p->Vertex[2].x = power->p->Vertex[3].x =
-                    AX_3D[iw].wx + X1[0];
-                power->p->Vertex[2].y = AX_3D[iw].wy + X1[3];
-                power->p->Vertex[3].y = AX_3D[iw].wy + X1[2];
-            }
-            else  /* X1[0]-X0[0] < X1[1]-X0[1] */
-            {
-                for (m=0; m<AX_3D_CYLINDER_MESH; m++)
-                {
-                    xx[0] = power->y0[0] + (table[2*m]*UU[0] +
-                                            table[2*m+1]*VV[0]);
-                    xx[1] = power->y0[1] + (table[2*m]*UU[1] +
-                                            table[2*m+1]*VV[1]);
-                    xx[2] = power->y0[2] + (table[2*m]*UU[2] +
-                                            table[2*m+1]*VV[2]);
-                    if (xx[2] > 0)
-                    {
-                        tmp = AX_3D[iw].k * xx[1] / xx[2];
-                        if (tmp > X1[1]) X1[1] = tmp;
-                        else if (tmp < X0[1]) X0[1] = tmp;
-                    }
-                    xx[0] = x1[0] + (table[2*m]*UU[0] + table[2*m+1]*VV[0]);
-                    xx[1] = x1[1] + (table[2*m]*UU[1] + table[2*m+1]*VV[1]);
-                    xx[2] = x1[2] + (table[2*m]*UU[2] + table[2*m+1]*VV[2]);
-                    if (xx[2] > 0)
-                    {
-                        tmp = AX_3D[iw].k * xx[1] / xx[2];
-                        if (tmp > X1[1]) X1[1] = tmp;
-                        else if (tmp < X0[1]) X0[1] = tmp;
-                    }
-                }
-                if (X0[1] < -AX_3D[iw].wy) X0[1] = -AX_3D[iw].wy;
-                if (X1[1] > AX_size[iw].height-AX_3D[iw].wy)
-                    X1[1] = AX_size[iw].height-AX_3D[iw].wy;
-                /* to get the y-limits */
-                X0[2] = power->U[1]*X0[1]/AX_3D[iw].k+power->U[2];
-                X0[3] = -power->y0[1]*X0[1]/AX_3D[iw].k-
-                    power->y0[2]-power->dx[0]*X0[2];
-                A = (SQUARE(power->y0[0]+power->dx[0]*power->U[0])-
-                     (1-power->U[0]*power->U[0])*power->dx[1])
-                    / power->dx[2];
-                B = (X0[3]*(-power->y0[0]-power->dx[0]*power->U[0])+
-                     X0[2]*power->U[0]*power->dx[1]) / AX_3D[iw].k;
-                c = X0[3]*X0[3] - (X0[1]*X0[1]/power->dx[2]+1-X0[2]*X0[2])
-                    *(power->dx[1]);
-                AX_SOLVE_QUADRATIC(A,B,c,tmp,X0[2],X0[3]);
-                X1[2] = power->U[1]*X1[1]/AX_3D[iw].k+power->U[2];
-                X1[3] = -power->y0[1]*X1[1]/AX_3D[iw].k-
-                    power->y0[2]-power->dx[0]*X1[2];
-                A = (SQUARE(power->y0[0]+power->dx[0]*power->U[0])-
-                     (1-power->U[0]*power->U[0])*power->dx[1]) /
-                    power->dx[2];
-                B = (X1[3]*(-power->y0[0]-power->dx[0]*power->U[0])+
-                     X1[2]*power->U[0]*power->dx[1]) / AX_3D[iw].k;
-                c = X1[3]*X1[3] - (X1[1]*X1[1]/power->dx[2]+1-X1[2]*X1[2])
-                    *(power->dx[1]);
-                AX_SOLVE_QUADRATIC(A,B,c,tmp,X1[2],X1[3]);
-                power->p->nVertex = 4;
-                power->p->Vertex[1].y = power->p->Vertex[0].y =
-                    AX_3D[iw].wy + X0[1];
-                power->p->Vertex[0].x = AX_3D[iw].wx + X0[2];
-                power->p->Vertex[1].x = AX_3D[iw].wx + X0[3]; 
-                power->p->Vertex[2].y = power->p->Vertex[3].y =
-                    AX_3D[iw].wy + X1[1];
-                power->p->Vertex[2].x = AX_3D[iw].wx + X1[3];
-                power->p->Vertex[3].x = AX_3D[iw].wx + X1[2];
-            }
-            AX_SH_PolygonWindowClip (power->p, AX_size[iw].width,
-                                     AX_size[iw].height, power->p);
-            if ( (power->p->nVertex >= 3) &&
-                 !AX_3D_polygon_hidden
-                 (iw, power->p,
-                  MIN(power->y0[2],x1[2]) - cylinder->radius) )
-            {
-                C->cylinder[power-C->power] = cylinder;
-                C->vz[power-C->power] = power->y0[2] + x1[2];
-                power++;
+                shows[k] = !group_hidden && AX_3D_Cylinder_Zdet
+                    (iw, C->CYLINDER+k, fp_activated, activated,
+                     &scratch, &vz);
             }
         }
+        for (i=0; i<C->n_cylinders; i++)
+            if ( shows[i] &&
+                 AX_3D_Cylinder_Zdet
+                 (iw, C->CYLINDER+i, fp_activated, activated,
+                  power, C->vz+(power-C->power)) )
+            {
+                C->cylinder[power-C->power] = C->CYLINDER + i;
+                power++;
+            }
+        Free (shows);
+    }
+    else
+#endif
+    for (i=0; i<C->n_cylinders; i++)
+    {
+        if (AX_3D_Cylinders_group_hidden (iw, C, i, &j))
+        {
+            i = j - 1;
+            continue;
+        }
+        for (; i<j; i++)
+            if ( AX_3D_Cylinder_Zdet
+                 (iw, C->CYLINDER+i, fp_activated, activated,
+                  power, C->vz+(power-C->power)) )
+            {
+                C->cylinder[power-C->power] = C->CYLINDER + i;
+                power++;
+            }
+        i--;
     }
     C->n_power = power - C->power;
     REALLOC(AX_3D_Cylinders_Zdet, C->power, C->n_power, AX_3D_Cylinder_Power);
