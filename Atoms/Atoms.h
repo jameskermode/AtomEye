@@ -563,10 +563,24 @@ void Config_load_from_pdb (char *fname, FILE *info, Alib_Declare_Config);
   Config_load_from_pdb(fname,stdout,Config_Alib_to_Alib)
 
 /* possible auxiliary properties stored in CONFIG file: */
-extern int CONFIG_num_auxiliary;
-extern double *CONFIG_auxiliary[CONFIG_MAX_AUXILIARY];
-extern char CONFIG_auxiliary_name[CONFIG_MAX_AUXILIARY][TERMSIZE];
-extern char CONFIG_auxiliary_unit[CONFIG_MAX_AUXILIARY][TERMSIZE];
+/* They belong to a configuration as much as its coordinates do, but */
+/* are not among the arguments of Alib_Declare_Config: the readers    */
+/* put them in, and everything else finds them in, the set that       */
+/* CONFIG_aux points to. An application with more than one            */
+/* configuration keeps a set with each and points CONFIG_aux at the   */
+/* one being read or used.                                            */
+typedef struct
+{
+    int num;
+    double *data[CONFIG_MAX_AUXILIARY];
+    char name[CONFIG_MAX_AUXILIARY][TERMSIZE];
+    char unit[CONFIG_MAX_AUXILIARY][TERMSIZE];
+} ConfigAuxiliary;
+extern ConfigAuxiliary *CONFIG_aux;
+#define CONFIG_num_auxiliary  (CONFIG_aux->num)
+#define CONFIG_auxiliary      (CONFIG_aux->data)
+#define CONFIG_auxiliary_name (CONFIG_aux->name)
+#define CONFIG_auxiliary_unit (CONFIG_aux->unit)
 
 /* Free all auxiliary properties */
 void Config_free_auxiliary();

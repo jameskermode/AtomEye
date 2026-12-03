@@ -1096,6 +1096,7 @@ int main (int argc, char *argv[])
     char command[512], *TTYname;
 #endif
 
+    frame_show (frame);
     putenv("XLIB_SKIP_ARGB_VISUALS=1");
 
     memcpy(CoordColor, ATOM_COORDINATION_COLOR,

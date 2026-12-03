@@ -2355,10 +2355,8 @@ int main (int argc, char *argv[])
 
 
 /* possible auxiliary properties stored in CONFIG file: */
-int CONFIG_num_auxiliary = 0;
-double *CONFIG_auxiliary[CONFIG_MAX_AUXILIARY] = {0};
-char CONFIG_auxiliary_name[CONFIG_MAX_AUXILIARY][TERMSIZE] = {{0}};
-char CONFIG_auxiliary_unit[CONFIG_MAX_AUXILIARY][TERMSIZE] = {{0}};
+static ConfigAuxiliary CONFIG_aux_own = {0};
+ConfigAuxiliary *CONFIG_aux = &CONFIG_aux_own;
 
 /* Free all auxiliary properties */
 void Config_free_auxiliary()
