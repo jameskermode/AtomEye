@@ -48,7 +48,7 @@ static void build_settings
 
 /* The atoms, cell and properties of a frame are in place: work out all  */
 /* that follows from them and does not depend on a window. That is the   */
-/* chemical species, the neighbour list with the cutoffs patched so away, */
+/* chemical species, the neighbour list with the cutoffs patched so far, */
 /* the cell's inverse, volume and centre, and the coordination numbers   */
 /* (with the other geometric measures, once they have been asked for).   */
 /* Nothing is used but the frame and the settings, and nothing printed   */
@@ -162,7 +162,7 @@ static struct
     Kept *frame;
     int n, n_alloc;
     size_t bytes, budget, last_bytes;
-    long long here;          /* the frame on show: the away ones go first */
+    long long here;          /* the frame on show: the far ones go first */
     long long want[KEPT_AHEAD_MAX];  /* to build, nearest first */
     int n_want;
     long long building;      /* what the thread is on, or -1 */
