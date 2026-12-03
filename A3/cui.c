@@ -1241,6 +1241,8 @@ static bool proc_new(int iw, char *instr, char **outstr)
     viewer_window_starting();
     pthread_create(&tid, NULL,  (void *(*)(void *)) thread_start,
                                 (void *)(&(n[iw].mitosis)));
+    /* nobody waits for a window's thread to end */
+    pthread_detach (tid);
     /* until the window is there, so that the next command finds it */
     viewer_window_wait();
     return FALSE;
@@ -5824,6 +5826,8 @@ int atomeyelib_open_window(int mod_id, int copy)
   pthread_create (&tid, &attr, (void *(*)(void *))
 		  thread_start,
 		  (void *)(&atomeyelib_icopy));
+  /* nobody waits for a window's thread to end */
+  pthread_detach (tid);
 
   /* find a vacant window slot */
   for ( iw = 0; (iw < AX_MAXWIN) && nonvacant(iw); iw++ );

@@ -275,6 +275,8 @@ bool treatevent (int iw)
                     viewer_window_starting();
                     pthread_create (&tid, NULL, (void *(*)(void *))
                                     thread_start, (void *)(&(n[iw].mitosis)));
+                    /* nobody waits for a window's thread to end */
+                    pthread_detach (tid);
                     viewer_window_wait();
                     return (FALSE);
                 case XK_F5:
@@ -472,6 +474,8 @@ bool treatevent (int iw)
                         pthread_create (&tid, NULL, (void *(*)(void *))
                                         thread_start,
                                         (void *)(&(n[iw].mitosis)));
+                        /* nobody waits for a window's thread to end */
+                        pthread_detach (tid);
                         viewer_window_wait();
                         return (FALSE);
                     }
