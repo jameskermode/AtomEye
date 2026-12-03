@@ -228,6 +228,27 @@ for z in packed stored large noend; do
     done
     grep -q "no .xyz or .extxyz files in it" zip_$z.log || { why="an archive without frames was not refused"; exit 1; }
 done
+# an archive on another computer: its list and then each file as it is
+# asked for come through the one ssh, and are unpacked here
+if [ -z "$windows" ]; then
+    cp packed.zip large.zip "$FAKE_REMOTE_HOME/"
+    for z in packed large; do
+        rm -f zip_?.png
+        sed -e "s/NAME/there.example:$z/" -e "s/load_config none.zip//" zip.script > z.script
+        : > "$FAKE_SSH_LOG"
+        ATOMEYE_REMOTE_FRAMES_MB=0 "$A" -nowindow -f=z.script there.example:$z.zip < /dev/null > zip_far_$z.log 2>&1
+        grep -q "an archive of 5 frames" zip_far_$z.log || { why="$z.zip there was not opened as an archive"; exit 1; }
+        for f in 0:one 1:two 4:two 3:one 2:one; do
+            cmp zip_${f%:*}.png ${f#*:}.png || { why="$z.zip there: frame ${f%:*} is not the file it should be"; exit 1; }
+        done
+        test "$(wc -l < "$FAKE_SSH_LOG")" -eq 1 || { why="ssh was run $(wc -l < "$FAKE_SSH_LOG") times for one archive"; exit 1; }
+    done
+    # (a small one is copied whole and opened here)
+    rm -f zip_?.png
+    sed -e "s/NAME/there.example:packed/" -e "s/load_config none.zip//" zip.script > z.script
+    "$A" -nowindow -f=z.script there.example:packed.zip < /dev/null > zip_far_small.log 2>&1
+    cmp zip_4.png two.png && cmp zip_2.png one.png || { why="a small archive there was not opened"; exit 1; }
+fi
 test -z "$(ls "$TMPDIR")" || { why="what was unpacked was left behind"; exit 1; }
 fi
 

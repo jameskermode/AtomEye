@@ -370,7 +370,11 @@ before `md_10.xyz`), and one frame is read of each. Unlike one long
 Extended XYZ file, an archive says where each of its files is, so any
 frame is reached at once without the file having to be read through
 first, and each is compressed. Only the frames looked at are unpacked,
-into a temporary copy. Not in the browser.
+into a temporary copy. An archive on another computer
+(`A cluster:run.zip`) is read through `ssh` in the same way: its list,
+then each file as it is packed when you come to it, so that what is
+sent is compressed and nothing has to be installed there. Not in the
+browser.
 
     zip -r run.zip run/        # or: python -m zipfile -c run.zip run/
 
