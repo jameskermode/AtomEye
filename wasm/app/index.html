@@ -109,12 +109,13 @@
 // (iPad, Android) or install it (Chrome, Edge) to have it without the
 // browser around it, and offline.
 //
-//   ?url=<address>     the configuration to show: Extended XYZ, CFG or
-//                      PDB, gzipped or not (the server must allow other
+//   ?url=<address>     the configuration to show: Extended XYZ, CFG,
+//                      PDB or NetCDF, gzipped or not, or anything else
+//                      that ASE reads (the server must allow other
 //                      sites to read it: CORS)
 //   &frame=<n>         which frame of it
 //   &commands=<a;b;c>  AtomEye commands to run once it is shown
-import { createViewer, countFrames } from "./atomeye.js";
+import { createViewer, countFrames, frameCounter } from "./atomeye.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -212,8 +213,66 @@ const isXyz = (name) => /^(ext)?xyz$/.test(suffix(name));
 const baseName = (address) => decodeURIComponent(
   address.split(/[?#]/)[0].split("/").filter(Boolean).pop() || "configuration");
 
+// What the viewer does not read itself is given to ASE, the Python
+// library, which runs here in the browser too (Pyodide): fetched from
+// the network the first time that is needed, and kept by the browser.
+const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
+const NATIVE = /^((ext)?xyz|cfg|pdb|nc)$/;
+// (Ju Li's CFG files have all sorts of names; they say what they are)
+const forAse = (name, bytes) => !NATIVE.test(suffix(name)) &&
+  !/Number of particles/.test(new TextDecoder().decode(bytes.subarray(0, 512)));
+let python = null;
+function ase() {
+  if (!python)
+    python = (async () => {
+      const { loadPyodide } = await import(`${PYODIDE}pyodide.mjs`);
+      const py = await loadPyodide({ indexURL: PYODIDE });
+      // (ASE itself is all Python and comes from PyPI; of what it
+      // says it needs, reading files uses these two)
+      await py.loadPackage(["micropip", "numpy", "scipy"]);
+      await py.runPythonAsync("import micropip\nawait micropip.install('ase', deps=False)\nimport ase.io\n");
+      py.FS.mkdir("/ase");
+      return py;
+    })().catch((e) => {
+      python = null;
+      throw new Error("ASE could not be fetched to read this file; that needs " +
+        `the network the first time (${(e && e.message) || e})`);
+    });
+  return python;
+}
+let converted = 0;
+async function withAse(name, bytes) {
+  toast(`Reading ${name} with ASE ...`);
+  const py = await ase();
+  const directory = `/ase/${converted++}`;
+  const path = `${directory}/${name.replace(/[^A-Za-z0-9._+=,-]/g, "_") || "configuration"}`;
+  py.FS.mkdir(directory);
+  py.FS.writeFile(path, bytes);
+  py.globals.set("atomeye_path", path);
+  let text;
+  try {
+    text = await py.runPythonAsync(
+      "import io, ase.io\n" +
+      "atomeye_frames = ase.io.read(atomeye_path, index=':')\n" +
+      "atomeye_text = io.StringIO()\n" +
+      "ase.io.write(atomeye_text, atomeye_frames, format='extxyz')\n" +
+      "atomeye_text.getvalue()\n");
+  } catch (e) {
+    const why = String((e && e.message) || e).trim().split("\n").pop();
+    throw new Error(`${name}: ASE could not read it (${why})`);
+  } finally {
+    py.FS.unlink(path);
+    py.FS.rmdir(directory);
+  }
+  if (!countFrames(text)) throw new Error(`${name}: ASE found no configurations in it`);
+  $("toast").className = "";
+  // (shown as the Extended XYZ text it has become)
+  return { name, as: "converted.xyz", data: text };
+}
+
 // The bytes of a file as what the viewer reads: unpacked if gzipped,
-// and as text if Extended XYZ (to count its frames).
+// as text if Extended XYZ (to count its frames), and converted by ASE
+// if it is in a format the viewer does not read.
 async function prepare(name, bytes) {
   if (suffix(name) === "gz" || (bytes[0] === 0x1f && bytes[1] === 0x8b)) {
     if (typeof DecompressionStream === "undefined")
@@ -224,10 +283,11 @@ async function prepare(name, bytes) {
   }
   if (/^(bz2|xz|zst)$/.test(suffix(name)))
     throw new Error(`${name}: unpack it first (only gzip can be read here)`);
-  return isXyz(name) ? { name, data: new TextDecoder().decode(bytes) } : { name, data: bytes };
+  if (isXyz(name)) return { name, data: new TextDecoder().decode(bytes) };
+  return forAse(name, bytes) ? await withAse(name, bytes) : { name, data: bytes };
 }
 
-async function fetchConfiguration(url) {
+async function request(url) {
   let response;
   try {
     response = await fetch(url);
@@ -237,7 +297,7 @@ async function fetchConfiguration(url) {
       "GitHub (raw.githubusercontent.com) and gists can be read.");
   }
   if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`);
-  return await prepare(baseName(url), new Uint8Array(await response.arrayBuffer()));
+  return response;
 }
 
 // Addresses people copy from the address bar, as the address of the file
@@ -252,6 +312,9 @@ function fileAddress(url) {
 // that are a frame each (a sequence of CFG files, say).
 let viewer = null, source = null;
 let items = [], frames = 1, index = 0;
+// more of the file on show is still arriving, and what counts each try
+// to open something: one that is overtaken by another gives up
+let arriving = false, opening = 0;
 function setSource(url) {
   source = url;
   const here = new URL(location.href);
@@ -263,12 +326,12 @@ function showFrames() {
   $("frames").hidden = frames < 2;
   $("slider").max = Math.max(1, frames - 1);
   $("slider").value = index;
-  $("count").textContent = `${index + 1}/${frames}`;
+  $("count").textContent = `${index + 1}/${frames}${arriving ? "+" : ""}`;
   if (frames < 2) play(false);
 }
 function load(item, frame) {
   quiet = true;
-  const message = viewer.load(item.data, frame, item.name);
+  const message = viewer.load(item.data, frame, item.as || item.name);
   // (what the viewer prints when it shows the last one again is not news)
   viewer.ready.then(() => setTimeout(() => { quiet = false; }, 100));
   if (message) throw new Error(`${item.name}: ${message}`);
@@ -276,10 +339,13 @@ function load(item, frame) {
 function show(list, frame = 0) {
   const byName = new Intl.Collator(undefined, { numeric: true });
   list = [...list].sort((a, b) => byName.compare(a.name, b.name));
-  const count = list.length > 1 ? list.length
-    : typeof list[0].data === "string" ? Math.max(1, countFrames(list[0].data)) : 1;
-  frame = Math.min(Math.max(0, frame), count - 1);
+  // (of bytes the viewer says how many frames there are, once read)
+  let count = list.length > 1 ? list.length
+    : list[0].frames ? list[0].frames
+    : typeof list[0].data === "string" ? Math.max(1, countFrames(list[0].data)) : 0;
+  frame = Math.max(0, count ? Math.min(frame, count - 1) : frame);
   load(list[list.length > 1 ? frame : 0], list.length > 1 ? 0 : frame);
+  if (!count) count = Math.max(1, viewer.frames);
   items = list;
   frames = count;
   index = frame;
@@ -319,16 +385,90 @@ function play(on) {
   $("play").textContent = playing ? "Stop" : "Play";
 }
 
+const join = (pieces) => {
+  const all = new Uint8Array(pieces.reduce((n, piece) => n + piece.length, 0));
+  let at = 0;
+  for (const piece of pieces) {
+    all.set(piece, at);
+    at += piece.length;
+  }
+  return all;
+};
+// An Extended XYZ file as it arrives: shown as soon as the frame asked
+// for is whole, with the rest added to the viewer's copy as it comes,
+// so that the first frames of a long trajectory can be looked at while
+// the others are on their way.
+async function arrive(name, body, frame, mine) {
+  const reader = body.getReader();
+  const counter = frameCounter();
+  let held = [], begun = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (mine !== opening) {
+        reader.cancel().catch(() => undefined);
+        return;
+      }
+      if (value && value.length) {
+        const had = counter.frames;
+        counter.push(value);
+        if (!begun) {
+          held.push(value);
+          if (counter.frames > frame) {
+            arriving = true;
+            show([{ name, data: join(held), frames: counter.frames }], frame);
+            held = [];
+            begun = true;
+          }
+        } else {
+          const message = viewer.append(value);
+          if (message) throw new Error(`${name}: ${message}`);
+          if (counter.frames !== had) {
+            frames = counter.frames;
+            showFrames();
+          }
+        }
+      }
+      if (done) break;
+    }
+  } finally {
+    if (mine === opening) arriving = false;
+  }
+  // (a frame past the end, or not what its name says: as a file is)
+  if (!begun) show([await prepare(name, join(held))], frame);
+  else {
+    frames = Math.max(1, counter.end());
+    showFrames();
+  }
+}
 async function openUrl(url, frame = 0) {
   url = fileAddress(url.trim());
-  show([await fetchConfiguration(url)], frame);
-  setSource(url);
+  const mine = ++opening;
+  arriving = false;
+  const response = await request(url);
+  const name = baseName(url);
+  const packed = suffix(name) === "gz";
+  const inside = packed ? name.replace(/\.gz$/i, "") : name;
+  if (isXyz(inside) && response.body &&
+      (!packed || typeof DecompressionStream !== "undefined")) {
+    setSource(url);
+    await arrive(inside, packed
+      ? response.body.pipeThrough(new DecompressionStream("gzip")) : response.body,
+      frame, mine);
+  } else {
+    const item = await prepare(name, new Uint8Array(await response.arrayBuffer()));
+    if (mine !== opening) return;
+    show([item], frame);
+    setSource(url);
+  }
 }
 async function openFiles(files) {
+  const mine = ++opening;
   const list = [];
   for (const file of files)
     list.push(await prepare(file.name, new Uint8Array(await file.arrayBuffer())));
-  if (!list.length) return;
+  if (!list.length || mine !== opening) return;
+  arriving = false;
   play(false);
   show(list);
   setSource(null);
@@ -377,24 +517,28 @@ async function start() {
       const item = await sharedFile();
       if (item) list = [item];
       history.replaceState(null, "", location.pathname);
-    } else if (params.get("url")) {
-      source = fileAddress(params.get("url"));
-      list = [await fetchConfiguration(source)];
     }
   } catch (e) {
     problem = e.message;
-    source = null;
-  }
-  if (!list) {
-    list = await demo();
-    frame = 0;
   }
   const [width, height] = viewSize();
   viewer = await createViewer({ canvas, width, height, onPrint, onFile, onKey, onDraw,
                                 onStop: (message) => fail(message) });
   window.viewer = viewer;
+  // (a long Extended XYZ file shows before all of it has come, and the
+  // commands of the address are not kept waiting for the rest)
+  let whole = null;
   try {
-    show(list, frame);
+    if (!list && params.get("url")) {
+      whole = openUrl(params.get("url"), frame);
+      await Promise.race([whole, new Promise((shown) => {
+        const look = setInterval(() => {
+          if (arriving) { clearInterval(look); shown(); }
+        }, 50);
+        whole.finally(() => clearInterval(look)).catch(() => undefined);
+      })]);
+      whole.catch((e) => fail(e.message));
+    } else show(list || await demo(), list ? frame : 0);
   } catch (e) {
     problem = e.message;
     source = null;
@@ -434,7 +578,7 @@ $("file").addEventListener("change", (e) => {
   if (files.length && viewer) openFiles(files).catch((err) => fail(err.message));
 });
 $("url").addEventListener("click", () => {
-  const url = window.prompt("Address of a configuration (Extended XYZ, CFG or PDB)", source || "https://");
+  const url = window.prompt("Address of a configuration (Extended XYZ, CFG, PDB, NetCDF, or what ASE reads)", source || "https://");
   if (url && url.trim() && url.trim() !== "https://") {
     play(false);
     openUrl(url).catch((err) => fail(err.message));

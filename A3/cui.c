@@ -6119,4 +6119,15 @@ EMSCRIPTEN_KEEPALIVE const char *atomeye_wasm_command(const char *line)
         wasm_dirty = 1;
     return (outstr ? outstr : "");
 }
+
+/* How many frames the file read last has, as far as they have been */
+/* counted (a trajectory; 0 for a file of another kind)             */
+EMSCRIPTEN_KEEPALIVE int atomeye_wasm_frames(void)
+{
+#ifdef HAVE_EXTXYZ
+    return Config_extxyz_frames(NULL);
+#else
+    return 0;
+#endif
+}
 #endif /* AX_BACKEND_WASM */

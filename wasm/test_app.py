@@ -8,7 +8,7 @@ The directory has what wasm/app has, with atomeye.js, atomeye-core.mjs and
 demo.xyz (a two-frame Extended XYZ file) beside it, as put together by the
 wasm workflow in site/app.
 """
-import functools, http.server, json, os, sys, threading
+import functools, http.server, json, os, sys, threading, time
 from playwright.sync_api import sync_playwright
 site = sys.argv[1]
 shot = sys.argv[2] if len(sys.argv) > 2 else None
@@ -25,6 +25,19 @@ class Other(Quiet):
         if "nocors" not in self.path:
             self.send_header("Access-Control-Allow-Origin", "*")
         super().end_headers()
+    def do_GET(self):
+        # a file that takes its time: a little more than its first half,
+        # and the rest two seconds later
+        if "slow" not in self.path: return super().do_GET()
+        body = open(os.path.join(site, self.path.split("?")[0].lstrip("/")), "rb").read()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        cut = len(body) // 2 + 100
+        self.wfile.write(body[:cut]); self.wfile.flush()
+        time.sleep(2)
+        self.wfile.write(body[cut:])
 other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Other, directory=site))
 threading.Thread(target=other.serve_forever, daemon=True).start()
 # (localhost and 127.0.0.1 are different origins)
@@ -155,6 +168,26 @@ with sync_playwright() as p:
     check("a gzipped file", pg.title() == "si.xyz - AtomEye" and count() == "1/2")
     upload(("a.cfg.bz2", b"BZh9"))
     check("other packing is explained", "unpack it first" in pg.evaluate("document.getElementById('toast').textContent") and pg.title() == "si.xyz - AtomEye")
+    upload(("traj.nc", data("traj.nc")))
+    check("a NetCDF trajectory, with its frames", pg.title() == "traj.nc - AtomEye" and count() == "1/3")
+    nc0 = pg.evaluate(HASH)
+    pg.tap("#next"); pg.wait_for_timeout(300)
+    check("which can be stepped through", count() == "2/3" and pg.evaluate(HASH) != nc0)
+    # what the viewer does not read is given to ASE, which is fetched
+    # from the network for that (so this needs one)
+    poscar = b"Si2\n1.0\n5.43 0 0\n0 5.43 0\n0 0 5.43\nSi\n2\nDirect\n0 0 0\n0.25 0.25 0.25\n"
+    pg.set_input_files("#file", {"name": "POSCAR", "mimeType": "application/octet-stream", "buffer": poscar})
+    try:
+        pg.wait_for_function("document.title === 'POSCAR - AtomEye' || /could not/.test(document.getElementById('toast').textContent)", timeout=180000)
+    except Exception:
+        pass
+    if "could not be fetched" in pg.evaluate("document.getElementById('toast').textContent"):
+        print("skip a file in another format (no network to fetch ASE from)")
+    else:
+        pg.wait_for_timeout(300)
+        check("a file in another format is read with ASE", pg.title() == "POSCAR - AtomEye" and "got 2 atoms" in log())
+        upload(("rubbish.vasp", b"this is not a configuration\n"))
+        check("and one that ASE cannot read is reported", "ASE could not read it" in pg.evaluate("document.getElementById('toast').textContent") and pg.title() == "POSCAR - AtomEye")
     frames = data("si.xyz").split(b"\n"); half = len(frames) // 2
     one, two = b"\n".join(frames[:half]) + b"\n", b"\n".join(frames[half:])
     upload(("run10.xyz", two), ("run9.xyz", one), ("run100.cfg", data("fe.cfg")))
@@ -186,6 +219,19 @@ with sync_playwright() as p:
     started()
     frame0 = pg.evaluate(HASH)
     check("&frame= and &commands= are followed", len({with_commands, frame1, frame0}) == 3)
+    # an Extended XYZ file is shown while the rest of it is on its way
+    pg.goto(base + "?url=" + elsewhere + "demo.xyz%3Fslow")
+    started()
+    check("the first frame of a file that is still arriving", count() == "1/1+")
+    pg.wait_for_function("document.getElementById('count').textContent === '1/2'", timeout=20000)
+    check("is the frame it was", pg.evaluate(HASH) == frame0)
+    pg.tap("#next"); pg.wait_for_timeout(300)
+    check("and the rest when it has come", count() == "2/2" and pg.evaluate(HASH) == frame1)
+    pg.goto(base + "?url=" + elsewhere + "demo.xyz%3Fslow&frame=1")
+    started()
+    check("a later frame is waited for", count() == "2/2+" or count() == "2/2")
+    pg.wait_for_timeout(2500)
+    check("and shown", count() == "2/2" and pg.evaluate(HASH) == frame1)
     pg.goto(base + "?url=" + elsewhere + "demo.xyz%3Fnocors")
     started()
     check("a site that does not allow it: the reason is given and the demo shown", "CORS" in pg.evaluate("document.getElementById('toast').textContent") and pg.title() == "demo.xyz - AtomEye" and pg.evaluate("document.getElementById('link').hidden"))

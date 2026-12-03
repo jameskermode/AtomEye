@@ -16,7 +16,7 @@ const stage = fs.mkdtempSync(path.join(build, "wasm-test-"));
 fs.copyFileSync(path.join(here, "atomeye.js"), path.join(stage, "atomeye.mjs"));
 fs.copyFileSync(path.join(build, "atomeye-core.mjs"),
                 path.join(stage, "atomeye-core.mjs"));
-const { createViewer, keysym, parseKey, countFrames } =
+const { createViewer, keysym, parseKey, countFrames, frameCounter } =
   await import(url.pathToFileURL(path.join(stage, "atomeye.mjs")).href);
 
 let failures = 0;
@@ -215,6 +215,50 @@ check("still alive", viewer.command("rotate 1 0.2") === "" && drawn(viewer.pixel
   check("counting frames", countFrames(xyz) === 2 && countFrames("") === 0 &&
         countFrames("rubbish\n") === 0 && countFrames("\n" + xyz.trimEnd()) === 2 &&
         countFrames("1\ncomment\nSi 0 0 0") === 1 && countFrames("3\ncomment\nSi 0 0 0\n") === 0);
+  // a file that arrives a piece at a time
+  const bytes = new TextEncoder().encode(xyz);
+  const pieces = (data, size) => {
+    const counter = frameCounter();
+    const seen = [];
+    for (let at = 0; at < data.length; at += size) seen.push(counter.push(data.subarray(at, at + size)));
+    return [counter, seen];
+  };
+  const [byte7, seen7] = pieces(bytes, 7);
+  const [bare] = pieces(new TextEncoder().encode("1\ncomment\nSi 0 0 0"), 5);
+  const [cut] = pieces(new TextEncoder().encode("3\ncomment\nSi 0 0 0\n"), 4);
+  check("counting the frames of pieces", byte7.frames === 2 && seen7[0] === 0 &&
+        seen7.includes(1) && byte7.end() === 2 && bare.frames === 0 && bare.end() === 1 &&
+        cut.end() === 0 && pieces(new TextEncoder().encode("rubbish\n"), 3)[0].end() === 0);
+  {
+    const whole = await createViewer({ xyz, frame: 1, width: 300, height: 200, onPrint: () => {} });
+    const second = whole.pixels();
+    const half = bytes.indexOf(10, bytes.length / 2 | 0) + 1;
+    const first = bytes.slice(0, half - 40), rest = bytes.slice(half - 40);
+    const growing = await createViewer({ xyz: first, width: 300, height: 200, onPrint: () => {} });
+    check("the first frame of a file still arriving", growing.frames === 1 &&
+          /frame/.test(growing.frame(1)));
+    await growing.ready;
+    check("and the next when the rest has come", growing.append(rest) === "" &&
+          growing.frame(1) === "" && growing.frames === 2 &&
+          different(second, growing.pixels()) === 0);
+    whole.destroy();
+    growing.destroy();
+  }
+  // a NetCDF trajectory (the classic formats) is read as the Extended
+  // XYZ file it was made from
+  {
+    const text = fs.readFileSync(path.join(here, "..", "tests", "traj.xyz"), "utf8");
+    const nc = new Uint8Array(fs.readFileSync(path.join(here, "..", "tests", "traj.nc")));
+    const a = await createViewer({ xyz: text, frame: 2, width: 300, height: 200, onPrint: () => {} });
+    const b = await createViewer({ xyz: nc, name: "traj.nc", frame: 2, width: 300, height: 200,
+                                   onPrint: () => {} });
+    check("a NetCDF trajectory", b.frames === 3 && different(a.pixels(), b.pixels()) === 0);
+    const last = b.pixels();
+    check("and its frames", b.frame(0) === "" && different(last, b.pixels()) > 0 &&
+          a.frame(0) === "" && different(a.pixels(), b.pixels()) === 0);
+    a.destroy();
+    b.destroy();
+  }
   let times = 0;
   const timed = await createViewer({ xyz, width: 300, height: 200, onDraw: (ms) => { if (ms >= 0) times++; } });
   timed.command("rotate 0 0.2");

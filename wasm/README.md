@@ -14,7 +14,7 @@ and Jupyter built on those.
 | `test.mjs` | tests of the WebAssembly viewer, run under Node |
 | `examples/marimo_demo.py` | a marimo app using the widget |
 | `examples/viewer.html` | the viewer on a plain page, with diagnostics; [live](https://jameskermode.github.io/AtomEye/viewer.html) |
-| `app/` | the viewer as an installable, full-screen web application for tablets: touch, files (Extended XYZ, CFG, PDB) from the device or a URL, frame slider, offline; [live](https://jameskermode.github.io/AtomEye/app/) |
+| `app/` | the viewer as an installable, full-screen web application for tablets: touch, files (Extended XYZ, CFG, PDB, NetCDF, and through ASE in Pyodide what ASE reads) from the device or a URL, frame slider, offline; [live](https://jameskermode.github.io/AtomEye/app/) |
 | `test_app.py`, `test_viewer_page.py`, `test_browser.py`, `test_site.py` | tests of the pages in headless Chrome |
 | `../tools/atomeye-serve` | serves `app/` together with a directory of configurations, for use through an ssh tunnel; tested by `test_serve.py` |
 | `debug_overlay.html` | added to the published notebook: `?debug` shows errors on the page |
@@ -58,7 +58,8 @@ it instead (`A3/cui.c`):
   events and repaints if anything changed;
 - `atomeye_wasm_command(line)` runs a command as if typed at the prompt;
 - `atomeye_wasm_mouse/wheel/key/resize()` queue events;
-- `atomeye_wasm_pixels/width/height/frame()` describe the current frame.
+- `atomeye_wasm_pixels/width/height/frame()` describe the current frame;
+- `atomeye_wasm_frames()` says how many frames the trajectory read last has.
 
 Everything else - rendering, key bindings, commands, Extended XYZ reading,
 captures (to Emscripten's in-memory filesystem) - is the same code as on

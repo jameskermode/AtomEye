@@ -23,7 +23,7 @@ SITE = "https://jameskermode.github.io/AtomEye/app/"
 APP_FILES = ["index.html", "atomeye.js", "atomeye-core.mjs", "sw.js",
              "manifest.webmanifest", "demo.xyz", "icon-192.png",
              "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"]
-CONFIGURATIONS = (".xyz", ".extxyz", ".cfg", ".pdb")
+CONFIGURATIONS = (".xyz", ".extxyz", ".cfg", ".pdb", ".nc")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript",
          ".mjs": "text/javascript", ".webmanifest": "application/manifest+json",
          ".png": "image/png", ".json": "application/json"}
@@ -86,7 +86,7 @@ def listing(root, prefix):
             rows.append("<p>(only the first %d are listed)</p>" % MAX_LISTED)
             break
     if not count:
-        rows.append("<p>No .xyz, .extxyz, .cfg or .pdb files here.</p>")
+        rows.append("<p>No .xyz, .extxyz, .cfg, .pdb or .nc files here.</p>")
     return ("<!doctype html><html lang=en><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width, initial-scale=1'>"
             "<title>Configurations - AtomEye</title>"

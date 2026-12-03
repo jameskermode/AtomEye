@@ -385,6 +385,15 @@ static long long extxyz_frame_offset (char *fname, int k)
 } /* end extxyz_frame_offset() */
 
 
+/* How many frames have been found in the file that was read last, */
+/* and whether those are all it has                                */
+int Config_extxyz_frames (int *complete)
+{
+    if (complete) *complete = extxyz_index.complete;
+    return (extxyz_index.fname ? extxyz_index.n_frame : 0);
+} /* end Config_extxyz_frames() */
+
+
 /* Is fname (with no frame after it) a file of one frame and no more? */
 /* Such a file may be one of a numbered sequence of files, which is   */
 /* then stepped through as its frames would be.                       */

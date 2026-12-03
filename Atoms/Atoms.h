@@ -629,6 +629,7 @@ long long Config_netcdf_frames (char *fname, long long *first, long long *each);
 void Config_netcdf_load_at
 (char *fname, long long offset, FILE *info, Alib_Declare_Config);
 int Config_extxyz_one_frame (char *fname);
+int Config_extxyz_frames (int *complete);
 void Config_extxyz_threads_end (void);
 /* Having the next frame ready before it is asked for: see Extxyz.c */
 extern int (*Config_extxyz_ahead) (char *fname, long long offset, FILE *info);
