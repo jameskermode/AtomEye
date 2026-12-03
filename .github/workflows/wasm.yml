@@ -172,6 +172,12 @@ jobs:
     # (run the workflow by hand on master to publish again)
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    # one at a time: Pages refuses a deployment while another is in
+    # progress, as happens when pull requests are merged in quick
+    # succession. A run waits its turn, and gives way to a newer one.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write
