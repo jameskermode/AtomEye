@@ -350,5 +350,79 @@ SCRIPT
 else
     echo "(no curl or python: URLs not tested)"
 fi
+# a NetCDF trajectory in the AMBER convention shows what the Extended XYZ
+# file it was made from does: each of the classic formats, coordinates in
+# double precision, the atoms said by number or by symbol, for all frames
+# or for each
+if [ "$2" != "no-extxyz" ] && [ -n "$PYTHON" ]; then
+    "$PYTHON" "$tests/make_nc.py" --demo nc.xyz 12 8
+    "$PYTHON" "$tests/make_nc.py" --demo nc3.xyz 3 8
+    "$PYTHON" "$tests/make_nc.py" nc.xyz nc_1.nc 1 d static
+    "$PYTHON" "$tests/make_nc.py" nc.xyz nc_2.nc 2 d record
+    "$PYTHON" "$tests/make_nc.py" nc.xyz nc_5.nc 5 d species
+    "$PYTHON" "$tests/make_nc.py" nc.xyz nc_f.nc 1 f static
+    cat > nc.script <<'SCRIPT'
+resize 200 150
+capture_png NAME_0.png
+load_config_forward
+capture_png NAME_1.png
+load_config_last
+aux_property_coloring w
+capture_png NAME_last.png
+load_config_backward
+aux_property_coloring tag
+capture_png NAME_10.png
+load_config WHERE:4
+capture_png NAME_4.png
+quit
+SCRIPT
+    sed -e 's/NAME/ncx/' -e 's/WHERE/nc.xyz/' nc.script > ncx.script
+    "$A" -nowindow -f=ncx.script nc.xyz < /dev/null > ncx.log 2>&1
+    for v in 1 2 5 f; do
+        sed -e "s/NAME/nc$v/" -e "s/WHERE/nc_$v.nc/" nc.script > nc$v.script
+        "$A" -nowindow -f=nc$v.script nc_$v.nc < /dev/null > nc$v.log 2>&1 || { why="nc_$v.nc was not shown"; exit 1; }
+        grep -q 'reading from "nc_'$v'.nc" frame 11 of 12' nc$v.log || { why="nc_$v.nc: its 12 frames were not found"; exit 1; }
+        [ $v = f ] && continue
+        for f in 0 1 last 10 4; do
+            cmp ncx_$f.png nc${v}_$f.png || { why="nc_$v.nc: frame $f is not that of the .xyz file"; exit 1; }
+        done
+    done
+    # (single precision is not the same picture to the last pixel, but is
+    # the same frames)
+    if cmp -s ncf_0.png ncf_last.png; then why="nc_f.nc: its frames are all one"; exit 1; fi
+    # a file that has grown is read again from its header
+    "$PYTHON" "$tests/make_nc.py" nc3.xyz grow.nc 2 d static
+    printf 'resize 200 150\nload_config_last\nshell_marker\nreload_config\nload_config_last\naux_property_coloring w\ncapture_png grow_last.png\nquit\n' | sed 's/shell_marker/pause 2/' > grow.script
+    (sleep 1; "$PYTHON" "$tests/make_nc.py" nc.xyz grow.tmp 2 d static; mv grow.tmp grow.nc) &
+    grower=$!
+    "$A" -nowindow -f=grow.script grow.nc < /dev/null > grow.log 2>&1
+    wait $grower
+    grep -q 'frame 2 of 3' grow.log || { why="grow.nc: its first 3 frames were not found"; exit 1; }
+    cmp ncx_last.png grow_last.png || { why="the frames written to a NetCDF file since were not found"; exit 1; }
+    # what is not one says so
+    printf '\211HDF\r\n\032\n and so on' > four.nc
+    cp nc.xyz not.nc
+    "$A" -nowindow -f=ncx.script four.nc < /dev/null > ncbad.log 2>&1 || true
+    grep -q "is a NetCDF-4 (HDF5) file" ncbad.log || { why="a NetCDF-4 file was not named as one"; exit 1; }
+    "$A" -nowindow -f=ncx.script not.nc < /dev/null > ncbad.log 2>&1 || true
+    grep -q "is not a NetCDF file" ncbad.log || { why="a file that is not NetCDF was not refused"; exit 1; }
+    # on another computer: the header, then the record of each frame asked for
+    if [ -z "$windows" ]; then
+        cp nc_2.nc "$FAKE_REMOTE_HOME/far.nc"
+        # (three of its twelve frames, and those built ahead)
+        sed -e 's/NAME/ncfar/' -e '/load_config_backward/,$d' nc.script > ncfar.script
+        echo quit >> ncfar.script
+        : > "$FAKE_SSH_LOG"; rm -f "$FAKE_SSH_LOG.bytes"
+        ATOMEYE_REMOTE_FRAMES_MB=0 "$A" -nowindow -f=ncfar.script there.example:far.nc < /dev/null > ncfar.log 2>&1
+        grep -q "its frames are fetched as they are asked for" ncfar.log || { why="the frames of a NetCDF file there were not fetched one by one"; exit 1; }
+        for f in 0 1 last; do
+            cmp ncx_$f.png ncfar_$f.png || { why="far.nc: frame $f fetched by itself differs"; exit 1; }
+        done
+        test "$(wc -l < "$FAKE_SSH_LOG")" -eq 1 || { why="ssh was run $(wc -l < "$FAKE_SSH_LOG") times for one NetCDF file"; exit 1; }
+        sent=$(wc -c < "$FAKE_SSH_LOG.bytes"); all=$(wc -c < nc_2.nc)
+        test "$sent" -lt $((all*3/4)) || { why="$sent bytes were sent of a NetCDF file of $all"; exit 1; }
+    fi
+fi
+
 [ -n "$windows" ] || test -z "$(ls "$TMPDIR")" || { echo "copies were left behind:"; ls -R "$TMPDIR"; exit 1; }
 echo "remote and watch tests passed"

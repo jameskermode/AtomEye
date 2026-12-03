@@ -1017,8 +1017,11 @@ static int remote_frames_begin (int i)
     int status = 0, answered, whole, archive, frames;
     if (remote_table[i].kind != REMOTE_SSH) return (0);
     archive = (len > 4) && !strcmp(spec+len-4, ".zip");
+    /* (a NetCDF trajectory: its header says where the frames are, */
+    /* and the reader asks for that and for each frame's record)   */
     if ( !((len > 4) && !strcmp(spec+len-4, ".xyz")) &&
-         !((len > 7) && !strcmp(spec+len-7, ".extxyz")) && !archive )
+         !((len > 7) && !strcmp(spec+len-7, ".extxyz")) &&
+         !((len > 3) && !strcmp(spec+len-3, ".nc")) && !archive )
         return (0);
     for (p=spec; *p; p++) if ((unsigned char)*p < 32) return (0);
     if (said && (sscanf(said, "%lf", &megabytes) != 1)) megabytes = 4;

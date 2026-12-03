@@ -279,6 +279,16 @@ static void extxyz_index_extend (char *fname, int want)
     FILE *fp = NULL;
     long long start;
     int found;
+    if (Config_netcdf_name_end (fname))
+    { /* its header says where they all are */
+        long long k, frames, each;
+        if (extxyz_index.complete) return;
+        frames = Config_netcdf_frames (fname, &start, &each);
+        for (k=0; k<frames; k++) extxyz_index_add (start + k*each);
+        extxyz_index.next = extxyz_index.size;
+        extxyz_index.complete = 1;
+        return;
+    }
     if (EXTXYZ_PARTIAL(fname))
     { /* as many as are wanted and one more, which is frame "want" */
         long long some[256];
@@ -457,6 +467,11 @@ void Config_extxyz_load_at
     double lattice[3][3], x, lo[3], hi[3], shift[3] = {0,0,0};
     bool have_lattice = FALSE;
 
+    if (Config_netcdf_name_end (fname))
+    {
+        Config_netcdf_load_at (fname, offset, info, Config_Alib_to_Alib);
+        return;
+    }
     if (extxyz_grammar == NULL)
         extxyz_grammar = compile_extxyz_kv_grammar();
     if ( EXTXYZ_PARTIAL(fname) &&
