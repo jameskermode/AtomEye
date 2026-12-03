@@ -1111,6 +1111,10 @@ static bool proc_close(int iw, char *instr, char **outstr)
 
     if (cui_iw < 0)
         cmdfclose(-1);
+#ifdef HAVE_EXTXYZ
+    /* the last window: the threads of the Extended XYZ reader end too */
+    if (cui_iw < 0) Config_extxyz_threads_end();
+#endif
     AX_closewindow(iw);
 #if defined(AX_BACKEND_SDL3) && !defined(ATOMEYE_LIB)
     /* The one window lives on the main thread, so closing it ends the */
