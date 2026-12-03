@@ -20,6 +20,10 @@ cp "$A" "$app/Contents/MacOS/A"
 cp "$here/launcher.sh" "$app/Contents/MacOS/AtomEye"
 chmod +x "$app/Contents/MacOS/A" "$app/Contents/MacOS/AtomEye"
 sed "s/@VERSION@/$version/g" "$here/Info.plist" > "$app/Contents/Info.plist"
+# the licence, and that of HDF5, which is inside the viewer
+mkdir -p "$app/Contents/Resources/licenses"
+cp "$here/../../LICENSE" "$app/Contents/Resources/licenses/AtomEye.txt"
+cp "$here/../../LICENSES/HDF5.txt" "$app/Contents/Resources/licenses/"
 
 # the icon, from the picture the web application uses
 icon="$here/../../wasm/app/icon-512.png"

@@ -8,8 +8,15 @@
 /* size. So frame k is at a place that follows from the header alone,  */
 /* and can be read without any of the others: what makes this the      */
 /* format for a long trajectory, here or on another computer. No       */
-/* library is linked for it. Files in the HDF5-based NetCDF-4 format   */
-/* are another matter and are not read.                                */
+/* library is linked for it.                                           */
+/*                                                                     */
+/* A NetCDF-4 file is an HDF5 file, which only the HDF5 library reads  */
+/* (it may be packed, chunk by chunk). Where the viewer is built with  */
+/* that library (HAVE_HDF5) the variables of such a file are found and */
+/* read through it by name; the NetCDF library itself is not needed.   */
+/* HDF5 is given a driver of ours to read the file with (nc_h5_read),  */
+/* so that of a file on another computer it too asks only for the      */
+/* pieces it needs. Frame k of such a file is said to be "at" k.       */
 /*                                                                     */
 /* The convention (ambermd.org/netcdf/nctraj.xhtml, as extended by     */
 /* ASE's NetCDFTrajectory, QUIP and LAMMPS "dump netcdf"):             */
@@ -30,6 +37,13 @@
 #ifdef HAVE_EXTXYZ
 
 #include <sys/stat.h>
+#ifdef HAVE_HDF5
+#include <pthread.h>
+#include <hdf5.h>
+#if H5_VERSION_GE(1,13,0)
+#include <H5FDdevelop.h>
+#endif
+#endif
 
 #ifdef _WIN32
 #define NC_FSEEK(fp,at) _fseeki64 (fp, (__int64)(at), SEEK_SET)
@@ -63,6 +77,7 @@ typedef struct
 {
     char name[NC_NAME];
     int ndims, dim[NC_MAX_DIMS], type;
+    long long shape[NC_MAX_DIMS];  /* how long it is in each */
     bool record;      /* there is one of it for each frame */
     long long vsize;  /* bytes of it (in each record) */
     long long begin;  /* where it is, or its first record is */
@@ -81,6 +96,9 @@ typedef struct
     NcVar *var;
     long long first;     /* where the first record is */
     long long each;      /* and how long each of them is */
+    bool h5;             /* a NetCDF-4 file, read through HDF5 */
+    long long h5_file;   /* as HDF5 knows it */
+    long long frame;     /* the frame that is being read */
 } Nc;
 
 static const int nc_type_size[12] = {0, 1, 1, 2, 4, 4, 8, 1, 2, 4, 8, 8};
@@ -189,6 +207,7 @@ static int nc_header (Nc *nc, const unsigned char *h, size_t n)
             NC_SIZE(a);
             if ( (a < 0) || (a >= nc->ndims) ) return (-1);
             v->dim[j] = (int) a;
+            v->shape[j] = nc->dim[a].len;
         }
         NC_ATTRIBUTES();
         NC_INT4(type);
@@ -202,7 +221,7 @@ static int nc_header (Nc *nc, const unsigned char *h, size_t n)
         v->record = (v->ndims > 0) && (nc->dim[v->dim[0]].len == 0);
         /* (the size in the header is all ones if it does not fit there) */
         for (len=nc_type_size[type],j=v->record?1:0; j<v->ndims; j++)
-            len *= nc->dim[v->dim[j]].len;
+            len *= v->shape[j];
         v->vsize = (len + 3) / 4 * 4;
         if (v->record)
         {
@@ -218,9 +237,290 @@ static int nc_header (Nc *nc, const unsigned char *h, size_t n)
     return (0);
 } /* end nc_header() */
 
+
+#ifdef HAVE_HDF5
+/**********************************************************************/
+/* NetCDF-4: through HDF5                                              */
+/**********************************************************************/
+/* (the library is not asked by two threads at once, as it may not be */
+/* built for that: held from nc_h5_open() to nc_close())              */
+static pthread_mutex_t nc_h5_lock = PTHREAD_MUTEX_INITIALIZER;
+#define NC_H5_BLOCK 262144  /* little is asked for from afar in such pieces */
+
+typedef struct
+{
+    H5FD_t pub;  /* what HDF5 keeps here */
+    FILE *fp;
+    char *fname;
+    bool partial;
+    long long size;
+    haddr_t eoa;
+} NcH5File;
+
+static H5FD_t *nc_h5_file_open
+(const char *name, unsigned flags, hid_t fapl, haddr_t maxaddr)
+{
+    NcH5File *f = (NcH5File *) calloc (1, sizeof(NcH5File));
+    struct stat st;
+    long long stamp;
+    if (f == NULL) return (NULL);
+    f->fname = strdup (name);
+    f->partial = Config_extxyz_partial &&
+        Config_extxyz_partial ((char *) name, &f->size, &stamp);
+    if ( !f->partial && (stat (name, &st) == 0) )
+        f->size = (long long) st.st_size;
+    f->fp = fopen (name, "rb");
+    if ( (f->fp == NULL) || (f->fname == NULL) )
+    {
+        if (f->fp) fclose (f->fp);
+        free (f->fname);
+        free (f);
+        return (NULL);
+    }
+    return ((H5FD_t *) f);
+} /* end nc_h5_file_open() */
+
+static herr_t nc_h5_file_close (H5FD_t *file)
+{
+    NcH5File *f = (NcH5File *) file;
+    fclose (f->fp);
+    free (f->fname);
+    free (f);
+    return (0);
+} /* end nc_h5_file_close() */
+
+static haddr_t nc_h5_get_eoa (const H5FD_t *file, H5FD_mem_t type)
+{
+    return (((const NcH5File *) file)->eoa);
+} /* end nc_h5_get_eoa() */
+
+static herr_t nc_h5_set_eoa (H5FD_t *file, H5FD_mem_t type, haddr_t addr)
+{
+    ((NcH5File *) file)->eoa = addr;
+    return (0);
+} /* end nc_h5_set_eoa() */
+
+static haddr_t nc_h5_get_eof (const H5FD_t *file, H5FD_mem_t type)
+{
+    return ((haddr_t) ((const NcH5File *) file)->size);
+} /* end nc_h5_get_eof() */
+
+/* n bytes from "at" on, which are in the file */
+static bool nc_h5_bytes (NcH5File *f, long long at, char *to, long long n)
+{
+    long long block, here, some, length;
+    if (!f->partial)
+        return ( (NC_FSEEK (f->fp, at) == 0) &&
+                 (fread (to, 1, (size_t) n, f->fp) == (size_t) n) );
+    while (n > 0)
+    { /* much at once is asked for as it is; of little, all around it */
+      /* too, since HDF5 reads what it keeps of its own bit by bit    */
+        block = (n >= NC_H5_BLOCK) ? at : at - at % NC_H5_BLOCK;
+        length = (n >= NC_H5_BLOCK) ? n : MIN(NC_H5_BLOCK, f->size - block);
+        some = MIN(n, block + length - at);
+        if ( !Config_extxyz_partial_fetch (f->fname, block, length, &here) ||
+             (NC_FSEEK (f->fp, here + (at - block)) != 0) ||
+             (fread (to, 1, (size_t) some, f->fp) != (size_t) some) )
+            return (FALSE);
+        at += some;
+        to += some;
+        n -= some;
+    }
+    return (TRUE);
+} /* end nc_h5_bytes() */
+
+static herr_t nc_h5_read (H5FD_t *file, H5FD_mem_t type, hid_t dxpl,
+                          haddr_t addr, size_t size, void *buf)
+{
+    NcH5File *f = (NcH5File *) file;
+    long long at = (long long) addr, n = (long long) size;
+    /* (beyond the end there is nothing) */
+    if (at >= f->size) n = 0;
+    else if (at + n > f->size) n = f->size - at;
+    memset ((char *) buf + n, 0, size - (size_t) n);
+    return (((n == 0) || nc_h5_bytes (f, at, (char *) buf, n)) ? 0 : -1);
+} /* end nc_h5_read() */
+
+/* (asked for of every driver; the file is only ever read) */
+static herr_t nc_h5_write (H5FD_t *file, H5FD_mem_t type, hid_t dxpl,
+                           haddr_t addr, size_t size, const void *buf)
+{
+    return (-1);
+} /* end nc_h5_write() */
+
+static const H5FD_class_t nc_h5_class =
+{
+#if H5_VERSION_GE(1,13,0)
+    .version = H5FD_CLASS_VERSION,
+    .value = (H5FD_class_value_t) 477,  /* (of those left for the like) */
+#endif
+    .name = "atomeye",
+    .maxaddr = ((haddr_t) 1) << 62,
+    .fc_degree = H5F_CLOSE_WEAK,
+    .open = nc_h5_file_open,
+    .close = nc_h5_file_close,
+    .get_eoa = nc_h5_get_eoa,
+    .set_eoa = nc_h5_set_eoa,
+    .get_eof = nc_h5_get_eof,
+    .read = nc_h5_read,
+    .write = nc_h5_write,
+    .fl_map = H5FD_FLMAP_DICHOTOMY,
+};
+
+/* Find the variables of the file: NULL, or what is wrong. The lock */
+/* is held from here until nc_close().                              */
+static const char *nc_h5_open (Nc *nc)
+{
+    static hid_t driver = -1;
+    hid_t file, fapl, d, space, type, a;
+    hsize_t dims[H5S_MAX_RANK], maxdims[H5S_MAX_RANK];
+    H5G_info_t group;
+    char name[NC_NAME], what[128];
+    NcVar *v;
+    hsize_t i;
+    int j, rank;
+    pthread_mutex_lock (&nc_h5_lock);
+    /* (ATOMEYE_HDF5_ERRORS: let the library say what it finds wrong) */
+    if (!getenv ("ATOMEYE_HDF5_ERRORS")) H5Eset_auto2 (H5E_DEFAULT, NULL, NULL);
+    if (driver < 0) driver = H5FDregister (&nc_h5_class);
+    fapl = H5Pcreate (H5P_FILE_ACCESS);
+    file = ((driver >= 0) && (H5Pset_driver (fapl, driver, NULL) >= 0)) ?
+        H5Fopen (nc->fname, H5F_ACC_RDONLY, fapl) : -1;
+    H5Pclose (fapl);
+    if ( (file < 0) || (H5Gget_info (file, &group) < 0) )
+    {
+        if (file >= 0) H5Fclose (file);
+        pthread_mutex_unlock (&nc_h5_lock);
+        return ("is a NetCDF-4 (HDF5) file that the HDF5 library could not "
+                "open: is it\nstill being written, or cut short?");
+    }
+    nc->h5 = TRUE;
+    nc->h5_file = (long long) file;
+    nc->var = (NcVar *) calloc ((size_t) group.nlinks + 1, sizeof(NcVar));
+    if (nc->var == NULL) pe ("Config_load_netcdf: out of memory.\n");
+    nc->nvars = 0;
+    nc->first = 0;
+    nc->each = 1;
+    nc->numrecs = 0;
+    for (i=0; i<group.nlinks; i++)
+    {
+        if ( (H5Lget_name_by_idx (file, ".", H5_INDEX_NAME, H5_ITER_INC, i,
+                                  name, sizeof(name), H5P_DEFAULT) < 0) ||
+             ((d = H5Dopen2 (file, name, H5P_DEFAULT)) < 0) ) continue;
+        v = nc->var + nc->nvars;
+        memset (v, 0, sizeof(NcVar));
+        snprintf (v->name, NC_NAME, "%s", name);
+        space = H5Dget_space (d);
+        type = H5Dget_type (d);
+        rank = H5Sget_simple_extent_dims (space, dims, maxdims);
+        /* (a dimension that is no variable is kept as one all the same) */
+        what[0] = EOS;
+        if ( (H5Aexists (d, "NAME") > 0) &&
+             ((a = H5Aopen (d, "NAME", H5P_DEFAULT)) >= 0) )
+        {
+            hid_t at = H5Aget_type (a);
+            if ( (H5Tget_class (at) == H5T_STRING) &&
+                 !H5Tis_variable_str (at) &&
+                 (H5Tget_size (at) < sizeof(what)) )
+            {
+                memset (what, 0, sizeof(what));
+                H5Aread (a, at, what);
+            }
+            H5Tclose (at);
+            H5Aclose (a);
+        }
+        switch (H5Tget_class (type))
+        {
+            case H5T_INTEGER: v->type = NC_INT; break;
+            case H5T_FLOAT:   v->type = NC_DOUBLE; break;
+            case H5T_STRING:
+                if ( !H5Tis_variable_str (type) && (H5Tget_size (type) == 1) )
+                    v->type = NC_CHAR;
+                break;
+            default: break;
+        }
+        if ( (v->type != 0) && (rank >= 1) && (rank <= NC_MAX_DIMS) &&
+             strncmp (what, "This is a netCDF dimension but not", 34) )
+        {
+            v->ndims = rank;
+            for (j=0; j<rank; j++) v->shape[j] = (long long) dims[j];
+            v->record = (maxdims[0] == H5S_UNLIMITED);
+            if (v->record && (v->shape[0] > nc->numrecs))
+                nc->numrecs = v->shape[0];
+            nc->nvars++;
+        }
+        H5Tclose (type);
+        H5Sclose (space);
+        H5Dclose (d);
+    }
+    return (NULL);
+} /* end nc_h5_open() */
+
+/* As nc_values(), of the frame nc->frame */
+static void *nc_h5_values (Nc *nc, NcVar *v, long long count, bool whole)
+{
+    hid_t file = (hid_t) nc->h5_file, d, space, mem, type;
+    hsize_t start[NC_MAX_DIMS], size[NC_MAX_DIMS], n = (hsize_t) count;
+    void *out;
+    int j;
+    herr_t status = -1;
+    if ( v->record && ((nc->frame < 0) || (nc->frame >= v->shape[0])) )
+        return (NULL);
+    out = malloc (((size_t) count + 1) *
+                  ((v->type == NC_CHAR) ? 1 : whole ? sizeof(int) :
+                   sizeof(double)));
+    if (out == NULL) pe ("Config_load_netcdf: out of memory.\n");
+    if ((d = H5Dopen2 (file, v->name, H5P_DEFAULT)) < 0)
+    {
+        free (out);
+        return (NULL);
+    }
+    space = H5Dget_space (d);
+    for (j=0; j<v->ndims; j++)
+    {
+        start[j] = 0;
+        size[j] = (hsize_t) v->shape[j];
+    }
+    if (v->record)
+    {
+        start[0] = (hsize_t) nc->frame;
+        size[0] = 1;
+    }
+    H5Sselect_hyperslab (space, H5S_SELECT_SET, start, NULL, size, NULL);
+    mem = H5Screate_simple (1, &n, NULL);
+    if (v->type == NC_CHAR)
+    {
+        type = H5Tcopy (H5T_C_S1);
+        status = H5Dread (d, type, mem, space, H5P_DEFAULT, out);
+        H5Tclose (type);
+    }
+    else
+        status = H5Dread (d, whole ? H5T_NATIVE_INT : H5T_NATIVE_DOUBLE,
+                          mem, space, H5P_DEFAULT, out);
+    H5Sclose (mem);
+    H5Sclose (space);
+    H5Dclose (d);
+    if (status < 0)
+    {
+        free (out);
+        return (NULL);
+    }
+    return (out);
+} /* end nc_h5_values() */
+#endif /* HAVE_HDF5 */
+
 static void nc_close (Nc *nc)
 {
+#ifdef HAVE_HDF5
+    if (nc->h5)
+    {
+        H5Fclose ((hid_t) nc->h5_file);
+        nc->h5 = FALSE;
+        pthread_mutex_unlock (&nc_h5_lock);
+    }
+#endif
     if (nc->fp) fclose (nc->fp);
+    nc->fp = NULL;
     free (nc->dim);
     free (nc->var);
     return;
@@ -264,10 +564,22 @@ static const char *nc_open (Nc *nc, char *fname)
         if ( nc_bytes (nc, 0, magic, 8) &&
              !memcmp (magic, "\211HDF\r\n\032\n", 8) )
         {
+#ifdef HAVE_HDF5
+            const char *wrong;
+            free (nc->dim);
+            free (nc->var);
+            nc->dim = NULL;
+            nc->var = NULL;
+            nc->ndims = nc->nvars = 0;
+            if ((wrong = nc_h5_open (nc)) == NULL) return (NULL);
             nc_close (nc);
-            return ("is a NetCDF-4 (HDF5) file, which is not read: write it "
-                    "in a classic format\n(ASE's NetCDFTrajectory does, and "
-                    "\"nccopy -k cdf5 in.nc out.nc\" converts)");
+            return (wrong);
+#else
+            nc_close (nc);
+            return ("is a NetCDF-4 (HDF5) file, and this viewer was built "
+                    "without the HDF5\nlibrary: \"nccopy -k cdf5 in.nc "
+                    "out.nc\" makes of it a file that is read");
+#endif
         }
     }
     nc_close (nc);
@@ -280,6 +592,7 @@ static const char *nc_open (Nc *nc, char *fname)
 static long long nc_frames (Nc *nc)
 {
     long long fit;
+    if (nc->h5) return (nc->numrecs);
     if ( (nc->first < 0) || (nc->each <= 0) ) return (0);
     fit = (nc->size - nc->first) / nc->each;
     /* (the last record of a record of one variable need not be filled) */
@@ -304,10 +617,10 @@ static long long nc_count (Nc *nc, NcVar *v, long long n, int *per)
 {
     int first = v->record ? 1 : 0, j;
     long long count = 1;
-    for (j=first; j<v->ndims; j++) count *= nc->dim[v->dim[j]].len;
+    for (j=first; j<v->ndims; j++) count *= v->shape[j];
     *per = 0;
     if ( (v->ndims - first >= 1) && (v->ndims - first <= 2) &&
-         (nc->dim[v->dim[first]].len == n) && (n > 0) )
+         (v->shape[first] == n) && (n > 0) )
         *per = (int) (count / n);
     return (count);
 } /* end nc_count() */
@@ -327,6 +640,9 @@ static void *nc_values (Nc *nc, NcVar *v, const unsigned char *rec,
     long long i;
     union { unsigned int u; float f; } u4;
     union { unsigned long long u; double f; } u8;
+#ifdef HAVE_HDF5
+    if (nc->h5) return (nc_h5_values (nc, v, count, whole));
+#endif
     if (v->record) p = rec + (v->begin - nc->first);
     else
     {
@@ -408,6 +724,10 @@ long long Config_netcdf_frames (char *fname, long long *first, long long *each)
 } /* end Config_netcdf_frames() */
 
 
+/* (what is wrong ends this load: the file, and the library, are let */
+/* go first)                                                         */
+#define NC_PE(...) { nc_close (nc); pe (__VA_ARGS__); }
+
 /* Load the frame of fname whose record starts at offset. Any thread */
 /* may: nothing is kept between calls.                               */
 #define NC_NO_CELL_MARGIN 10.  /* as for Extended XYZ without a Lattice */
@@ -439,24 +759,31 @@ void Config_netcdf_load_at
         if (!strcmp (nc->dim[i].name, "atom")) nat = nc->dim[i].len;
     v = nc_var (nc, "coordinates");
     if ( (v == NULL) || ((v->type != NC_FLOAT) && (v->type != NC_DOUBLE)) )
-        pe ("Config_load_netcdf: \"%s\" has no variable \"coordinates\": it "
+        NC_PE ("Config_load_netcdf: \"%s\" has no variable \"coordinates\": it "
             "is not a trajectory\nin the AMBER convention.\n", fname);
     if ( (nat == 0) && (v->ndims >= 2) )
-        nat = nc->dim[v->dim[v->record ? 1 : 0]].len;
+        nat = v->shape[v->record ? 1 : 0];
     if ( (nat <= 0) || (nat > INT_MAX/4) || (nc_count (nc, v, nat, &per) < 0) ||
          (per != 3) )
-        pe ("Config_load_netcdf: the \"coordinates\" of \"%s\" are not 3 for "
+        NC_PE ("Config_load_netcdf: the \"coordinates\" of \"%s\" are not 3 for "
             "each atom.\n", fname);
     /* the record of this frame: all that changes from frame to frame */
-    if (nc->each > 0)
+    nc->frame = offset;
+    if (nc->h5)
+    {
+        if ( (offset < 0) || (offset >= nc->numrecs) )
+            NC_PE ("Config_load_netcdf: \"%s\" has no frame %lld.\n",
+                   fname, offset);
+    }
+    else if (nc->each > 0)
     {
         if ( (offset < nc->first) || ((offset - nc->first) % nc->each) )
-            pe ("Config_load_netcdf: no frame of \"%s\" starts at %lld.\n",
+            NC_PE ("Config_load_netcdf: no frame of \"%s\" starts at %lld.\n",
                 fname, offset);
         rec = (unsigned char *) malloc ((size_t) nc->each + 1);
         if (rec == NULL) pe ("Config_load_netcdf: out of memory.\n");
         if (!nc_bytes (nc, offset, rec, (size_t) nc->each))
-            pe ("Config_load_netcdf: the frame of \"%s\" could not be "
+            NC_PE ("Config_load_netcdf: the frame of \"%s\" could not be "
                 "read.\n", fname);
     }
     property = (Config_property *)
@@ -471,7 +798,7 @@ void Config_netcdf_load_at
       property[n_property].ncols = cols; \
       property[n_property].data = made[n_made++] = values; \
       if (property[n_property].data == NULL) \
-          pe ("Config_load_netcdf: \"%s\" of \"%s\" could not be read.\n", \
+          NC_PE ("Config_load_netcdf: \"%s\" of \"%s\" could not be read.\n", \
               (v)->name, fname); \
       n_property++; }
     NC_PROPERTY("pos", v, 3, CONFIG_PROPERTY_REAL,
@@ -498,7 +825,7 @@ void Config_netcdf_load_at
                 ((char *) property[n_property-1].data)[i] = EOS;
     }
     else
-        pe ("Config_load_netcdf: \"%s\" does not say what its atoms are "
+        NC_PE ("Config_load_netcdf: \"%s\" does not say what its atoms are "
             "(atom_types, type, Z\nor species).\n", fname);
 
     /* everything else that there is for each atom */
@@ -571,6 +898,8 @@ void Config_netcdf_load_at
         }
     }
 
+    /* (all that is wanted of the file is here now) */
+    nc_close (nc);
     if (Config_load_arrays ((int) nat, lattice, shift, n_property, property,
                             errmsg, info, Config_Alib_to_Alib) != 0)
         pe ("Config_load_netcdf: \"%s\" has %s.\n", fname, errmsg);
@@ -579,7 +908,6 @@ void Config_netcdf_load_at
     free (made);
     free (property);
     free (rec);
-    nc_close (nc);
     return;
 } /* end Config_netcdf_load_at() */
 

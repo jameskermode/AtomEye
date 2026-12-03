@@ -190,6 +190,20 @@ if have_extxyz
   )
 endif
 
+# NetCDF-4 trajectories are HDF5 files, which only the HDF5 library reads
+# (Atoms/Netcdf.c; classic NetCDF files are read without it). In a
+# browser there is none.
+have_hdf5 = false
+if have_extxyz and backend != 'wasm'
+  hdf5_dep = dependency('hdf5', language: 'c', required: get_option('hdf5'),
+    static: get_option('hdf5_static'))
+  if hdf5_dep.found()
+    have_hdf5 = true
+    deps += hdf5_dep
+    deps += declare_dependency(compile_args: ['-DHAVE_HDF5'])
+  endif
+endif
+
 # --------------------------------------------------------------------- sources
 
 subdir('Timer')
@@ -390,6 +404,7 @@ summary({
   'LAPACK': have_lapack,
   'GSL splines': gsl_dep.found(),
   'Extended XYZ (extxyz)': have_extxyz,
+  'NetCDF-4 (HDF5)': have_hdf5,
   'OpenMP threads': have_openmp,
   'Python module': get_option('python').enabled(),
 }, bool_yn: true)

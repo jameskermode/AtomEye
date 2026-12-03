@@ -404,6 +404,50 @@ SCRIPT
     cp nc.xyz not.nc
     "$A" -nowindow -f=ncx.script four.nc < /dev/null > ncbad.log 2>&1 || true
     grep -q "is a NetCDF-4 (HDF5) file" ncbad.log || { why="a NetCDF-4 file was not named as one"; exit 1; }
+    # NetCDF-4, which is HDF5 and read with that library where the viewer
+    # has it: a file written by the NetCDF library, packed, of the frames
+    # make_nc.py --demo makes
+    "$PYTHON" "$tests/make_nc.py" --demo nc4.xyz 4 3
+    cp "$tests/nc4.nc" nc4.nc
+    cat > nc4.script <<'SCRIPT'
+resize 200 150
+capture_png NAME_0.png
+load_config_forward
+capture_png NAME_1.png
+load_config_last
+aux_property_coloring w
+capture_png NAME_last.png
+load_config_backward
+aux_property_coloring tag
+capture_png NAME_2.png
+reload_config
+quit
+SCRIPT
+    sed -e 's/NAME/nc4x/' nc4.script > nc4x.script
+    "$A" -nowindow -f=nc4x.script nc4.xyz < /dev/null > nc4x.log 2>&1
+    sed -e 's/NAME/nc4/' nc4.script > nc4n.script
+    if "$A" -nowindow -f=nc4n.script nc4.nc < /dev/null > nc4.log 2>&1; then
+        grep -q 'reading from "nc4.nc" frame 3 of 4' nc4.log || { why="nc4.nc: its 4 frames were not found"; exit 1; }
+        for f in 0 1 last 2; do
+            cmp nc4x_$f.png nc4_$f.png || { why="nc4.nc: frame $f is not that of the .xyz file"; exit 1; }
+        done
+        if [ -z "$windows" ]; then
+            # on another computer: HDF5 asks for the pieces it reads
+            cp nc4.nc "$FAKE_REMOTE_HOME/far4.nc"
+            sed -e 's/NAME/nc4far/' nc4.script > nc4far.script
+            : > "$FAKE_SSH_LOG"
+            ATOMEYE_REMOTE_FRAMES_MB=0 "$A" -nowindow -f=nc4far.script there.example:far4.nc < /dev/null > nc4far.log 2>&1
+            grep -q "its frames are fetched as they are asked for" nc4far.log || { why="the frames of a NetCDF-4 file there were not fetched one by one"; exit 1; }
+            for f in 0 1 last 2; do
+                cmp nc4x_$f.png nc4far_$f.png || { why="far4.nc: frame $f fetched by itself differs"; exit 1; }
+            done
+            test "$(wc -l < "$FAKE_SSH_LOG")" -eq 1 || { why="ssh was run $(wc -l < "$FAKE_SSH_LOG") times for one NetCDF-4 file"; exit 1; }
+        fi
+        echo "(NetCDF-4 read with HDF5)"
+    else
+        grep -q "built without the HDF5" nc4.log || { why="nc4.nc was not shown"; exit 1; }
+        echo "(no HDF5 in this viewer: NetCDF-4 not tested)"
+    fi
     "$A" -nowindow -f=ncx.script not.nc < /dev/null > ncbad.log 2>&1 || true
     grep -q "is not a NetCDF file" ncbad.log || { why="a file that is not NetCDF was not refused"; exit 1; }
     # on another computer: the header, then the record of each frame asked for

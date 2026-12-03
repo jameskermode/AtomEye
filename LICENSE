@@ -29,6 +29,11 @@ Parts with their own terms:
 - extxyz/ (a git submodule) is the libAtoms Extended XYZ library, MIT
   licensed: see extxyz/LICENSE. It contains libcleri, also MIT licensed: see
   extxyz/libcleri/LICENSE.md.
+- Binaries that are released (wheels, the Windows and macOS programs)
+  contain the HDF5 library, (c) The HDF Group and The Board of Trustees of
+  the University of Illinois, under a BSD-style licence: see
+  LICENSES/HDF5.txt. Its source is not part of this repository
+  (tools/build_hdf5.sh fetches it).
 - AX/AXkeysym.h is generated from keysymdef.h of the X11 protocol headers,
   (c) The Open Group and Digital Equipment Corporation, under the MIT/X11
   licence.
