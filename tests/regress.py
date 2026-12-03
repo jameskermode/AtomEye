@@ -159,6 +159,13 @@ load_config_forward
 load_config_forward
 load_config_forward
 capture_png i.png
+set n->glob_advance 2
+load_config_forward
+load_config_forward
+load_config_forward
+load_config_backward
+load_config_backward
+capture_png j.png
 """),
     # the same with a cell so small that it is repeated, or not checked
     "ahead_small": ([], {"t.xyz": bcc(1, frames=8)}, "t.xyz", """

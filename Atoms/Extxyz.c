@@ -474,7 +474,7 @@ void Config_extxyz_load_at
 void Config_load_extxyz_filename (char *fname, FILE *info, Alib_Declare_Config)
 {
     char buf[EXTXYZ_FNAME_SIZE], fmt[32], *framestr, *nfname;
-    int n_frame, inc, requested;
+    int n_frame, inc, requested, step = 0;
     long long offset;
     int previous_frame = extxyz_frame, same_file;
 
@@ -509,13 +509,14 @@ void Config_load_extxyz_filename (char *fname, FILE *info, Alib_Declare_Config)
     else if (strstr(framestr, "forward"))
     {
         if (sscanf(framestr, "forward:%d", &inc) != 1) inc = 1;
-        extxyz_frame += inc;
+        extxyz_frame += (step = inc);
         /* past the last one: back to the first */
         if (extxyz_frame_offset(nfname, extxyz_frame) < 0) extxyz_frame = 0;
     }
     else if (strstr(framestr, "backward"))
     {
         if (sscanf(framestr, "backward:%d", &inc) != 1) inc = 1;
+        step = -inc;
         if ((extxyz_frame -= inc) <= -1)
         { /* before the first one: on to the last */
             extxyz_index_all (nfname);
@@ -552,11 +553,15 @@ void Config_load_extxyz_filename (char *fname, FILE *info, Alib_Declare_Config)
     if ( !(Config_extxyz_ahead &&
            Config_extxyz_ahead (nfname, offset, info)) )
         Config_extxyz_load_at (nfname, offset, info, Config_Alib_to_Alib);
-    /* stepping through the file: the frame after this one the same way */
+    /* stepping through the file: the frame after this one the same way, */
+    /* which is as many frames on again if this was a step of several    */
     extxyz_next_offset = -1;
     if (same_file && (extxyz_frame != previous_frame))
     {
         inc = (extxyz_frame > previous_frame) ? 1 : -1;
+        if ( (strstr(framestr, "forward") || strstr(framestr, "backward")) &&
+             (inc*step > 0) )
+            inc = step;
         if (extxyz_frame + inc >= 0)
             extxyz_next_offset =
                 extxyz_frame_offset (nfname, extxyz_frame + inc);
