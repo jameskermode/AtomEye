@@ -135,6 +135,8 @@ jobs:
           meson setup build-new -Dwindow_system=none -Dextxyz=enabled
           meson compile -C build-new
           python tests/regress.py build-new/A ../base/build/A
+          # and with no frames kept but the one built ahead
+          ATOMEYE_FRAME_CACHE_MB=0 python tests/regress.py build-new/A ../base/build/A
 
   windows:
     name: windows (${{ matrix.window_system }})

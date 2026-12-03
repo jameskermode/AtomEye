@@ -41,15 +41,18 @@ static struct
 {
     char *fname;
     time_t mtime;
+    long mtime_ns;  /* and the fraction of a second, where known */
     off_t size;
     int n_frame;     /* frames found so far, whole ones */
     int n_alloc;
     long long *offset; /* where each of them starts */
     long long next;    /* where the search for more goes on */
     int complete;    /* the file has been read to its end */
-} extxyz_index = {NULL, 0, 0, 0, 0, NULL, 0, 0};
+} extxyz_index = {NULL, 0, 0, 0, 0, 0, NULL, 0, 0};
 
-static cleri_grammar_t *extxyz_grammar = NULL;
+/* (one for each thread that reads: a grammar holds the buffers its */
+/* regular expressions match into)                                  */
+static __thread cleri_grammar_t *extxyz_grammar = NULL;
 
 /* Current frame; kept between calls for "forward" and "backward" */
 static int extxyz_frame = 0;
@@ -153,9 +156,22 @@ static int extxyz_count_end (int keep, int wait, long long **offset)
 /* (reading ahead: see below) */
 extern int (*Config_extxyz_ahead) (char *fname, long long offset, FILE *info);
 static long long extxyz_next_offset = -1;
+static int extxyz_next_frame = 0, extxyz_next_step = 1;
 
 /* Is the index that of fname, with the file as it was? If not it is */
 /* forgotten, with all that was being done for the file it was of.   */
+/* The fraction of a second of the time a file was last written [ns]: */
+/* a file that is written again and again with frames of one size,    */
+/* several times a second, is to be seen to have changed, as what was */
+/* read of it may be kept (Config_extxyz_ahead).                      */
+#if defined(__APPLE__)
+#define EXTXYZ_MTIME_NS(st) ((long)(st).st_mtimespec.tv_nsec)
+#elif defined(_WIN32)
+#define EXTXYZ_MTIME_NS(st) 0L
+#else
+#define EXTXYZ_MTIME_NS(st) ((long)(st).st_mtim.tv_nsec)
+#endif
+
 static int extxyz_index_check (char *fname)
 {
     struct stat st;
@@ -163,6 +179,7 @@ static int extxyz_index_check (char *fname)
         pe ("Config_load_extxyz: cannot stat \"%s\".\n", fname);
     if ( extxyz_index.fname && !strcmp(extxyz_index.fname, fname) &&
          (extxyz_index.mtime == st.st_mtime) &&
+         (extxyz_index.mtime_ns == EXTXYZ_MTIME_NS(st)) &&
          (extxyz_index.size == st.st_size) )
         return (1);
 #ifdef EXTXYZ_THREADS
@@ -174,6 +191,7 @@ static int extxyz_index_check (char *fname)
     free (extxyz_index.offset);
     extxyz_index.fname = strdup(fname);
     extxyz_index.mtime = st.st_mtime;
+    extxyz_index.mtime_ns = EXTXYZ_MTIME_NS(st);
     extxyz_index.size = st.st_size;
     extxyz_index.n_frame = 0;
     extxyz_index.n_alloc = 0;
@@ -309,32 +327,43 @@ static long long extxyz_frame_offset (char *fname, int k)
 #define EXTXYZ_READ(fp,nat,xinfo,arrays,error_message) \
     extxyz_read_ll_opts(extxyz_grammar,fp,nat,xinfo,arrays,NULL,error_message,1,1)
 
-/* While a frame is looked at, the one that stepping on in the same  */
-/* direction would show can be made ready by another thread. That is */
+/* While a frame is looked at, the ones that stepping on in the same */
+/* direction would show can be made ready by other threads. That is  */
 /* the application's to do, as it knows what is to be made of a      */
-/* frame; what it needs for it is here. A load notes where the next  */
-/* frame is (Config_extxyz_next()), asks before reading whether the  */
-/* frame it is about to read has been put in place already           */
-/* (Config_extxyz_ahead), and Config_extxyz_load_at() is the reading */
-/* that another thread may do. libextxyz is never in use by two      */
-/* threads at once: Config_extxyz_ahead waits for the thread.        */
+/* frame; what it needs for it is here. A load notes which frames    */
+/* would be next (Config_extxyz_next()), asks before reading whether */
+/* the application has put the frame in place itself                 */
+/* (Config_extxyz_ahead; fname NULL tells it to forget what it has   */
+/* of the file, which has changed, and to let its threads finish),   */
+/* and Config_extxyz_load_at() is the reading, which any number of   */
+/* threads may do at once.                                           */
 int (*Config_extxyz_ahead) (char *fname, long long offset, FILE *info) = NULL;
 
-/* The frame that a step like the last one would show next: 1, with */
-/* its file in fname[size] and where it starts there, or 0 if the   */
-/* last load was not a step through a file.                         */
-int Config_extxyz_next (char *fname, int size, long long *offset)
+/* The frames that steps like the last one would show next, nearest */
+/* first: how many of them, at most max, with the file in           */
+/* fname[size] and where each starts in offset[]. 0 if the last     */
+/* load was not a step through a file. Beyond the first only frames */
+/* whose place in the file is known already are given: nothing is   */
+/* read to find more.                                               */
+int Config_extxyz_next (char *fname, int size, long long *offset, int max)
 {
+    int n, k;
     if ((extxyz_next_offset < 0) || (extxyz_index.fname == NULL) ||
-        ((int)strlen(extxyz_index.fname) >= size)) return (0);
+        ((int)strlen(extxyz_index.fname) >= size) || (max < 1)) return (0);
     strcpy (fname, extxyz_index.fname);
-    *offset = extxyz_next_offset;
-    return (1);
+    offset[0] = extxyz_next_offset;
+    for (n=1; n<max; n++)
+    {
+        k = extxyz_next_frame + n*extxyz_next_step;
+        if ((k < 0) || (k >= extxyz_index.n_frame)) break;
+        offset[n] = extxyz_index.offset[k];
+    }
+    return (n);
 } /* end Config_extxyz_next() */
 
-/* Stop the threads that count frames and read ahead, and wait for    */
-/* them: before the program ends, so that it is not left to whichever */
-/* of them happens to finish last to end it.                          */
+/* Stop the thread that counts frames and those that read ahead, and  */
+/* wait for them: before the program ends, so that it is not left to  */
+/* whichever of them happens to finish last to end it.                */
 void Config_extxyz_threads_end (void)
 {
 #ifdef EXTXYZ_THREADS
@@ -563,8 +592,12 @@ void Config_load_extxyz_filename (char *fname, FILE *info, Alib_Declare_Config)
              (inc*step > 0) )
             inc = step;
         if (extxyz_frame + inc >= 0)
+        {
+            extxyz_next_frame = extxyz_frame + inc;
+            extxyz_next_step = inc;
             extxyz_next_offset =
-                extxyz_frame_offset (nfname, extxyz_frame + inc);
+                extxyz_frame_offset (nfname, extxyz_next_frame);
+        }
     }
 
     /* nfname points into buf, so build the new name before copying */
