@@ -11,6 +11,9 @@
 set -e
 A=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 tests=$(cd "$(dirname "$0")" && pwd)
+# (on Windows: a program that stands in for ssh.exe, see below)
+fake_ssh=
+[ -z "$3" ] || fake_ssh=$(cd "$(dirname "$3")" && pwd)/$(basename "$3")
 if [ "$2" = "no-extxyz" ]; then
     echo "built without Extended XYZ support, skipping"
     exit 77
@@ -616,9 +619,9 @@ fi
 # on Windows the viewer starts ssh.exe, which the script above cannot
 # stand in for: with a program that can (tests/fake_ssh.c), a trajectory
 # there is asked for frame by frame through the one ssh, as elsewhere
-if [ -n "$windows" ] && [ -n "$3" ] && [ -f nc.xyz ] && [ -f packed.zip ]; then
+if [ -n "$windows" ] && [ -n "$fake_ssh" ] && [ -f nc.xyz ] && [ -f packed.zip ]; then
     mkdir "$out/winbin"
-    cp "$3" "$out/winbin/ssh.exe"
+    cp "$fake_ssh" "$out/winbin/ssh.exe"
     PATH="$out/winbin:$PATH"
     cp nc.xyz "$FAKE_REMOTE_HOME/win.xyz"
     cp nc_2.nc "$FAKE_REMOTE_HOME/win.nc"
