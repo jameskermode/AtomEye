@@ -229,39 +229,12 @@ void reload_config (int iw, bool term_input_filename)
     old_np = np;
     CLONE(symbol, SYMBOL_SIZE*np, char, old_symbol);
     i = CONFIG_LOAD (config_fname, Config_Aapp_to_Alib);
-
-    for (k=0; k<CONFIG_num_auxiliary; k++)
-        if (*blank_advance(CONFIG_auxiliary_name[k])==EOS)
-            sprintf(CONFIG_auxiliary_name[k], "auxiliary%d", k);
-    rebind_CT (Config_Aapp_to_Alib, "", ct, &tp); cr();
-    Neighborlist_Recreate_Form (Config_Aapp_to_Alib, ct, N);
-    if (i == CONFIG_CFG_LOADED)
-        N->s_overflow_err_handler =
-            NEIGHBORLIST_S_OVERFLOW_ERR_HANDLER_FOLD_INTO_PBC;
-    else
-        N->s_overflow_err_handler =
-            NEIGHBORLIST_S_OVERFLOW_ERR_HANDLER_BOUNDING_BOX;
-    N->small_cell_err_handler = NEIGHBORLIST_SMALL_CELL_ERR_HANDLER_MULTIPLY;
-    for (i=0; i<ct->t; i++)
-        for (j=i; j<ct->t; j++)
-            for (k=0; k<rcut_patch_top; k++)
-                if ( ( ( (rcut_patch[k].Zi == ct->Z[i]) &&
-                         (rcut_patch[k].Zj == ct->Z[j]) ) ||
-                       ( (rcut_patch[k].Zi == ct->Z[j]) &&
-                         (rcut_patch[k].Zj == ct->Z[i]) ) ) )
-                    NEIGHBOR_TABLE(N->rcut,ct,i,j) =
-                        NEIGHBOR_TABLE(N->rcut,ct,j,i) = rcut_patch[k].rcut;
-    Neighborlist_Recreate (Config_Aapp_to_Alib, stdout, ct, &tp, N);
+    config_build (i, NEIGHBORLIST_SMALL_CELL_ERR_HANDLER_MULTIPLY, stdout,
+                  TRUE, stdout, NULL);
     V3mM3 (hook_s, H, tmp);
     V3SUB (tmp, n[iw].hook, dx);
     V3EQV (tmp, n[iw].hook);
     V3AdD (dx, AX_3D[iw].x);
-    M3InV (H, HI, volume);
-    lengthscale = cbrt(volume);
-    V3ASSIGN (0.5,0.5,0.5,tmp);
-    V3mM3 (tmp, H, cm);
-    geo_clear_has_evaluated_flags();
-    evaluate_geo_measures(); Free(s1); Free(mass);
 
     if  ( ComputeLeastSquareStrain )
     {

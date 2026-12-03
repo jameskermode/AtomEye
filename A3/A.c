@@ -1207,54 +1207,17 @@ int main (int argc, char *argv[])
 #ifdef USE_CUI
     if (cui_enabled && IS_MANAGER) timing[1] = cui_wtime() - timing[0];
 #endif
-    for (k=0; k<CONFIG_num_auxiliary; k++)
-        if (*blank_advance(CONFIG_auxiliary_name[k])==EOS)
-            sprintf(CONFIG_auxiliary_name[k], "auxiliary%d", k);
     /* more functionalities than you may need */
     guess_to_be_PBC = TRUE;
     M3InV (H, HI, volume);
     lengthscale = cbrt(volume);
-    rebind_CT (Config_Aapp_to_Alib, "", ct, &tp); cr();
-    Neighborlist_Recreate_Form (Config_Aapp_to_Alib, ct, N);
-    /* Everything is assumed to be under PBC except overflow */
-    /* error treatment is different for PDB and CFG.         */
-    /* CFG would always fold; whereas if the PDB has no      */
-    /* CRYST1 tag, a bounding box H[][] would be used that   */
-    /* is so large that the PBC is in reality detached. If   */
-    if (i == CONFIG_CFG_LOADED)
-        N->s_overflow_err_handler =
-            NEIGHBORLIST_S_OVERFLOW_ERR_HANDLER_FOLD_INTO_PBC;
-    else
-        N->s_overflow_err_handler =
-            NEIGHBORLIST_S_OVERFLOW_ERR_HANDLER_BOUNDING_BOX;
-
-    /* Use default value of small_cell_err_handler */
-    N->small_cell_err_handler = NEIGHBORLIST_DEF_SMALL_CELL_ERR_HANDLER;
 #ifdef USE_CUI
-    N->small_cell_err_handler = cui_small_cell_err_handler;
+    config_build (i, cui_small_cell_err_handler, stdout, TRUE,
+                  (cui_enabled && !IS_MANAGER) ? NULL : stdout, &timing[2]);
+#else
+    config_build (i, NEIGHBORLIST_DEF_SMALL_CELL_ERR_HANDLER, stdout, TRUE,
+                  stdout, NULL);
 #endif
-
-    /* the PDB does have CRYST1 tag but still overflows, the */
-    /* above still happens. Only when there is CRYST1 tag    */
-    /* and all atoms are rigorously inside the orthogonal    */
-    /* box can that really tight PBC be achieved. In effect  */
-    /* the s-bounds check for PDB files is a test of whether */
-    /* the author means seriously about his CRYST1 tags.     */
-#ifdef USE_CUI
-    if (cui_enabled &&  IS_MANAGER) timing[0] = cui_wtime();
-    if (cui_enabled && !IS_MANAGER)
-        Neighborlist_Recreate (Config_Aapp_to_Alib, NULL, ct, &tp, N);
-    else
-#endif
-    Neighborlist_Recreate (Config_Aapp_to_Alib, stdout, ct, &tp, N);
-#ifdef USE_CUI
-    if (cui_enabled && IS_MANAGER) timing[2] = cui_wtime() - timing[0];
-#endif
-    /* H[][] may have been modified in Neighborlist_Recreate() */
-    M3InV (H, HI, volume);
-    lengthscale = cbrt(volume);
-    geo_clear_has_evaluated_flags();
-    evaluate_geo_measures(); Free(s1); Free(mass);
 #ifdef USE_CUI
     if (!cui_enabled || IS_MANAGER) {
 #endif
@@ -1263,8 +1226,6 @@ int main (int argc, char *argv[])
 #ifdef USE_CUI
     }
 #endif
-    V3ASSIGN (0.5,0.5,0.5,tmp);
-    V3mM3 (tmp,H,cm);
     rcut_patching = rcut_patch_top = 0;
     select_fbasename (config_fname);
 #ifdef USE_CUI
