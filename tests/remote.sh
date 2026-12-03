@@ -31,7 +31,7 @@ export TMPDIR="$out/tmp"
 export FAKE_REMOTE_HOME="$out/there" FAKE_SSH_LOG="$out/ssh.asked"
 cat > bin/ssh <<'SSH'
 #!/bin/sh
-while [ $# -gt 0 ]; do case "$1" in -T|-n) shift;; *) break;; esac; done
+while [ $# -gt 0 ]; do case "$1" in -T|-n|-C) shift;; *) break;; esac; done
 host=$1; shift
 echo "$host: $*" >> "$FAKE_SSH_LOG"
 if [ "$host" = "nowhere" ]; then echo "ssh: Could not resolve hostname nowhere" >&2; exit 255; fi
@@ -114,7 +114,7 @@ SCRIPT
 # the second time it is asked)
 cat > "$out/bin/ssh" <<'SSH'
 #!/bin/sh
-while [ $# -gt 0 ]; do case "$1" in -T|-n) shift;; *) break;; esac; done
+while [ $# -gt 0 ]; do case "$1" in -T|-n|-C) shift;; *) break;; esac; done
 shift
 n=$(cat "$FAKE_SSH_LOG.count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_SSH_LOG.count"
 if [ $n -ge 2 ]; then cat "$FAKE_REMOTE_HOME/si.xyz"; else cat "$FAKE_REMOTE_HOME/growing.xyz"; fi
@@ -123,6 +123,54 @@ grep -v shell_marker reload.script > r.script
 "$A" -nowindow -f=r.script there.example:growing.xyz < /dev/null > reload.log 2>&1
 cmp xyz1.png reload_after.png || { why="reload_config did not fetch the file again"; exit 1; }
 if cmp -s reload_before.png reload_after.png; then echo "nothing changed on reload"; exit 1; fi
+
+
+# a trajectory of some size (here: of any size) is fetched frame by frame
+# through one ssh that stays: the same pictures as from the file here, far
+# fewer bytes than the file has, and frames written since are found
+cat > "$out/bin/ssh" <<'SSH'
+#!/bin/sh
+while [ $# -gt 0 ]; do case "$1" in -T|-n|-C) shift;; *) break;; esac; done
+host=$1; shift
+echo "$host: asked" >> "$FAKE_SSH_LOG"
+cd "$FAKE_REMOTE_HOME" && HOME=$FAKE_REMOTE_HOME sh -c "$*" | tee -a "$FAKE_SSH_LOG.bytes"
+SSH
+i=0; while [ $i -lt 20 ]; do cat "$tests/si.xyz"; i=$((i+1)); done > traj.xyz
+head -n 2046 traj.xyz > "$FAKE_REMOTE_HOME/traj.xyz"
+cat > frames.script <<'SCRIPT'
+capture_png NAME_3.png
+load_config_forward
+capture_png NAME_4.png
+load_config_backward
+capture_png NAME_3again.png
+load_config WHERE:21
+capture_png NAME_21.png
+load_config_last
+capture_png NAME_last.png
+shell_marker
+reload_config
+load_config_last
+capture_png NAME_grown.png
+quit
+SCRIPT
+sed -e 's/NAME/here/' -e 's/WHERE/traj.xyz/' -e 's/shell_marker//' frames.script > frames_here.script
+"$A" -nowindow -f=frames_here.script traj.xyz:3 < /dev/null > frames_here.log 2>&1
+sed -e 's/NAME/far/' -e 's/WHERE/there.example:traj.xyz/' -e 's/shell_marker/pause 4/' frames.script > frames_far.script
+: > "$FAKE_SSH_LOG"; rm -f "$FAKE_SSH_LOG.bytes"
+(sleep 2; cp traj.xyz "$FAKE_REMOTE_HOME/traj.xyz") &
+ATOMEYE_REMOTE_FRAMES_MB=0 "$A" -nowindow -f=frames_far.script there.example:traj.xyz:3 < /dev/null > frames_far.log 2>&1
+wait
+grep -q "its frames are fetched as they are asked for" frames_far.log || { why="the frames were not fetched one by one"; exit 1; }
+for f in 3 4 3again 21; do
+    cmp here_$f.png far_$f.png || { why="frame $f fetched by itself differs"; exit 1; }
+done
+# (the last frame there was number 30 when it was asked for, then 39)
+cmp here_last.png far_grown.png || { why="frames written since were not found by reload_config"; exit 1; }
+if cmp -s far_last.png far_grown.png; then why="reload_config changed nothing"; exit 1; fi
+test "$(wc -l < "$FAKE_SSH_LOG")" -eq 1 || { why="ssh was run $(wc -l < "$FAKE_SSH_LOG") times for one file"; exit 1; }
+sent=$(wc -c < "$FAKE_SSH_LOG.bytes"); all=$(wc -c < traj.xyz)
+test "$sent" -lt $((all/2)) || { why="$sent bytes were sent of a file of $all"; exit 1; }
+test -z "$(ls "$TMPDIR")" || { why="copies were left behind"; exit 1; }
 
 fi
 

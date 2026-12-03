@@ -153,6 +153,28 @@ static int extxyz_count_end (int keep, int wait, long long **offset)
 #endif /* EXTXYZ_THREADS */
 
 
+/* A file of which only the frames that are asked for are here: the  */
+/* copy of one on another computer, which is large and far away      */
+/* (A3/remote.c). Where its frames start is asked of whoever gets    */
+/* them, as most of the copy is empty, and a frame is fetched before */
+/* it is read.                                                       */
+/* Is fname such a file? Then its size, and a number that changes    */
+/* when the file it is a copy of does, are given if asked for.       */
+int (*Config_extxyz_partial)
+(const char *fname, long long *size, long long *stamp) = NULL;
+/* The frames that start at `from` or after it, at most max: how    */
+/* many (-1 if they could not be asked for), with where they start  */
+/* in offset[], where to go on from in *next, and whether those     */
+/* were the last in *complete.                                      */
+int (*Config_extxyz_partial_index)
+(const char *fname, long long from, int max, long long *offset,
+ long long *next, int *complete) = NULL;
+/* Have the frame that starts at offset here: 0 if it cannot be got. */
+/* Any thread may ask.                                               */
+int (*Config_extxyz_partial_fetch) (const char *fname, long long offset) = NULL;
+#define EXTXYZ_PARTIAL(fname) \
+    (Config_extxyz_partial && Config_extxyz_partial (fname, NULL, NULL))
+
 /* (reading ahead: see below) */
 extern int (*Config_extxyz_ahead) (char *fname, long long offset, FILE *info);
 static long long extxyz_next_offset = -1;
@@ -175,11 +197,21 @@ static int extxyz_next_frame = 0, extxyz_next_step = 1;
 static int extxyz_index_check (char *fname)
 {
     struct stat st;
-    if (stat(fname, &st) != 0)
-        pe ("Config_load_extxyz: cannot stat \"%s\".\n", fname);
+    long long size, stamp;
+    if (Config_extxyz_partial && Config_extxyz_partial (fname, &size, &stamp))
+    { /* (the copy here changes with each frame that is fetched) */
+        st.st_size = size;
+        st.st_mtime = 0;
+    }
+    else
+    {
+        if (stat(fname, &st) != 0)
+            pe ("Config_load_extxyz: cannot stat \"%s\".\n", fname);
+        stamp = EXTXYZ_MTIME_NS(st);
+    }
     if ( extxyz_index.fname && !strcmp(extxyz_index.fname, fname) &&
          (extxyz_index.mtime == st.st_mtime) &&
-         (extxyz_index.mtime_ns == EXTXYZ_MTIME_NS(st)) &&
+         (extxyz_index.mtime_ns == (long) stamp) &&
          (extxyz_index.size == st.st_size) )
         return (1);
 #ifdef EXTXYZ_THREADS
@@ -191,7 +223,7 @@ static int extxyz_index_check (char *fname)
     free (extxyz_index.offset);
     extxyz_index.fname = strdup(fname);
     extxyz_index.mtime = st.st_mtime;
-    extxyz_index.mtime_ns = EXTXYZ_MTIME_NS(st);
+    extxyz_index.mtime_ns = (long) stamp;
     extxyz_index.size = st.st_size;
     extxyz_index.n_frame = 0;
     extxyz_index.n_alloc = 0;
@@ -244,6 +276,26 @@ static void extxyz_index_extend (char *fname, int want)
     FILE *fp = NULL;
     long long start;
     int found;
+    if (EXTXYZ_PARTIAL(fname))
+    { /* as many as are wanted and one more, which is frame "want" */
+        long long some[256];
+        int i, n, complete;
+        while ( !extxyz_index.complete && (extxyz_index.n_frame <= want) )
+        {
+            n = Config_extxyz_partial_index
+                (fname, extxyz_index.next,
+                 (int) MIN(256LL, (long long)want + 1 - extxyz_index.n_frame),
+                 some, &start, &complete);
+            if (n < 0)
+                pe ("Config_load_extxyz: the frames of \"%s\" could not be "
+                    "asked for.\n", fname);
+            for (i=0; i<n; i++) extxyz_index_add (some[i]);
+            extxyz_index.next = start;
+            extxyz_index.complete = complete;
+            if (n == 0) break;
+        }
+        return;
+    }
 #ifdef EXTXYZ_THREADS
     extxyz_count_collect (0);
     /* all of them are asked for: the other thread is on its way there */
@@ -302,7 +354,8 @@ static long long extxyz_frame_offset (char *fname, int k)
     if (k < 0) return (-1);
     extxyz_index_extend (fname, k);
     if (k < extxyz_index.n_frame) return (extxyz_index.offset[k]);
-    if (extxyz_index.complete || (k > extxyz_index.n_frame)) return (-1);
+    if (extxyz_index.complete || (k > extxyz_index.n_frame) ||
+        EXTXYZ_PARTIAL(fname)) return (-1);
     /* the frames before it are known and the rest of the file is not: */
     /* it starts where they end, after any blank lines, if there is    */
     /* anything there (to load it will tell whether it is a frame)     */
@@ -390,6 +443,10 @@ void Config_extxyz_load_at
 
     if (extxyz_grammar == NULL)
         extxyz_grammar = compile_extxyz_kv_grammar();
+    if ( EXTXYZ_PARTIAL(fname) &&
+         !Config_extxyz_partial_fetch (fname, offset) )
+        pe ("Config_load_extxyz: the frame of \"%s\" could not be "
+            "fetched.\n", fname);
     fp = extxyz_fopen(fname, "rb");
     if (fp == NULL)
         pe ("Config_load_extxyz: cannot open \"%s\".\n", fname);

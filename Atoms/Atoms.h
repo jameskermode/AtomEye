@@ -626,6 +626,13 @@ void Config_extxyz_threads_end (void);
 /* Having the next frame ready before it is asked for: see Extxyz.c */
 extern int (*Config_extxyz_ahead) (char *fname, long long offset, FILE *info);
 int Config_extxyz_next (char *fname, int size, long long *offset, int max);
+/* a file of which only the frames asked for are here: see Extxyz.c */
+extern int (*Config_extxyz_partial)
+(const char *fname, long long *size, long long *stamp);
+extern int (*Config_extxyz_partial_index)
+(const char *fname, long long from, int max, long long *offset,
+ long long *next, int *complete);
+extern int (*Config_extxyz_partial_fetch) (const char *fname, long long offset);
 /* where the ":" of "file.xyz:frame" is, or NULL; Config.c */
 char *Config_extxyz_frame_separator(char *fname);
 /* Load one frame from a (multi-frame) Extended XYZ file; Extxyz.c */

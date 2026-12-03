@@ -571,6 +571,11 @@ static void frame_ahead_plan (void)
     long long want[KEPT_AHEAD_MAX];
     pthread_t thread;
     int i, n = Config_extxyz_next (fname, sizeof(fname), want, KEPT_AHEAD_MAX);
+    /* frames that are fetched from another computer as they are asked */
+    /* for: only the next two, as each is a wait for whoever wants     */
+    /* another, and costs what the connection costs                    */
+    if ( (n > 2) && Config_extxyz_partial &&
+         Config_extxyz_partial (fname, NULL, NULL) ) n = 2;
     pthread_mutex_lock (&kept.lock);
     if ((n > 0) && (!kept.valid || strcmp(fname, kept.fname))) n = 0;
     for (i=0; i<n; i++) kept.want[i] = want[i];
