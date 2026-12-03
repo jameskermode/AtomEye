@@ -596,9 +596,10 @@ if [ -f nc.xyz ] && [ -f packed.zip ] && command -v curl > /dev/null; then
     wait $grower
     cmp ncx_last.png webgrow_last.png || { why="the frames written to a file at a URL since were not found"; exit 1; }
     # a server that sends all of a file whatever is asked for: all is fetched
-    if [ -n "$server" ]; then
+    port=
+    [ -z "$server" ] || port=$(sed -n 's/.*port \([0-9][0-9]*\).*/\1/p' "$out/server.out" | head -n 1)
+    if [ -n "$port" ]; then
         cp nc.xyz "$out/there/whole.xyz"
-        port=$(sed -n 's/.*port \([0-9][0-9]*\).*/\1/p' "$out/server.out" | head -n 1)
         sed -e 's/NAME/webw/' -e "s|WHERE|http://127.0.0.1:$port/whole.xyz|" nc.script > webw.script
         viewer -f=webw.script "http://127.0.0.1:$port/whole.xyz" > webw.log 2>&1 || { why="a file at a URL without parts was not shown"; exit 1; }
         if grep -q "its frames are fetched as they are asked for" webw.log; then why="a server that gives no parts was asked for them"; exit 1; fi
