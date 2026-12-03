@@ -1116,6 +1116,14 @@ static bool proc_close(int iw, char *instr, char **outstr)
     if (cui_iw < 0) Config_extxyz_threads_end();
 #endif
     AX_closewindow(iw);
+#if !defined(ATOMEYE_LIB) && !defined(USE_P3D)
+    /* The last window of the program: end it here. pthread_exit() below */
+    /* would leave that to whenever the last thread finishes, which is   */
+    /* the same thing when this is the last thread, but not something to */
+    /* depend on (under the thread sanitizer the process then never      */
+    /* ends, once any other thread has existed).                         */
+    if (cui_iw < 0) exit(0);
+#endif
 #if defined(AX_BACKEND_SDL3) && !defined(ATOMEYE_LIB)
     /* The one window lives on the main thread, so closing it ends the */
     /* program. pthread_exit() here would leave the process waiting    */
