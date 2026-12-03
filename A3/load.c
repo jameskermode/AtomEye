@@ -48,7 +48,7 @@ static void build_settings
 
 /* The atoms, cell and properties of a frame are in place: work out all  */
 /* that follows from them and does not depend on a window. That is the   */
-/* chemical species, the neighbour list with the cutoffs patched so far, */
+/* chemical species, the neighbour list with the cutoffs patched so away, */
 /* the cell's inverse, volume and centre, and the coordination numbers   */
 /* (with the other geometric measures, once they have been asked for).   */
 /* Nothing is used but the frame and the settings, and nothing printed   */
@@ -162,7 +162,7 @@ static struct
     Kept *frame;
     int n, n_alloc;
     size_t bytes, budget, last_bytes;
-    long long here;          /* the frame on show: the far ones go first */
+    long long here;          /* the frame on show: the away ones go first */
     long long want[KEPT_AHEAD_MAX];  /* to build, nearest first */
     int n_want;
     long long building;      /* what the thread is on, or -1 */
@@ -397,19 +397,19 @@ static void kept_remove (Kept *k)
 static Kept *kept_furthest (void)
 {
     int i;
-    Kept *far = NULL;
+    Kept *away = NULL;
     for (i=0; i<kept.n; i++)
-        if ( (far == NULL) ||
-             (KEPT_FAR(kept.frame[i].offset) > KEPT_FAR(far->offset)) )
-            far = kept.frame + i;
-    return (far);
+        if ( (away == NULL) ||
+             (KEPT_FAR(kept.frame[i].offset) > KEPT_FAR(away->offset)) )
+            away = kept.frame + i;
+    return (away);
 } /* end kept_furthest() */
 
 /* Keep *k, whose frame is then the kept frames': the furthest go to */
 /* make room, but one frame is kept whatever its size.               */
 static void kept_add (Kept *k)
 {
-    Kept *far;
+    Kept *away;
     if (kept.n == kept.n_alloc)
     {
         kept.n_alloc = 2*kept.n_alloc + 8;
@@ -421,9 +421,9 @@ static void kept_add (Kept *k)
     kept.last_bytes = k->bytes;
     while ((kept.bytes > kept.budget) && (kept.n > 1))
     {
-        far = kept_furthest();
-        kept_free (far);
-        kept_remove (far);
+        away = kept_furthest();
+        kept_free (away);
+        kept_remove (away);
     }
     return;
 } /* end kept_add() */
@@ -446,12 +446,12 @@ static long long kept_next (void)
 {
     int i;
     long long offset;
-    Kept *far = kept_furthest();
+    Kept *away = kept_furthest();
     for (i=0; i<kept.n_want; i++)
         if (!kept_find (offset = kept.want[i]))
             return ( ((kept.n == 0) ||
                       (kept.bytes + kept.last_bytes <= kept.budget) ||
-                      (KEPT_FAR(far->offset) > KEPT_FAR(offset))) ?
+                      (KEPT_FAR(away->offset) > KEPT_FAR(offset))) ?
                      offset : -1 );
     return (-1);
 } /* end kept_next() */
