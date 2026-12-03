@@ -173,6 +173,7 @@ sent=$(wc -c < "$FAKE_SSH_LOG.bytes"); all=$(wc -c < traj.xyz)
 test "$sent" -lt $((all/2)) || { why="$sent bytes were sent of a file of $all"; exit 1; }
 test -z "$(ls "$TMPDIR")" || { why="copies were left behind"; exit 1; }
 
+fi
 
 # a .zip of files of a frame each is a trajectory: the frames are its
 # .xyz files in the order of the numbers in their names, each unpacked
@@ -228,8 +229,6 @@ for z in packed stored large noend; do
     grep -q "no .xyz or .extxyz files in it" zip_$z.log || { why="an archive without frames was not refused"; exit 1; }
 done
 test -z "$(ls "$TMPDIR")" || { why="what was unpacked was left behind"; exit 1; }
-fi
-
 fi
 
 # files of one frame each with numbers in their names are stepped through

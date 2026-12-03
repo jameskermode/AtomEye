@@ -633,7 +633,8 @@ extern int (*Config_extxyz_partial)
 extern int (*Config_extxyz_partial_index)
 (const char *fname, long long from, int max, long long *offset,
  long long *next, int *complete);
-extern int (*Config_extxyz_partial_fetch) (const char *fname, long long offset);
+extern int (*Config_extxyz_partial_fetch)
+(const char *fname, long long offset, long long length, long long *at);
 /* where the ":" of "file.xyz:frame" is, or NULL; Config.c */
 char *Config_extxyz_frame_separator(char *fname);
 /* Load one frame from a (multi-frame) Extended XYZ file; Extxyz.c */

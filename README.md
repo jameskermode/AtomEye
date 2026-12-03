@@ -370,7 +370,7 @@ before `md_10.xyz`), and one frame is read of each. Unlike one long
 Extended XYZ file, an archive says where each of its files is, so any
 frame is reached at once without the file having to be read through
 first, and each is compressed. Only the frames looked at are unpacked,
-into a temporary copy. Not on Windows, nor in the browser.
+into a temporary copy. Not in the browser.
 
     zip -r run.zip run/        # or: python -m zipfile -c run.zip run/
 
