@@ -32,9 +32,9 @@ void config_build (int format, int small_cell_err_handler, FILE *species,
     for (k=0; k<CONFIG_num_auxiliary; k++)
         if (*blank_advance(CONFIG_auxiliary_name[k])==EOS)
             sprintf(CONFIG_auxiliary_name[k], "auxiliary%d", k);
-    rebind_ct (Config_Aapp_to_Alib, "", ct, &tp, species);
+    rebind_ct (Config_Aapp_to_Alib, "", frame->ct, &frame->tp, species);
     if (newline) cr();
-    Neighborlist_Recreate_Form (Config_Aapp_to_Alib, ct, N);
+    Neighborlist_Recreate_Form (Config_Aapp_to_Alib, frame->ct, frame->N);
     /* Everything is assumed to be under PBC except overflow */
     /* error treatment is different for PDB and CFG.         */
     /* CFG would always fold; whereas if the PDB has no      */
@@ -47,36 +47,36 @@ void config_build (int format, int small_cell_err_handler, FILE *species,
     /* the s-bounds check for PDB files is a test of whether */
     /* the author means seriously about his CRYST1 tags.     */
     if (format == CONFIG_CFG_LOADED)
-        N->s_overflow_err_handler =
+        frame->N->s_overflow_err_handler =
             NEIGHBORLIST_S_OVERFLOW_ERR_HANDLER_FOLD_INTO_PBC;
     else
-        N->s_overflow_err_handler =
+        frame->N->s_overflow_err_handler =
             NEIGHBORLIST_S_OVERFLOW_ERR_HANDLER_BOUNDING_BOX;
-    N->small_cell_err_handler = small_cell_err_handler;
-    for (i=0; i<ct->t; i++)
-        for (j=i; j<ct->t; j++)
+    frame->N->small_cell_err_handler = small_cell_err_handler;
+    for (i=0; i<frame->ct->t; i++)
+        for (j=i; j<frame->ct->t; j++)
             for (k=0; k<rcut_patch_top; k++)
-                if ( ( ( (rcut_patch[k].Zi == ct->Z[i]) &&
-                         (rcut_patch[k].Zj == ct->Z[j]) ) ||
-                       ( (rcut_patch[k].Zi == ct->Z[j]) &&
-                         (rcut_patch[k].Zj == ct->Z[i]) ) ) )
-                    NEIGHBOR_TABLE(N->rcut,ct,i,j) =
-                        NEIGHBOR_TABLE(N->rcut,ct,j,i) = rcut_patch[k].rcut;
+                if ( ( ( (rcut_patch[k].Zi == frame->ct->Z[i]) &&
+                         (rcut_patch[k].Zj == frame->ct->Z[j]) ) ||
+                       ( (rcut_patch[k].Zi == frame->ct->Z[j]) &&
+                         (rcut_patch[k].Zj == frame->ct->Z[i]) ) ) )
+                    NEIGHBOR_TABLE(frame->N->rcut,frame->ct,i,j) =
+                        NEIGHBOR_TABLE(frame->N->rcut,frame->ct,j,i) = rcut_patch[k].rcut;
 #ifdef USE_CUI
     start = cui_wtime();
 #endif
-    Neighborlist_Recreate (Config_Aapp_to_Alib, nl_info, ct, &tp, N);
+    Neighborlist_Recreate (Config_Aapp_to_Alib, nl_info, frame->ct, &frame->tp, frame->N);
 #ifdef USE_CUI
     if (nl_seconds) *nl_seconds = cui_wtime() - start;
 #else
     if (nl_seconds) *nl_seconds = 0;
 #endif
     /* H[][] may have been modified in Neighborlist_Recreate() */
-    M3InV (H, HI, volume);
-    lengthscale = cbrt(volume);
+    M3InV (frame->H, frame->HI, frame->volume);
+    frame->lengthscale = cbrt(frame->volume);
     V3ASSIGN (0.5,0.5,0.5,tmp);
-    V3mM3 (tmp, H, cm);
+    V3mM3 (tmp, frame->H, frame->cm);
     geo_clear_has_evaluated_flags();
-    evaluate_geo_measures(); Free(s1); Free(mass);
+    evaluate_geo_measures(); Free(frame->s1); Free(frame->mass);
     return;
 } /* end config_build() */

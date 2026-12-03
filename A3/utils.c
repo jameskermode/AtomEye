@@ -40,7 +40,7 @@ static int plane_H_surface_abscissa
             x[ia][a[b]] = ss;
             x[ia][a[c]] =
                 - (s * sn[surface_id] + ss * sn[a[b]] - d0) / sn[a[c]];
-            V3MM3 (x[ia], H, tmp);
+            V3MM3 (x[ia], frame->H, tmp);
             ia ++;
         }
         if (ia == 2) return(1);
@@ -59,7 +59,7 @@ AX_3D_Lines *plane_wireframe
     static AX_3D_Line LINE[6];
     L->n_lines = 0;
     L->LINE = LINE;
-    M3mV3 (H, dx, sn);
+    M3mV3 (frame->H, dx, sn);
     for (surface_id=0; surface_id<6; surface_id++)
     {
         AX_3D_AssignRGB (L->LINE[L->n_lines], r, g, b);
@@ -78,7 +78,7 @@ bool treat_numeral_event (int iw, int number)
     double tmp[3], dxkj[4], dxij[4];
     if ( AXSHFT(iw) )
     { /* filter plane operations */
-        if (n[iw].anchor >= 0) V3EQV (B->BALL[n[iw].anchor].x, n[iw].hook);
+        if (n[iw].anchor >= 0) V3EQV (frame->B->BALL[n[iw].anchor].x, n[iw].hook);
         if ( V3EQZERO(AX_3D[iw].fp[number].dx) )
         { /* not active but will be activated and focused */
             n[iw].just_activated_fp = number;
@@ -93,8 +93,8 @@ bool treat_numeral_event (int iw, int number)
                     atom_pair (n[iw].atom_stack[0],
                                n[iw].atom_stack[2],
                                n[iw].fp[number].dx_input);
-                    V3ADDMULMUL (0.5, &s[DIMENSION*n[iw].atom_stack[0]],
-                                 0.5, &s[DIMENSION*n[iw].atom_stack[2]],
+                    V3ADDMULMUL (0.5, &frame->s[DIMENSION*n[iw].atom_stack[0]],
+                                 0.5, &frame->s[DIMENSION*n[iw].atom_stack[2]],
                                  n[iw].fp[number].s0);
                 }
                 else if ( ( IMIN(3, n[iw].atom_stack) >=0 ) &&
@@ -105,12 +105,12 @@ bool treat_numeral_event (int iw, int number)
                                   n[iw].atom_stack[2],
                                   dxkj, dxij);
                     V3CROSS (dxkj, dxij, n[iw].fp[number].dx_input);
-                    V3EQV (&s[DIMENSION*n[iw].atom_stack[0]],
+                    V3EQV (&frame->s[DIMENSION*n[iw].atom_stack[0]],
                            n[iw].fp[number].s0);
                 }
                 else
                 {
-                    V3mM3 (n[iw].hook, HI, n[iw].fp[number].s0);
+                    V3mM3 (n[iw].hook, frame->HI, n[iw].fp[number].s0);
                     if ( V3EQZERO(n[iw].fp[number].dx_input) )
                         V3ASSIGN(1,1,1,n[iw].fp[number].dx_input);
                 }
@@ -134,13 +134,13 @@ bool treat_numeral_event (int iw, int number)
                 xterm_release_focus(iw);
                 V3normalize (AX_3D[iw].fp[number].dx);
                 AX_3D[iw].fp[number].d0 =
-                    V3ADOT(n[iw].fp[number].s0, H, AX_3D[iw].fp[number].dx,
+                    V3ADOT(n[iw].fp[number].s0, frame->H, AX_3D[iw].fp[number].dx,
                            tmp);
                 return(TRUE);
             }
             else
             { /* there is cached plane normal */
-                if ( AXCTRL(iw) ) V3mM3 (n[iw].hook, HI, n[iw].fp[number].s0);
+                if ( AXCTRL(iw) ) V3mM3 (n[iw].hook, frame->HI, n[iw].fp[number].s0);
                 else if ( AXLOCK(iw) || AXMETA(iw) )
                 {
                     V3ZERO( n[iw].fp[number].dx_cache );
@@ -151,7 +151,7 @@ bool treat_numeral_event (int iw, int number)
                 }
                 V3EQV( n[iw].fp[number].dx_cache, AX_3D[iw].fp[number].dx );
                 AX_3D[iw].fp[number].d0 =
-                    V3ADOT(n[iw].fp[number].s0, H, AX_3D[iw].fp[number].dx,
+                    V3ADOT(n[iw].fp[number].s0, frame->H, AX_3D[iw].fp[number].dx,
                            tmp);
                 return(TRUE);
             }
@@ -161,9 +161,9 @@ bool treat_numeral_event (int iw, int number)
             n[iw].just_activated_fp = number;
             if ( AXCTRL(iw) )
             {
-                V3mM3 (n[iw].hook, HI, n[iw].fp[number].s0);
+                V3mM3 (n[iw].hook, frame->HI, n[iw].fp[number].s0);
                 AX_3D[iw].fp[number].d0 =
-                    V3ADOT(n[iw].fp[number].s0, H, AX_3D[iw].fp[number].dx,
+                    V3ADOT(n[iw].fp[number].s0, frame->H, AX_3D[iw].fp[number].dx,
                            tmp);
                 return(TRUE);
             }
@@ -190,9 +190,9 @@ bool treat_numeral_event (int iw, int number)
         { /* activated and is the focus */
             if ( AXCTRL(iw) )
             {
-                V3mM3 (n[iw].hook, HI, n[iw].fp[number].s0);
+                V3mM3 (n[iw].hook, frame->HI, n[iw].fp[number].s0);
                 AX_3D[iw].fp[number].d0 =
-                    V3ADOT(n[iw].fp[number].s0, H, AX_3D[iw].fp[number].dx,
+                    V3ADOT(n[iw].fp[number].s0, frame->H, AX_3D[iw].fp[number].dx,
                            tmp);
                 return(TRUE);
             }
@@ -235,13 +235,13 @@ bool shift_filter_plane (int iw, double delta)
 {
     V3 sn, tmp;
     int i = n[iw].just_activated_fp;
-    V3mM3 (AX_3D[iw].fp[i].dx, HI, sn);
+    V3mM3 (AX_3D[iw].fp[i].dx, frame->HI, sn);
     V3normalize (sn);
     if ( AX_V3NEZERO(AX_3D[iw].fp[i].dx) )
     {
         V3ADDmuL (delta, sn, n[iw].fp[i].s0);
         AX_3D[iw].fp[i].d0 =
-            V3ADOT(n[iw].fp[i].s0, H, AX_3D[iw].fp[i].dx, tmp);
+            V3ADOT(n[iw].fp[i].s0, frame->H, AX_3D[iw].fp[i].dx, tmp);
         return(TRUE);
     }
     else printf ("No filter plane is currently activated **\n");
@@ -459,7 +459,7 @@ bool look_at_the_anchor (int iw)
 {
     double s[3], tmp[3];
     if (n[iw].anchor >= 0)
-        V3SUB(B->BALL[n[iw].anchor].x, AX_3D[iw].x, tmp);
+        V3SUB(frame->B->BALL[n[iw].anchor].x, AX_3D[iw].x, tmp);
     else V3SUB(n[iw].hook, AX_3D[iw].x, tmp);
     M3mV3 (AX_3D[iw].V, tmp, s);
     if ( (s[0]==0) && (s[1]==0) && (s[2]>=0) ) return(FALSE);
@@ -478,13 +478,13 @@ bool observer_goto (int iw)
 {
     double s[3];
     char danswer[MAX_FILENAME_SIZE],*answer;
-    V3mM3 (AX_3D[iw].x, HI, s);
+    V3mM3 (AX_3D[iw].x, frame->HI, s);
     xterm_get_focus(iw); clear_stdin_buffer();
     sprintf (danswer, "%g %g %g", s[0],s[1],s[2]);
     answer = readline_gets("\nObserver goto",danswer);
     xterm_release_focus(iw);
     sscanf(answer, "%lf %lf %lf", s, s+1, s+2);
-    V3mM3 (s, H, AX_3D[iw].x);
+    V3mM3 (s, frame->H, AX_3D[iw].x);
     return (TRUE);
 } /* end observer_goto() */
 
@@ -553,22 +553,22 @@ void bond_atom_color_update (int iw)
     register int i,j;
     /* (the user's bonds have their own colours) */
     if (temporary_disable_bond || USER_BONDS) return;
-    for (i=0; i<np; i++)
-        for (j=N->idx[i]; j<N->idx[i+1]; j++)
-            if ( (B->BALL[i].r >= 0) && (B->BALL[N->list[j]].r >= 0) )
+    for (i=0; i<frame->np; i++)
+        for (j=frame->N->idx[i]; j<frame->N->idx[i+1]; j++)
+            if ( (frame->B->BALL[i].r >= 0) && (frame->B->BALL[frame->N->list[j]].r >= 0) )
             {
-                C->CYLINDER[j].r = BOND_R(i, N->list[j]);
-                C->CYLINDER[j].b = BOND_B(i, N->list[j]);
-                if (C->CYLINDER[j].g >= 0)
+                frame->C->CYLINDER[j].r = BOND_R(i, frame->N->list[j]);
+                frame->C->CYLINDER[j].b = BOND_B(i, frame->N->list[j]);
+                if (frame->C->CYLINDER[j].g >= 0)
                 {
-                    C->CYLINDER[j].g = BOND_G(i, N->list[j]);
-                    C->CYLINDER[j].radius = n[iw].bond_radius;
+                    frame->C->CYLINDER[j].g = BOND_G(i, frame->N->list[j]);
+                    frame->C->CYLINDER[j].radius = n[iw].bond_radius;
                 }
             }
             else
             { /* r<0 means atomic invisibility */
-                C->CYLINDER[j].r = -1;
-                C->CYLINDER[j].radius = -1;
+                frame->C->CYLINDER[j].r = -1;
+                frame->C->CYLINDER[j].radius = -1;
             }
     n[iw].bond_atom_color_need_update = FALSE;
     return;
@@ -583,14 +583,14 @@ bool assign_normal_color (int iw)
     AXSetName(iw);
     XStoreName(AX_display[iw],xterm_win,AX_title[iw]);
     XSetIconName(AX_display[iw],xterm_win,AX_title[iw]);
-    for (i=0; i<np; i++)
+    for (i=0; i<frame->np; i++)
     {
-        B->BALL[i].radius = ATOM_Radius(ct->Z[(int)tp[i]])
+        frame->B->BALL[i].radius = ATOM_Radius(frame->ct->Z[(int)frame->tp[i]])
             * n[iw].atom_r_ratio;
-        AX_3D_AssignRGB (B->BALL[i],
-                         ATOM_Color_R(ct->Z[(int)tp[i]]),
-                         ATOM_Color_G(ct->Z[(int)tp[i]]),
-                         ATOM_Color_B(ct->Z[(int)tp[i]]) );
+        AX_3D_AssignRGB (frame->B->BALL[i],
+                         ATOM_Color_R(frame->ct->Z[(int)frame->tp[i]]),
+                         ATOM_Color_G(frame->ct->Z[(int)frame->tp[i]]),
+                         ATOM_Color_B(frame->ct->Z[(int)frame->tp[i]]) );
     }
     n[iw].color_mode = COLOR_MODE_NORMAL;
     if (n[iw].bond_mode) bond_atom_color_update(iw);
@@ -625,21 +625,21 @@ bool color_encode_auxiliary (int iw)
     if ( OUW(n[iw].auxiliary_idx,CONFIG_num_auxiliary) )
     {
         geo_require (iw, n[iw].auxiliary_idx-CONFIG_MAX_AUXILIARY);
-        measure = geo[n[iw].auxiliary_idx-CONFIG_MAX_AUXILIARY];
+        measure = frame->geo[n[iw].auxiliary_idx-CONFIG_MAX_AUXILIARY];
     }
     else measure = CONFIG_auxiliary[n[iw].auxiliary_idx];
-    for (i=0; i<np; i++)
+    for (i=0; i<frame->np; i++)
     {
         x = measure[i];
-        B->BALL[i].radius = ATOM_Radius(ct->Z[(int)tp[i]])
+        frame->B->BALL[i].radius = ATOM_Radius(frame->ct->Z[(int)frame->tp[i]])
             * n[iw].atom_r_ratio;
         if ( (n[iw].auxiliary_thresholds_saturation == 0) &&
              ( (x > n[iw].auxiliary_threshold[n[iw].auxiliary_idx][1]) ||
                (x < n[iw].auxiliary_threshold[n[iw].auxiliary_idx][0]) ) )
         {
-            B->BALL[i].r = -1;
-            B->BALL[i].g = 0;
-            B->BALL[i].b = 0;
+            frame->B->BALL[i].r = -1;
+            frame->B->BALL[i].g = 0;
+            frame->B->BALL[i].b = 0;
             continue;
         }
         if (x > n[iw].auxiliary_threshold[n[iw].auxiliary_idx][1])
@@ -653,7 +653,7 @@ bool color_encode_auxiliary (int iw)
                  n[iw].auxiliary_threshold[n[iw].auxiliary_idx][0]);
         else x = 0.5;
         AX_cmap (n[iw].auxiliary_cmap, x, &r, &g, &b);
-        AX_3D_AssignRGB(B->BALL[i], r, g, b);
+        AX_3D_AssignRGB(frame->B->BALL[i], r, g, b);
     }
     /* thresholds fixed for one property do not carry over to another */
     if ( n[iw].auxiliary_idx != n[iw].old_auxiliary_idx - 100 )
@@ -693,11 +693,11 @@ bool load_auxiliary_from_file (int iw)
         CONFIG_num_auxiliary = CONFIG_MAX_AUXILIARY;
         for (k=0; k<CONFIG_num_auxiliary; k++)
             REALLOC (load_auxiliary_from_file,
-                     CONFIG_auxiliary[k], np, double);
+                     CONFIG_auxiliary[k], frame->np, double);
         for (m=0; ; m++)
             if (fgets(buf,AUXILIARY_LINESIZE,fp))
             {
-                if (m >= np)
+                if (m >= frame->np)
                 {
                     printf ("\n** %s has more rows than atoms **\n", fname);
                     goto safe_exit;
@@ -757,7 +757,7 @@ bool load_auxiliary_from_file (int iw)
                     }
                 }
             }
-            else if (m < np) 
+            else if (m < frame->np) 
             {
                 printf ("\n** premature ending of %s **\n", fname);
                 goto safe_exit;
@@ -773,7 +773,7 @@ bool load_auxiliary_from_file (int iw)
     for (i=0; i<CONFIG_num_auxiliary; i++)
     {
         CalculateSimpleStatistics
-            (np, CHARP(CONFIG_auxiliary[i]), sizeof(double),
+            (frame->np, CHARP(CONFIG_auxiliary[i]), sizeof(double),
              IOVAL_DOUBLE, &ss);
         n[iw].auxiliary_threshold[i][0] = ss.min;
         n[iw].auxiliary_threshold[i][1] = ss.max;
@@ -875,9 +875,9 @@ void save_auxiliary_colormap (int iw, char *default_cmap_fname)
       }
 #endif
         CalculateSimpleStatistics
-            (np, CHARP(INW(n[iw].auxiliary_idx,CONFIG_num_auxiliary) ?
+            (frame->np, CHARP(INW(n[iw].auxiliary_idx,CONFIG_num_auxiliary) ?
                        CONFIG_auxiliary[n[iw].auxiliary_idx] :
-                       geo[n[iw].auxiliary_idx-CONFIG_MAX_AUXILIARY]),
+                       frame->geo[n[iw].auxiliary_idx-CONFIG_MAX_AUXILIARY]),
              sizeof(double), IOVAL_DOUBLE, &ss);
 #ifdef USE_CUI
       if (IS_MANAGER) {
@@ -964,12 +964,12 @@ bool assign_coordination_color (int iw)
     AXSetName(iw);
     XStoreName(AX_display[iw],xterm_win,AX_title[iw]);
     XSetIconName(AX_display[iw],xterm_win,AX_title[iw]);
-    for (i=0; i<np; i++)
+    for (i=0; i<frame->np; i++)
     {
-        AX_3D_AssignRGB(B->BALL[i], CoordColor[coordination[i]].r,
-                        CoordColor[coordination[i]].g,
-                        CoordColor[coordination[i]].b);
-        B->BALL[i].radius = ATOM_Radius(ct->Z[(int)tp[i]])
+        AX_3D_AssignRGB(frame->B->BALL[i], CoordColor[frame->coordination[i]].r,
+                        CoordColor[frame->coordination[i]].g,
+                        CoordColor[frame->coordination[i]].b);
+        frame->B->BALL[i].radius = ATOM_Radius(frame->ct->Z[(int)frame->tp[i]])
             * n[iw].atom_r_ratio;
     }
     n[iw].color_mode = COLOR_MODE_COORD;
@@ -995,8 +995,8 @@ bool bond_color_change (int iw, int i, bool invisible)
     char question[MAX_FILENAME_SIZE],danswer[MAX_FILENAME_SIZE],*answer;
     if (invisible)
     {
-        C->CYLINDER[i].r = -1;
-        C->CYLINDER[i].radius = -1;
+        frame->C->CYLINDER[i].r = -1;
+        frame->C->CYLINDER[i].radius = -1;
     }
     else
     {
@@ -1008,27 +1008,27 @@ bool bond_color_change (int iw, int i, bool invisible)
         }
         sprintf (question, "\nChange color [radius] of bond-%d", i);
         sprintf (danswer, "%.3f %.3f %.3f [%.3f]",
-                 C->CYLINDER[i].r, C->CYLINDER[i].g, C->CYLINDER[i].b,
-                 C->CYLINDER[i].radius);
+                 frame->C->CYLINDER[i].r, frame->C->CYLINDER[i].g, frame->C->CYLINDER[i].b,
+                 frame->C->CYLINDER[i].radius);
         answer = readline_gets(question,danswer);
         items = sscanf (answer, "%lf %lf %lf %lf", c, c+1, c+2, c+3);
         if (items == 1)
         {
             c[3] = c[0];
-            c[0] = C->CYLINDER[i].r;
-            c[1] = C->CYLINDER[i].g;
-            c[2] = C->CYLINDER[i].b;
+            c[0] = frame->C->CYLINDER[i].r;
+            c[1] = frame->C->CYLINDER[i].g;
+            c[2] = frame->C->CYLINDER[i].b;
         }
-        else if (items == 3) c[3] = C->CYLINDER[i].radius;
+        else if (items == 3) c[3] = frame->C->CYLINDER[i].radius;
         if (c[0]>1) c[0]/=255;
         if (c[1]>1) c[1]/=255;
         if (c[2]>1) c[2]/=255;
         xterm_release_focus(iw);
     }
-    C->CYLINDER[i].r = c[0];
-    C->CYLINDER[i].g = c[1];
-    C->CYLINDER[i].b = c[2];
-    C->CYLINDER[i].radius = c[3];
+    frame->C->CYLINDER[i].r = c[0];
+    frame->C->CYLINDER[i].g = c[1];
+    frame->C->CYLINDER[i].b = c[2];
+    frame->C->CYLINDER[i].radius = c[3];
     return (TRUE);
 } /* end bond_color_change() */
 
@@ -1042,7 +1042,7 @@ bool atom_color_change (int iw, int i, bool invisible)
     if (invisible)
     {
         c[0] = c[1] = c[2] = -1;
-        c[3] = B->BALL[i].radius / n[iw].atom_r_ratio;
+        c[3] = frame->B->BALL[i].radius / n[iw].atom_r_ratio;
     }
     else
     {
@@ -1053,27 +1053,27 @@ bool atom_color_change (int iw, int i, bool invisible)
             rgb_url_printed = 1;
         }
         sprintf (question, "\nChange color [radius] of atom-%d (\"%s\")",
-                 i, COMPACT_SYMBOL(Symbol(symbol,i)));
+                 i, COMPACT_SYMBOL(Symbol(frame->symbol,i)));
         sprintf (danswer, "%.3f %.3f %.3f [%.3f]",
-                 B->BALL[i].r, B->BALL[i].g, B->BALL[i].b,
-                 B->BALL[i].radius / n[iw].atom_r_ratio);
+                 frame->B->BALL[i].r, frame->B->BALL[i].g, frame->B->BALL[i].b,
+                 frame->B->BALL[i].radius / n[iw].atom_r_ratio);
         answer = readline_gets(question,danswer);
         items = sscanf (answer, "%lf %lf %lf %lf", c, c+1, c+2, c+3);
         if (items == 1)
         {
             c[3] = c[0];
-            c[0] = B->BALL[i].r;
-            c[1] = B->BALL[i].g;
-            c[2] = B->BALL[i].b;
+            c[0] = frame->B->BALL[i].r;
+            c[1] = frame->B->BALL[i].g;
+            c[2] = frame->B->BALL[i].b;
         }
-        else if (items == 3) c[3] = B->BALL[i].radius / n[iw].atom_r_ratio;
+        else if (items == 3) c[3] = frame->B->BALL[i].radius / n[iw].atom_r_ratio;
         if (c[0]>1) c[0]/=255;
         if (c[1]>1) c[1]/=255;
         if (c[2]>1) c[2]/=255;
         xterm_release_focus(iw);
     }
-    AX_3D_AssignRGB(B->BALL[i], c[0],c[1],c[2]);
-    B->BALL[i].radius = c[3] * n[iw].atom_r_ratio;
+    AX_3D_AssignRGB(frame->B->BALL[i], c[0],c[1],c[2]);
+    frame->B->BALL[i].radius = c[3] * n[iw].atom_r_ratio;
     bond_atom_color_update (iw);
     return (TRUE);
 } /* end atom_color_change() */
@@ -1094,7 +1094,7 @@ bool normal_color_change (int iw, int t, bool invisible)
     if (invisible)
     {
         c[0] = c[1] = c[2] = -1;
-        c[3] = ATOM_Radius(ct->Z[t]);
+        c[3] = ATOM_Radius(frame->ct->Z[t]);
     }
     else
     {
@@ -1105,27 +1105,27 @@ bool normal_color_change (int iw, int t, bool invisible)
             rgb_url_printed = 1;
         }
         sprintf (question, "\nChange color [radius] of type-%d (\"%s\") atoms",
-                 t, COMPACT_SYMBOL(Symbol(symbol,ct->first[t])));
+                 t, COMPACT_SYMBOL(Symbol(frame->symbol,frame->ct->first[t])));
         sprintf (danswer, "%.3f %.3f %.3f [%.3f]",
-                 ATOM_Color_R(ct->Z[t]), ATOM_Color_G(ct->Z[t]),
-                 ATOM_Color_B(ct->Z[t]), ATOM_Radius(ct->Z[t]));
+                 ATOM_Color_R(frame->ct->Z[t]), ATOM_Color_G(frame->ct->Z[t]),
+                 ATOM_Color_B(frame->ct->Z[t]), ATOM_Radius(frame->ct->Z[t]));
         answer = readline_gets(question,danswer);
         items = sscanf (answer, "%lf %lf %lf %lf", c, c+1, c+2, c+3);
         if (items == 1)
         {
             c[3] = c[0];
-            c[0] = ATOM_Color_R(ct->Z[t]);
-            c[1] = ATOM_Color_G(ct->Z[t]);
-            c[2] = ATOM_Color_B(ct->Z[t]);
+            c[0] = ATOM_Color_R(frame->ct->Z[t]);
+            c[1] = ATOM_Color_G(frame->ct->Z[t]);
+            c[2] = ATOM_Color_B(frame->ct->Z[t]);
         }
-        else if (items == 3) c[3] = ATOM_Radius(ct->Z[t]);
+        else if (items == 3) c[3] = ATOM_Radius(frame->ct->Z[t]);
         if (c[0]>1) c[0]/=255;
         if (c[1]>1) c[1]/=255;
         if (c[2]>1) c[2]/=255;
-        ATOM_Color_R(ct->Z[t]) = c[0];
-        ATOM_Color_G(ct->Z[t]) = c[1];
-        ATOM_Color_B(ct->Z[t]) = c[2];
-        ATOM_Radius(ct->Z[t])  = c[3];
+        ATOM_Color_R(frame->ct->Z[t]) = c[0];
+        ATOM_Color_G(frame->ct->Z[t]) = c[1];
+        ATOM_Color_B(frame->ct->Z[t]) = c[2];
+        ATOM_Radius(frame->ct->Z[t])  = c[3];
         xterm_release_focus(iw);
     }
     return (assign_normal_color(iw));
@@ -1197,7 +1197,7 @@ bool perspective_to_parallel (int iw)
         printf ("This window is already in parallel projection.\n");
         return (FALSE);
     }
-    if (n[iw].anchor >= 0) V3EQV (B->BALL[n[iw].anchor].x, n[iw].hook);
+    if (n[iw].anchor >= 0) V3EQV (frame->B->BALL[n[iw].anchor].x, n[iw].hook);
     V3SUB (n[iw].hook, AX_3D[iw].x, dx);
     v[2] = V3DOT(AX_3D[iw].V[2], dx);
     if (v[2] < 0)
@@ -1221,7 +1221,7 @@ bool parallel_to_perspective (int iw)
         printf ("This window is already in perspective projection.\n");
         return (FALSE);
     }
-    if (n[iw].anchor >= 0) V3EQV (B->BALL[n[iw].anchor].x, n[iw].hook);
+    if (n[iw].anchor >= 0) V3EQV (frame->B->BALL[n[iw].anchor].x, n[iw].hook);
     V3SUB (n[iw].hook, AX_3D[iw].x, dx);
     v[2] = V3DOT(AX_3D[iw].V[2], dx);
     if (v[2] < 0)
@@ -1266,8 +1266,8 @@ void reset_auxiliary_threshold (int iw, int i)
 {
     SimpleStatistics ss;
     CalculateSimpleStatistics
-        (np, CHARP(INW(i,CONFIG_num_auxiliary) ?
-                   CONFIG_auxiliary[i] : geo[i-CONFIG_MAX_AUXILIARY]),
+        (frame->np, CHARP(INW(i,CONFIG_num_auxiliary) ?
+                   CONFIG_auxiliary[i] : frame->geo[i-CONFIG_MAX_AUXILIARY]),
          sizeof(double), IOVAL_DOUBLE, &ss);
     n[iw].auxiliary_threshold[i][0] = ss.min;
     n[iw].auxiliary_threshold[i][1] = ss.max;

@@ -36,11 +36,11 @@ void LeastSquareStrain_Append()
     int i, j, k;
     char list[3]={'x','y','z'};
 
-    ComputeLeastSquareDeformationGradient (ref, Config_Aapp_to_Alib, N, &J);
+    ComputeLeastSquareDeformationGradient (ref, Config_Aapp_to_Alib, frame->N, &J);
 
     for (k=CONFIG_num_auxiliary; k<CONFIG_num_auxiliary+11; k++)
     {
-        REALLOC(LeastSquareStrain_Append, CONFIG_auxiliary[k], np, double);
+        REALLOC(LeastSquareStrain_Append, CONFIG_auxiliary[k], frame->np, double);
     }
 
     strcpy(CONFIG_auxiliary_name[CONFIG_num_auxiliary], "eta_Mises");
@@ -56,7 +56,7 @@ void LeastSquareStrain_Append()
                     "reduced unit"); 
         }
 
-    for (i=np; i--;)
+    for (i=frame->np; i--;)
     {
         M3MULT (J[i], eta);
         M3SubdiaG (eta, 1);

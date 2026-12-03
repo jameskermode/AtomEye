@@ -13,18 +13,18 @@ int scratch_np=0, scratch_n[3];
 bool scratch_color (int iw)
 {
     register int i;
-    if (np != scratch_np)
+    if (frame->np != scratch_np)
     {
         printf ("scratch_color: current np=%d not equals to that of\n"
-                "old scratch=%d, Please rescratch.", np, scratch_np);
+                "old scratch=%d, Please rescratch.", frame->np, scratch_np);
         return (FALSE);
     }
     strcpy(AX_title[iw], str4(fbasename, " (", "scratch", ")"));
     AXSetName(iw);
     XStoreName(AX_display[iw],xterm_win,AX_title[iw]);
     XSetIconName(AX_display[iw],xterm_win,AX_title[iw]);
-    for (i=0; i<np; i++)
-        AX_3D_AssignRGB(B->BALL[i], scratch_r[i], scratch_g[i], scratch_b[i]);
+    for (i=0; i<frame->np; i++)
+        AX_3D_AssignRGB(frame->B->BALL[i], scratch_r[i], scratch_g[i], scratch_b[i]);
     n[iw].color_mode = COLOR_MODE_SCRATCH;
     if (n[iw].bond_mode)
     {
@@ -46,23 +46,23 @@ bool rescratch (int iw)
     register int i,j;
     double ds[3],new_s[3];
     char danswer[MAX_FILENAME_SIZE],*buf;
-    REALLOC (rescratch, scratch_r, np, AX_Float);
-    REALLOC (rescratch, scratch_g, np, AX_Float);
-    REALLOC (rescratch, scratch_b, np, AX_Float);
+    REALLOC (rescratch, scratch_r, frame->np, AX_Float);
+    REALLOC (rescratch, scratch_g, frame->np, AX_Float);
+    REALLOC (rescratch, scratch_b, frame->np, AX_Float);
     xterm_get_focus(iw); clear_stdin_buffer();
     sprintf (danswer, "2 2 2");
     buf = readline_gets("\nScratch into n1xn2xn3 color blocks", danswer);
     sscanf (buf, "%d %d %d\n", scratch_n, scratch_n+1, scratch_n+2);
     xterm_release_focus(iw);
-    scratch_np = np;
+    scratch_np = frame->np;
     if (scratch_n[0] < 1) scratch_n[0] = 2;
     if (scratch_n[1] < 1) scratch_n[1] = 2;
     if (scratch_n[2] < 1) scratch_n[2] = 2;
-    V3mM3 (n[iw].xtal_origin, HI, ds);
+    V3mM3 (n[iw].xtal_origin, frame->HI, ds);
     V3TRIM (ds, ds);
-    for (i=0; i<np; i++)
+    for (i=0; i<frame->np; i++)
     {
-        V3SUB ( &(s[DIMENSION*i]), ds, new_s );
+        V3SUB ( &(frame->s[DIMENSION*i]), ds, new_s );
         V3TriM ( new_s );
         j = INT(new_s[0] * scratch_n[0]) +
             INT(new_s[1] * scratch_n[1]) +

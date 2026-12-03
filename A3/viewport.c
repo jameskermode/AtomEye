@@ -15,8 +15,8 @@ bool foo_advance (int iw, double delta)
     else delta = (1-delta);
     if (n[iw].anchor >= 0)
     {
-        V3SUB (AX_3D[iw].x, B->BALL[n[iw].anchor].x, tmp);
-        V3ADDMUL (B->BALL[n[iw].anchor].x, delta, tmp, AX_3D[iw].x);
+        V3SUB (AX_3D[iw].x, frame->B->BALL[n[iw].anchor].x, tmp);
+        V3ADDMUL (frame->B->BALL[n[iw].anchor].x, delta, tmp, AX_3D[iw].x);
     }
     else
     {
@@ -34,8 +34,8 @@ bool pointer_advance (int iw, int to_x, int to_y)
     delta = exp(2*(n[iw].ly-to_y)/n[iw].mgs_radius);
     if (n[iw].anchor >= 0)
     {
-        V3SUB (AX_3D[iw].x, B->BALL[n[iw].anchor].x, tmp);
-        V3ADDMUL (B->BALL[n[iw].anchor].x, delta, tmp, AX_3D[iw].x);
+        V3SUB (AX_3D[iw].x, frame->B->BALL[n[iw].anchor].x, tmp);
+        V3ADDMUL (frame->B->BALL[n[iw].anchor].x, delta, tmp, AX_3D[iw].x);
     }
     else
     {
@@ -51,7 +51,7 @@ bool pointer_advance (int iw, int to_x, int to_y)
 /* Translate the viewport along axis-i by amount d*lengthscale */
 bool translate (int iw, int i, double d)
 {
-    d *= lengthscale;
+    d *= frame->lengthscale;
     V3ADDmuL (-d, AX_3D[iw].V[i], AX_3D[iw].x);
     return (TRUE);
 } /* end translate() */
@@ -61,7 +61,7 @@ bool translate (int iw, int i, double d)
 bool pointer_translate (int iw, int to_x, int to_y)
 {
     double z, tmp[3];
-    if (n[iw].anchor >= 0) V3SUB (B->BALL[n[iw].anchor].x, AX_3D[iw].x, tmp);
+    if (n[iw].anchor >= 0) V3SUB (frame->B->BALL[n[iw].anchor].x, AX_3D[iw].x, tmp);
     else V3SUB (n[iw].hook, AX_3D[iw].x, tmp);
     z = V3DOT (AX_3D[iw].V[2], tmp);
     tmp[0] = (n[iw].lx - to_x) / AX_3D[iw].k * z;
@@ -80,7 +80,7 @@ void rotate (int iw, double R[3][3])
     double V0[3][3], s[3], tmp[3];
     if (n[iw].anchor >= 0)
     {
-        V3SUB (B->BALL[n[iw].anchor].x, AX_3D[iw].x, tmp);
+        V3SUB (frame->B->BALL[n[iw].anchor].x, AX_3D[iw].x, tmp);
         M3mV3 (AX_3D[iw].V, tmp, s);
     }
     else
@@ -99,7 +99,7 @@ void rotate (int iw, double R[3][3])
     if (n[iw].anchor >= 0)
     {
         V3mM3 (s, AX_3D[iw].V, tmp);
-        V3SUB (B->BALL[n[iw].anchor].x, tmp, AX_3D[iw].x);
+        V3SUB (frame->B->BALL[n[iw].anchor].x, tmp, AX_3D[iw].x);
     }
     else
     {

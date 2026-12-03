@@ -34,15 +34,15 @@ void print_coordination_histogram()
     printf ("------------- Coordination Number Statistics --------------\n");
     printf ("Coord.  Count  Percentage    R     G     B    Name\n");
     for (i=0; i<=ATOM_COORDINATION_MAX; i++)
-        if (coordination_hist[i] > 0)
+        if (frame->coordination_hist[i] > 0)
             printf("%3d%10d   %6.2f%%    %.3f %.3f %.3f  %s\n",
-                   i, coordination_hist[i], 100.*coordination_hist[i]/np,
+                   i, frame->coordination_hist[i], 100.*frame->coordination_hist[i]/frame->np,
                    ATOM_COORDINATION_COLOR[i].r, ATOM_COORDINATION_COLOR[i].g,
                    ATOM_COORDINATION_COLOR[i].b,
                    ATOM_COORDINATION_COLOR[i].name );
     printf ("-----------------------------------------------------------\n");
     printf ("average = %g, most populous = %d.\n",
-            avg_coordination, coordination_crystal);
+            frame->avg_coordination, frame->coordination_crystal);
     return;
 } /* end print_coordination_histogram() */
 
@@ -52,8 +52,8 @@ void print_shear_strain_summary()
 {
     extern bool guess_to_be_PBC;
     if (!geolist[GEO_SHEAR_STRAIN].has_evaluated || !guess_to_be_PBC) return;
-    S3PR("avg. M = %M\n ", avg_M);
-    printf ("avg. microscopic shear strain = %g\n", avg_shear_strain);
+    S3PR("avg. M = %M\n ", frame->avg_M);
+    printf ("avg. microscopic shear strain = %g\n", frame->avg_shear_strain);
     return;
 } /* end print_shear_strain_summary() */
 
@@ -91,19 +91,19 @@ bool print_atom (int iw, int i)
     geo_require (iw, GEO_SHEAR_STRAIN);
     printf ("\n%d atom (0-%d): %d/%s, s=[%g %g %g],\n"
             "x=[%g %g %g] A, coordination number = %d,\n",
-            i, np-1, tp[i],
-            (ct->Z[(int)tp[i]]>0) ?
-            atom_symbol(ct->Z[(int)tp[i]]) :
+            i, frame->np-1, frame->tp[i],
+            (frame->ct->Z[(int)frame->tp[i]]>0) ?
+            atom_symbol(frame->ct->Z[(int)frame->tp[i]]) :
             "(see table)",
-            s[DIMENSION*i], s[DIMENSION*i+1], s[DIMENSION*i+2],
-            B->BALL[i].x[0], B->BALL[i].x[1], B->BALL[i].x[2],
-            coordination[i]);
+            frame->s[DIMENSION*i], frame->s[DIMENSION*i+1], frame->s[DIMENSION*i+2],
+            frame->B->BALL[i].x[0], frame->B->BALL[i].x[1], frame->B->BALL[i].x[2],
+            frame->coordination[i]);
     for (j=k=0; k<MAX_GEO_MEASURES; k++)
     {
         if (geolist[k].has_evaluated)
         {
             if (j>0) printf (", ");
-            printf ("%s = %g", geolist[k].token, geo[k][i]);
+            printf ("%s = %g", geolist[k].token, frame->geo[k][i]);
             j++;
         }
     }
@@ -148,12 +148,12 @@ bool find_atom (int iw)
     int i;
     char question[MAX_FILENAME_SIZE],danswer[MAX_FILENAME_SIZE],*answer;
     xterm_get_focus(iw); clear_stdin_buffer();
-    sprintf (question, "\nFind atom [0-%d]", np-1);
+    sprintf (question, "\nFind atom [0-%d]", frame->np-1);
     sprintf (danswer, "%d", last_atom);
     answer = readline_gets(question,danswer);
     sscanf (answer, "%d", &i);
     xterm_release_focus(iw);
-    if ((i < 0) || (i >= np)) printf("find_atom: illegal index\n");
+    if ((i < 0) || (i >= frame->np)) printf("find_atom: illegal index\n");
     else
     {
         n[iw].anchor = i;
@@ -171,24 +171,24 @@ bool print_bond (int iw, int k)
     if (n[iw].suppress_printout) return(FALSE);
     if (USER_BONDS)
     {
-        i = CylinderAtoms[2*k];
-        j = CylinderAtoms[2*k+1];
+        i = frame->CylinderAtoms[2*k];
+        j = frame->CylinderAtoms[2*k+1];
     }
     else
     {
-        for (i=0; i<np; i++) if (k < N->idx[i+1]) break;
-        j = N->list[k];
+        for (i=0; i<frame->np; i++) if (k < frame->N->idx[i+1]) break;
+        j = frame->N->list[k];
     }
     printf ("=============================================================\n");
-    printf ("Bond %d (0-%d) is between\n", k, C->n_cylinders-1);
+    printf ("Bond %d (0-%d) is between\n", k, frame->C->n_cylinders-1);
     printf ("-------------------------------------------------------------\n");
     print_atom(iw,i);
     printf ("-------------------------------------------------------------\n");
     print_atom(iw,j);
     printf ("-------------------------------------------------------------\n");
     printf ("direction = [%g %g %g], L = %g A.\n",
-            C->CYLINDER[k].axis[0], C->CYLINDER[k].axis[1],
-            C->CYLINDER[k].axis[2], C->CYLINDER[k].axis[3]);
+            frame->C->CYLINDER[k].axis[0], frame->C->CYLINDER[k].axis[1],
+            frame->C->CYLINDER[k].axis[2], frame->C->CYLINDER[k].axis[3]);
     printf ("=============================================================\n");
     return (FALSE);
 } /* end print_bond() */
@@ -203,7 +203,7 @@ bool print_status (int iw)
     for (i=0; i<CONFIG_num_auxiliary; i++)
     {
         CalculateSimpleStatistics
-            (np, CHARP(CONFIG_auxiliary[i]), sizeof(double),
+            (frame->np, CHARP(CONFIG_auxiliary[i]), sizeof(double),
              IOVAL_DOUBLE, &ss);
         printf("\nauxiliary[%d]=%s [%s], threshold=[%g, %g]\n", i,
                CONFIG_auxiliary_name[i], CONFIG_auxiliary_unit[i],
@@ -217,7 +217,7 @@ bool print_status (int iw)
            "=======================\n",iw);
     V3EQV (AX_3D[iw].x, x);
     V3pr ("Viewpoint is at %M A,\n", x);
-    M3inv (H, V);
+    M3inv (frame->H, V);
     V3mM3 (AX_3D[iw].x, V, x);
     V3pr("in reduced coordinates it is %M;\n", x);
     M3EQV(AX_3D[iw].V, V); S3PR("viewport axes = %M;\n", V);
@@ -232,7 +232,7 @@ bool print_status (int iw)
     if (n[iw].anchor >= 0) print_atom(iw,n[iw].anchor);
     else
     {
-        M3inv (H, V);
+        M3inv (frame->H, V);
         V3mM3 (n[iw].hook, V, x);
         printf("\nx = [%g %g %g] A, or s = [%g %g %g].\n", n[iw].hook[0],
                n[iw].hook[1], n[iw].hook[2], x[0], x[1], x[2]);
@@ -257,7 +257,7 @@ bool print_status (int iw)
     if (n[iw].xtal_mode)
     {
         printf ("Xtal mode is turned ON:\n");
-        V3mM3 (n[iw].xtal_origin, HI, x);
+        V3mM3 (n[iw].xtal_origin, frame->HI, x);
         V3TRIM (x, x);
         V3pr ("xtal_origin = %M.\n", x);
     }
@@ -289,8 +289,8 @@ bool print_status (int iw)
                     n[iw].auxiliary_threshold[i][0],
                     n[iw].auxiliary_threshold[i][1]);
         CalculateSimpleStatistics
-            (np, CHARP(INW(n[iw].auxiliary_idx,CONFIG_num_auxiliary) ?
-                       CONFIG_auxiliary[i] : geo[i-CONFIG_MAX_AUXILIARY]),
+            (frame->np, CHARP(INW(n[iw].auxiliary_idx,CONFIG_num_auxiliary) ?
+                       CONFIG_auxiliary[i] : frame->geo[i-CONFIG_MAX_AUXILIARY]),
              sizeof(double), IOVAL_DOUBLE, &ss);
         printf("[%g(%d),%g(%d)], avg=%g, std.dev.=%g,\n",
                ss.min, ss.idx_min, ss.max, ss.idx_max,
@@ -433,9 +433,9 @@ bool print_help (int iw)
 void atom_pair (int j, int i, double dxji[4])
 {
     double ds[3];
-    V3SUB (&s[DIMENSION*j], &s[DIMENSION*i], ds);
+    V3SUB (&frame->s[DIMENSION*j], &frame->s[DIMENSION*i], ds);
     V3ImagE (ds);
-    V3M3LENGTH2 (ds, H, dxji);
+    V3M3LENGTH2 (ds, frame->H, dxji);
     return;
 } /* end atom_pair() */
 
@@ -507,9 +507,9 @@ static int tag_atoms_in_monoclinic_filter
     M3inv (HHH, HHHI);
     selected[0] = 0;
     selected[1] = 0;
-    for (i=np; i--;)
+    for (i=frame->np; i--;)
     {
-        V3SUB (B->BALL[i].x, origin, dx);
+        V3SUB (frame->B->BALL[i].x, origin, dx);
         V3mM3 (dx, HHHI, ds);
         if ( XIN(ds[0],-xytolerance,1+xytolerance) &&
              XIN(ds[1],-xytolerance,1+xytolerance) &&
@@ -537,9 +537,9 @@ static void save_dipole_indices (int *selected, char *taglist, char *fname)
     register int i;
     FILE *out = WOpen(fname);
     fprintf (out, "%d %d\n", selected[0], selected[1]);
-    for (i=0; i<np; i++)
+    for (i=0; i<frame->np; i++)
         if (taglist[i]==1) fprintf (out, "%d\n", i);
-    for (i=0; i<np; i++)
+    for (i=0; i<frame->np; i++)
         if (taglist[i]==2) fprintf (out, "%d\n", i);
     Zclose (out, fname);
     return;
@@ -555,10 +555,10 @@ void save_atoms_in_monoclinic_filter (int iw)
     char *taglist = NULL;
     int selected[2];
 
-    V3SUB( B->BALL[n[iw].atom_stack[0]].x,
-           B->BALL[n[iw].atom_stack[1]].x, HH[0] );
-    V3SUB( B->BALL[n[iw].atom_stack[2]].x,
-           B->BALL[n[iw].atom_stack[1]].x, HH[1] );
+    V3SUB( frame->B->BALL[n[iw].atom_stack[0]].x,
+           frame->B->BALL[n[iw].atom_stack[1]].x, HH[0] );
+    V3SUB( frame->B->BALL[n[iw].atom_stack[2]].x,
+           frame->B->BALL[n[iw].atom_stack[1]].x, HH[1] );
     V3CROSS (HH[0], HH[1], HH[2]);
     if (V3ISSMALL(HH[2]))
     {
@@ -574,14 +574,14 @@ void save_atoms_in_monoclinic_filter (int iw)
     zmargin = 0.01;
     xytolerance = 0.01;
     xterm_get_focus(iw); clear_stdin_buffer();
-    REALLOC (save_atoms_in_monoclinic_filter, taglist, np, char);
+    REALLOC (save_atoms_in_monoclinic_filter, taglist, frame->np, char);
     while (1)
     {
         sprintf (danswer, "%g %g %g", d0, zmargin, xytolerance);
         answer = readline_gets
             ("Interplanar spacing [A]  z-margin [A]  xy-tolerance", danswer);
         sscanf(answer, "%lf %lf %lf", &d0, &zmargin, &xytolerance);
-        V3ADDMUL (B->BALL[n[iw].atom_stack[1]].x, d0/2,HH[2], origin);
+        V3ADDMUL (frame->B->BALL[n[iw].atom_stack[1]].x, d0/2,HH[2], origin);
         if (tag_atoms_in_monoclinic_filter
             (origin,HH, d0+2*zmargin,xytolerance, selected,taglist)>0) break;
         strcpy (danswer, answer);
@@ -596,7 +596,7 @@ void save_atoms_in_monoclinic_filter (int iw)
         if ( tested_to_be_writable(fname) )
         {
             save_dipole_indices (selected, taglist, fname);
-            printf ("selected atom indices [0-%d] saved to %s.\n", np-1,fname);
+            printf ("selected atom indices [0-%d] saved to %s.\n", frame->np-1,fname);
             Free (taglist);
             break;
         }

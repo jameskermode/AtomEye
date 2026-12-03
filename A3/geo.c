@@ -9,16 +9,12 @@
 #   include "p3dp.h"
 #endif
 
-double *geo[MAX_GEO_MEASURES] = {0};
 GeoList geolist[MAX_GEO_MEASURES] = {
     /* evaluated when first asked for (to colour by it, or to print */
     /* an atom), and at every load from then on                     */
     {"shear strain", &evaluate_shear_strain, 0},
     {"central symm", &evaluate_central_symm, 0},
 };
-double avg_M[3][3], avg_shear_strain, avg_coordination;
-short *coordination=NULL, coordination_crystal;
-int coordination_hist[ATOM_COORDINATION_MAX+1];
 int shear_strain_subtract_mean=0, central_symm_neighbormax=-1;
 static int coordination_evaluated=0;
 
@@ -26,7 +22,7 @@ static int coordination_evaluated=0;
 static void addsort_distance2 (double *d2, int *p, double distance2)
 {
     register int m,n;
-    if ((*p) < coordination_crystal)
+    if ((*p) < frame->coordination_crystal)
     {
         for (m=0; m<(*p); m++)
             if (distance2 < d2[m])
@@ -38,10 +34,10 @@ static void addsort_distance2 (double *d2, int *p, double distance2)
         d2[(*p)++] = distance2;
         return;
     }
-    for (m=0; m<coordination_crystal; m++)
+    for (m=0; m<frame->coordination_crystal; m++)
         if (distance2 < d2[m])
         {
-            for (n=coordination_crystal-1; n>m; n--) d2[n] = d2[n-1];
+            for (n=frame->coordination_crystal-1; n>m; n--) d2[n] = d2[n-1];
             d2[m] = distance2;
             return;
         }
@@ -54,24 +50,24 @@ static void addsort_distance2 (double *d2, int *p, double distance2)
 void evaluate_coordination()
 {
     register int i,j;
-    REALLOC (evaluate_shear_strain, coordination, np, short);
-    bzero ((void *)(coordination), np*sizeof(short));
-    for (i=0; i<np; i++)
-        for (j=N->idx[i]; j<N->idx[i+1]; j++)
+    REALLOC (evaluate_shear_strain, frame->coordination, frame->np, short);
+    bzero ((void *)(frame->coordination), frame->np*sizeof(short));
+    for (i=0; i<frame->np; i++)
+        for (j=frame->N->idx[i]; j<frame->N->idx[i+1]; j++)
         {
-            coordination[i]++;
-            coordination[N->list[j]]++;
+            frame->coordination[i]++;
+            frame->coordination[frame->N->list[j]]++;
         }
-    for (i=0; i<=ATOM_COORDINATION_MAX; i++) coordination_hist[i] = 0;
-    for (i=0; i<np; i++)
+    for (i=0; i<=ATOM_COORDINATION_MAX; i++) frame->coordination_hist[i] = 0;
+    for (i=0; i<frame->np; i++)
 #ifdef USE_P3D
     {
         if (p3dp_enabled && i >= p3d_n_atoms(p3dp_cell)) continue;
 #endif
-        if (coordination[i] > ATOM_COORDINATION_MAX)
+        if (frame->coordination[i] > ATOM_COORDINATION_MAX)
             pe ("evaluate_shear_strain:\n"
                 "ATOM_COORDINATION_MAX = %d exceeded\n",ATOM_COORDINATION_MAX);
-        else coordination_hist[coordination[i]]++;
+        else frame->coordination_hist[frame->coordination[i]]++;
 #ifdef USE_P3D
     }
     if (p3dp_enabled)
@@ -84,18 +80,18 @@ void evaluate_coordination()
 #endif
     j = -1;
     for (i=0; i<=ATOM_COORDINATION_MAX; i++)
-        if (coordination_hist[i] > j)
+        if (frame->coordination_hist[i] > j)
         { /* the most populous coordination number */
-            j = coordination_hist[i];
-            coordination_crystal = i;
+            j = frame->coordination_hist[i];
+            frame->coordination_crystal = i;
         }
 #ifdef USE_P3D
     if (!p3dp_enabled)
 #endif
     {
-        for (avg_coordination=i=0; i<np; i++)
-            avg_coordination += coordination[i];
-        avg_coordination /= np;
+        for (frame->avg_coordination=i=0; i<frame->np; i++)
+            frame->avg_coordination += frame->coordination[i];
+        frame->avg_coordination /= frame->np;
     }
     return;
 } /* end evaluate_coordination() */
@@ -108,38 +104,38 @@ void evaluate_shear_strain (double **shear_strain)
     int *participant;
     double *distance2;
     evaluate_coordination();
-    REALLOC (evaluate_shear_strain, *shear_strain, 6*np, double);
-    bzero ((void *)(*shear_strain), (6*np)*sizeof(double));
-    CALLOC (evaluate_shear_strain, participant, np, int);
-    MALLOC (evaluate_shear_strain, distance2, coordination_crystal*np,
+    REALLOC (evaluate_shear_strain, *shear_strain, 6*frame->np, double);
+    bzero ((void *)(*shear_strain), (6*frame->np)*sizeof(double));
+    CALLOC (evaluate_shear_strain, participant, frame->np, int);
+    MALLOC (evaluate_shear_strain, distance2, frame->coordination_crystal*frame->np,
             double);
-    for (i=0; i<np; i++)
-        for (j=N->idx[i]; j<N->idx[i+1]; j++)
+    for (i=0; i<frame->np; i++)
+        for (j=frame->N->idx[i]; j<frame->N->idx[i+1]; j++)
         {
-            V3SUB (&s[DIMENSION*N->list[j]], &s[DIMENSION*i], tmp);
+            V3SUB (&frame->s[DIMENSION*frame->N->list[j]], &frame->s[DIMENSION*i], tmp);
             V3ImagE (tmp);
-            V3M3LENGTH2 (tmp, H, dx);
-            addsort_distance2 (&distance2[coordination_crystal*i],
+            V3M3LENGTH2 (tmp, frame->H, dx);
+            addsort_distance2 (&distance2[frame->coordination_crystal*i],
                                &participant[i], dx[3]);
-            addsort_distance2 (&distance2[coordination_crystal*N->list[j]],
-                               &participant[N->list[j]], dx[3]);
+            addsort_distance2 (&distance2[frame->coordination_crystal*frame->N->list[j]],
+                               &participant[frame->N->list[j]], dx[3]);
         }
     dx[0] = dx[1] = 0;
-    for (i=0; i<np; i++)
+    for (i=0; i<frame->np; i++)
     {
 #ifdef USE_P3D
         if (p3dp_enabled && i >= p3d_n_atoms(p3dp_cell)) continue;
 #endif
-        if (participant[i] == coordination_crystal)
+        if (participant[i] == frame->coordination_crystal)
         {
             for (j=0; j<participant[i]; j++)
-                dx[1] += distance2[coordination_crystal*i+j];
-            dx[0] += coordination_crystal;
+                dx[1] += distance2[frame->coordination_crystal*i+j];
+            dx[0] += frame->coordination_crystal;
         }
         if (participant[i] > 0)
-            distance2[coordination_crystal*i] =
-                distance2[coordination_crystal*i+participant[i]-1] + SMALL;
-        else distance2[coordination_crystal*i] = SMALL;
+            distance2[frame->coordination_crystal*i] =
+                distance2[frame->coordination_crystal*i+participant[i]-1] + SMALL;
+        else distance2[frame->coordination_crystal*i] = SMALL;
         participant[i] = 0;
     }
 #ifdef USE_P3D
@@ -151,14 +147,14 @@ void evaluate_shear_strain (double **shear_strain)
     }
 #endif
     dx[3] = dx[1] / dx[0] / DIMENSION;
-    for (i=0; i<np; i++)
-        for (j=N->idx[i]; j<N->idx[i+1]; j++)
+    for (i=0; i<frame->np; i++)
+        for (j=frame->N->idx[i]; j<frame->N->idx[i+1]; j++)
         {
-            V3SUB (&s[DIMENSION*N->list[j]], &s[DIMENSION*i], tmp);
+            V3SUB (&frame->s[DIMENSION*frame->N->list[j]], &frame->s[DIMENSION*i], tmp);
             V3ImagE (tmp);
-            V3mM3 (tmp, H, dx);
-            if ( (participant[i] < coordination_crystal) &&
-                 (V3LENGTH2(dx) < distance2[coordination_crystal*i]) )
+            V3mM3 (tmp, frame->H, dx);
+            if ( (participant[i] < frame->coordination_crystal) &&
+                 (V3LENGTH2(dx) < distance2[frame->coordination_crystal*i]) )
             {
                 (*shear_strain)[6*i]   += dx[0]*dx[0] / dx[3];
                 (*shear_strain)[6*i+1] += dx[0]*dx[1] / dx[3];
@@ -168,26 +164,26 @@ void evaluate_shear_strain (double **shear_strain)
                 (*shear_strain)[6*i+5] += dx[2]*dx[2] / dx[3];
                 participant[i]++;
             }
-            if ( (participant[N->list[j]] < coordination_crystal) &&
-                 (V3LENGTH2(dx) < distance2[coordination_crystal*N->list[j]]) )
+            if ( (participant[frame->N->list[j]] < frame->coordination_crystal) &&
+                 (V3LENGTH2(dx) < distance2[frame->coordination_crystal*frame->N->list[j]]) )
             {
-                (*shear_strain)[6*N->list[j]]   += dx[0]*dx[0] / dx[3];
-                (*shear_strain)[6*N->list[j]+1] += dx[0]*dx[1] / dx[3];
-                (*shear_strain)[6*N->list[j]+2] += dx[0]*dx[2] / dx[3];
-                (*shear_strain)[6*N->list[j]+3] += dx[1]*dx[1] / dx[3];
-                (*shear_strain)[6*N->list[j]+4] += dx[1]*dx[2] / dx[3];
-                (*shear_strain)[6*N->list[j]+5] += dx[2]*dx[2] / dx[3];
-                participant[N->list[j]]++;
+                (*shear_strain)[6*frame->N->list[j]]   += dx[0]*dx[0] / dx[3];
+                (*shear_strain)[6*frame->N->list[j]+1] += dx[0]*dx[1] / dx[3];
+                (*shear_strain)[6*frame->N->list[j]+2] += dx[0]*dx[2] / dx[3];
+                (*shear_strain)[6*frame->N->list[j]+3] += dx[1]*dx[1] / dx[3];
+                (*shear_strain)[6*frame->N->list[j]+4] += dx[1]*dx[2] / dx[3];
+                (*shear_strain)[6*frame->N->list[j]+5] += dx[2]*dx[2] / dx[3];
+                participant[frame->N->list[j]]++;
             }
         }
     free (distance2);
     for (j=0; j<6; j++) metric[j] = 0;
-    for (avg_coordination=i=0; i<np; i++)
+    for (frame->avg_coordination=i=0; i<frame->np; i++)
     {
 #ifdef USE_P3D
         if (p3dp_enabled && i >= p3d_n_atoms(p3dp_cell)) continue;
 #endif
-        avg_coordination += coordination[i];
+        frame->avg_coordination += frame->coordination[i];
         for (j=0; j<6; j++)
         {
             if (participant[i] > 0) (*shear_strain)[6*i+j] /= participant[i];
@@ -209,44 +205,44 @@ void evaluate_shear_strain (double **shear_strain)
   else
   {
 #endif
-    avg_coordination /= np;
-    for (j=0; j<6; j++) metric[j] /= np;
+    frame->avg_coordination /= frame->np;
+    for (j=0; j<6; j++) metric[j] /= frame->np;
 #ifdef USE_P3D
   }
 #endif
-    for (i=0; i<np; i++)
+    for (i=0; i<frame->np; i++)
     {
 #ifdef USE_P3D
         if (p3dp_enabled && i >= p3d_n_atoms(p3dp_cell)) continue;
 #endif
         if (shear_strain_subtract_mean)
         {
-            avg_M[0][0]               = (*shear_strain)[6*i]   - metric[0];
-            avg_M[0][1] = avg_M[1][0] = (*shear_strain)[6*i+1] - metric[1];
-            avg_M[0][2] = avg_M[2][0] = (*shear_strain)[6*i+2] - metric[2];
-            avg_M[1][1]               = (*shear_strain)[6*i+3] - metric[3];
-            avg_M[1][2] = avg_M[2][1] = (*shear_strain)[6*i+4] - metric[4];
-            avg_M[2][2]               = (*shear_strain)[6*i+5] - metric[5];
+            frame->avg_M[0][0]               = (*shear_strain)[6*i]   - metric[0];
+            frame->avg_M[0][1] = frame->avg_M[1][0] = (*shear_strain)[6*i+1] - metric[1];
+            frame->avg_M[0][2] = frame->avg_M[2][0] = (*shear_strain)[6*i+2] - metric[2];
+            frame->avg_M[1][1]               = (*shear_strain)[6*i+3] - metric[3];
+            frame->avg_M[1][2] = frame->avg_M[2][1] = (*shear_strain)[6*i+4] - metric[4];
+            frame->avg_M[2][2]               = (*shear_strain)[6*i+5] - metric[5];
         }
         else
         {
-            avg_M[0][0]               = (*shear_strain)[6*i];
-            avg_M[0][1] = avg_M[1][0] = (*shear_strain)[6*i+1];
-            avg_M[0][2] = avg_M[2][0] = (*shear_strain)[6*i+2];
-            avg_M[1][1]               = (*shear_strain)[6*i+3];
-            avg_M[1][2] = avg_M[2][1] = (*shear_strain)[6*i+4];
-            avg_M[2][2]               = (*shear_strain)[6*i+5];
+            frame->avg_M[0][0]               = (*shear_strain)[6*i];
+            frame->avg_M[0][1] = frame->avg_M[1][0] = (*shear_strain)[6*i+1];
+            frame->avg_M[0][2] = frame->avg_M[2][0] = (*shear_strain)[6*i+2];
+            frame->avg_M[1][1]               = (*shear_strain)[6*i+3];
+            frame->avg_M[1][2] = frame->avg_M[2][1] = (*shear_strain)[6*i+4];
+            frame->avg_M[2][2]               = (*shear_strain)[6*i+5];
         }
-        (*shear_strain)[i] = SymmetricM3MisesInvariant(avg_M) / 2;
+        (*shear_strain)[i] = SymmetricM3MisesInvariant(frame->avg_M) / 2;
     }
-    REALLOC (main, *shear_strain, np, double);
-    avg_M[0][0]               = metric[0];
-    avg_M[0][1] = avg_M[1][0] = metric[1];
-    avg_M[0][2] = avg_M[2][0] = metric[2];
-    avg_M[1][1]               = metric[3];
-    avg_M[1][2] = avg_M[2][1] = metric[4];
-    avg_M[2][2]               = metric[5];
-    avg_shear_strain = SymmetricM3MisesInvariant(avg_M) / 2;
+    REALLOC (main, *shear_strain, frame->np, double);
+    frame->avg_M[0][0]               = metric[0];
+    frame->avg_M[0][1] = frame->avg_M[1][0] = metric[1];
+    frame->avg_M[0][2] = frame->avg_M[2][0] = metric[2];
+    frame->avg_M[1][1]               = metric[3];
+    frame->avg_M[1][2] = frame->avg_M[2][1] = metric[4];
+    frame->avg_M[2][2]               = metric[5];
+    frame->avg_shear_strain = SymmetricM3MisesInvariant(frame->avg_M) / 2;
     return;
 } /* end evaluate_shear_strain() */
 
@@ -257,7 +253,7 @@ bool change_shear_strain_subtract_mean (int iw)
     geo_require (iw, GEO_SHEAR_STRAIN);
     shear_strain_subtract_mean =
         1 - shear_strain_subtract_mean;
-    evaluate_shear_strain (geo+GEO_SHEAR_STRAIN);
+    evaluate_shear_strain (frame->geo+GEO_SHEAR_STRAIN);
     n[iw].color_mode = COLOR_MODE_AUXILIARY;
     n[iw].auxiliary_idx = CONFIG_MAX_AUXILIARY + GEO_SHEAR_STRAIN;
     return (color_encode_auxiliary(iw));
@@ -316,16 +312,16 @@ void evaluate_central_symm (double **central_symm)
     double tmp[DIMENSION], *dx=NULL;
     Neighborlist M[1];
     if (central_symm_neighbormax <= 0)
-        central_symm_neighbormax = coordination_crystal;
+        central_symm_neighbormax = frame->coordination_crystal;
     /* it must be an even number */
     central_symm_neighbormax = central_symm_neighbormax / 2 * 2;
     Neighborlist_create_nonpairwise_compressed_image
-        (Config_Aapp_to_Alib, ct, &tp, N, M);
-    REALLOC_ZERO (evaluate_central_symm, *central_symm, np, double);
+        (Config_Aapp_to_Alib, frame->ct, &frame->tp, frame->N, M);
+    REALLOC_ZERO (evaluate_central_symm, *central_symm, frame->np, double);
     if (central_symm_neighbormax <= 0) return;
     n = Neighborlist_max_records(Config_Aapp_to_Alib, M);
     REALLOC (evaluate_central_symm, dx, (DIMENSION+1)*n, double);
-    for (i=0; i<np; i++)
+    for (i=0; i<frame->np; i++)
     {
 #ifdef USE_P3D
         if (p3dp_enabled && i >= p3d_n_atoms(p3dp_cell)) continue;
@@ -333,12 +329,12 @@ void evaluate_central_symm (double **central_symm)
         n = 0;
         for (j=M->idx[i]; j<M->idx[i+1]; j++)
         {
-            V3SUB (&s[DIMENSION*M->list[j]], &s[DIMENSION*i], tmp);
+            V3SUB (&frame->s[DIMENSION*M->list[j]], &frame->s[DIMENSION*i], tmp);
             V3ImagE (tmp);
-            V3M3LENGTH2 (tmp, H, dx + (DIMENSION+1)*n);
+            V3M3LENGTH2 (tmp, frame->H, dx + (DIMENSION+1)*n);
             n++;
         }
-        if (n != coordination[i])
+        if (n != frame->coordination[i])
             pe("evaluate_central_symm: checksum failed!\n");
         else (*central_symm)[i] = compute_central_symm(n,dx);
     }
@@ -358,13 +354,13 @@ bool change_central_symm_neighbormax (int iw)
     xterm_release_focus(iw);
     sscanf(answer, "%d", &new_central_symm_neighbormax);
     if (new_central_symm_neighbormax <= 0)
-        new_central_symm_neighbormax = coordination_crystal;
+        new_central_symm_neighbormax = frame->coordination_crystal;
     /* it must be an even number */
     new_central_symm_neighbormax = new_central_symm_neighbormax / 2 * 2;
     if ( new_central_symm_neighbormax == central_symm_neighbormax )
         return (FALSE);
     central_symm_neighbormax = new_central_symm_neighbormax;
-    evaluate_central_symm (geo+GEO_CENTRAL_SYMM);
+    evaluate_central_symm (frame->geo+GEO_CENTRAL_SYMM);
     n[iw].color_mode = COLOR_MODE_AUXILIARY;
     n[iw].auxiliary_idx = CONFIG_MAX_AUXILIARY + GEO_CENTRAL_SYMM;
     return(color_encode_auxiliary(iw));
@@ -401,7 +397,7 @@ void evaluate_geo_measures()
         if ( geolist[i].should_evaluate &&
              (!geolist[i].has_evaluated) )
         {
-            geolist[i].fun(geo + i);
+            geolist[i].fun(frame->geo + i);
             geolist[i].has_evaluated = 1;
         }
 #ifdef USE_P3D
