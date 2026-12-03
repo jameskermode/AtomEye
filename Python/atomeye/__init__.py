@@ -1301,10 +1301,14 @@ class AtomEyeProcess(AtomEyeViewer):
         if self.nowindow:
             argv.append('-nowindow')
         argv.append('%s:%d' % (path, self._frame))
+        # ("ase:file" is converted by a Python the viewer runs: this one,
+        # which has ASE)
+        env = dict(os.environ)
+        env.setdefault('ATOMEYE_PYTHON', sys.executable)
         self._proc = subprocess.Popen(
             argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=None if self.verbose else subprocess.DEVNULL,
-            text=True, bufsize=1, cwd=os.getcwd())
+            text=True, bufsize=1, cwd=os.getcwd(), env=env)
 
         # Drain the viewer's output in a thread, so that it can never
         # block on a full pipe while Python is busy with something else.

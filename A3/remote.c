@@ -45,6 +45,7 @@ const char *Remote_origin (const char *name) { return (NULL); }
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <signal.h>
+#include <poll.h>
 extern char **environ;
 /* a large trajectory is fetched frame by frame through ssh: see below */
 #ifdef REMOTE_PARTIAL
@@ -56,6 +57,7 @@ extern char **environ;
 #define REMOTE_URL  1
 #define REMOTE_SSH  2
 #define REMOTE_ZIP  3  /* a .zip here with a file for each frame */
+#define REMOTE_ASE  4  /* a file here that ASE reads and writes out again */
 #define REMOTE_MAX  256
 #define REMOTE_PATH (MAX_FILENAME_SIZE + 64)
 
@@ -82,6 +84,9 @@ typedef struct
     /* a .zip here, each frame a file in it: where that file's entry */
     /* is, its size there and unpacked, how it is packed, its sum    */
     int zip;
+    /* a file that ASE converts: the copy is what it has written so  */
+    /* far, pid is the Python that does it and fd what it says       */
+    int ase;
     long long archive;   /* its size */
     long long *z_at, *z_packed, *z_size;
     int *z_method, *z_head;
@@ -380,6 +385,7 @@ static void remote_frames_hang_up (RemoteFrames *r)
 {
     int status;
     if (r->pid == 0) return;
+    if (r->ase) r->complete = 1;
     close (r->fd);
     kill (r->pid, SIGTERM);
     while ((waitpid(r->pid, &status, 0) < 0) && (errno == EINTR));
@@ -906,6 +912,291 @@ static int remote_zip_stat (const char *zip, long long *size, long long *mtime)
 } /* end remote_zip_stat() */
 
 
+
+/**********************************************************************/
+/* A file that ASE (the Atomic Simulation Environment, in Python) can  */
+/* read is shown by having it written out again as Extended XYZ:       */
+/* "ase:file", "ase+format:file" for a format ASE cannot tell by       */
+/* itself, or a name ending ".traj". A Python is run that reads the    */
+/* file frame by frame and adds each to the copy, saying so on its     */
+/* output: so the first frame is shown as soon as it has been written, */
+/* and the rest are there when they are come to. The frames are        */
+/* written with the ase-extxyz plugin (format "cextxyz": the same      */
+/* library that reads them here) if that Python has it, and with       */
+/* ASE's own writer if not.                                            */
+/**********************************************************************/
+static const char remote_ase_script[] =
+"import os, sys\n"
+"src, dst = sys.argv[1], sys.argv[2]\n"
+"fmt = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else None\n"
+"def say(text):\n"
+"    sys.stdout.write(text + '\\n')\n"
+"    sys.stdout.flush()\n"
+"try:\n"
+"    from ase.io import iread, write\n"
+"except Exception:\n"
+"    say('X this needs ASE in the Python that was run (' + sys.executable +\n"
+"        '): pip install ase ase-extxyz')\n"
+"    sys.exit(3)\n"
+"out = 'cextxyz'\n"
+"try:\n"
+"    import ase_extxyz\n"
+"except Exception:\n"
+"    out = 'extxyz'\n"
+"say('W ' + out)\n"
+"n = 0\n"
+"try:\n"
+"    for atoms in iread(src, index=':', format=fmt):\n"
+"        write(dst, atoms, format=out, append=True)\n"
+"        n += 1\n"
+"        say('F %d' % os.path.getsize(dst))\n"
+"except Exception as e:\n"
+"    say('X ASE could not read it (%s: %s)'\n"
+"        % (type(e).__name__, ' '.join(str(e).split())[:300]))\n"
+"    sys.exit(4)\n"
+"say('E %d' % n)\n";
+static char remote_ase_path[REMOTE_PATH] = "";
+static int remote_directory (void);
+
+/* The program above as a file: its name, or NULL */
+static const char *remote_ase_program (void)
+{
+    FILE *fp;
+    if (remote_ase_path[0]) return (remote_ase_path);
+    if (!remote_directory()) return (NULL);
+    snprintf (remote_ase_path, sizeof(remote_ase_path), "%s/ase_convert.py",
+              remote_dir);
+    if ((fp = fopen (remote_ase_path, "w")) == NULL)
+    {
+        remote_ase_path[0] = EOS;
+        return (NULL);
+    }
+    fputs (remote_ase_script, fp);
+    fclose (fp);
+    return (remote_ase_path);
+} /* end remote_ase_program() */
+
+/* The Pythons to try, in order: the one named by ATOMEYE_PYTHON */
+/* alone if there is one                                         */
+static const char *remote_ase_python (int which)
+{
+    const char *named = getenv ("ATOMEYE_PYTHON");
+    if (named && named[0]) return ((which == 0) ? named : NULL);
+    return ((which == 0) ? "python3" : (which == 1) ? "python" : NULL);
+} /* end remote_ase_python() */
+
+/* Whether name asks for ASE: 0 if not, else 1 with the file in src[], */
+/* the format (or "") in fmt[64] and the frame asked for (or "") in    */
+/* frame[64]. -1: it does, but there is no such file.                  */
+static int remote_ase_name
+(const char *name, char *src, char *fmt, char *frame)
+{
+    const char *p = name, *c, *t, *last = NULL;
+    struct stat st;
+    char *q;
+    int peel, asked = TRUE;
+    fmt[0] = frame[0] = EOS;
+    if (!strncmp (name, "ase:", 4)) p = name + 4;
+    else if ( !strncmp (name, "ase+", 4) && ((c = strchr (name+4, ':'))) &&
+              (c > name+4) && (c - (name+4) < 64) )
+    {
+        snprintf (fmt, 64, "%.*s", (int)(c - (name+4)), name+4);
+        p = c + 1;
+    }
+    else
+    { /* ASE's own trajectories, which nothing else here reads */
+        for (t=name; (t = strstr (t, ".traj")) != NULL; t += 5)
+            if ( (t[5] == EOS) || (t[5] == ':') ) last = t + 5;
+        if (last == NULL) return (0);
+        asked = FALSE;
+    }
+    if ( (p[0] == EOS) || (strlen(p) >= REMOTE_PATH) ) return (0);
+    /* the frame is what has to be taken off the end for there to be */
+    /* such a file ("file:5", "file:forward:10")                     */
+    strcpy (src, p);
+    for (peel=0; (peel<2) && (stat (src, &st) != 0); peel++)
+    {
+        if ( ((q = strrchr (src, ':')) == NULL) || (q - src < 2) ) break;
+        *q = EOS;
+    }
+    if ( (stat (src, &st) != 0) || !(st.st_mode & S_IFREG) )
+    {
+        strcpy (src, p);
+        return (asked ? -1 : 0);
+    }
+    snprintf (frame, 64, "%s", p + strlen(src));
+    return (1);
+} /* end remote_ase_name() */
+
+/* What the Python has said: a frame more ("F" and how long the copy */
+/* now is), that it has come to the end ("E"), why it gave up ("X")  */
+static void remote_ase_line (RemoteFrames *r, const char *line)
+{
+    if (line[0] == 'F')
+    {
+        if (r->n == r->n_alloc)
+        {
+            r->n_alloc = 2*r->n_alloc + 64;
+            r->start = (long long *) realloc
+                (r->start, r->n_alloc*sizeof(long long));
+            if (r->start == NULL) pe ("remote_ase_line: out of memory.\n");
+        }
+        r->start[r->n++] = r->next;
+        r->next = r->end = atoll (line + 1);
+    }
+    else if (line[0] == 'E') r->complete = 1;
+    else if (line[0] == 'X')
+    {
+        printf ("\n** %s. **\n", line + 2);
+        r->complete = 2;
+    }
+    else if ( (line[0] == 'W') && strcmp (line + 2, "cextxyz") )
+        printf ("(written with ASE's own Extended XYZ writer: \"pip install "
+                "ase-extxyz\"\n gives that Python the one that follows the "
+                "specification)\n");
+    return;
+} /* end remote_ase_line() */
+
+#ifdef REMOTE_SSH_FRAMES
+/* Start the Python that converts src to the copy: TRUE if it could be */
+static int remote_ase_call
+(RemoteFrames *r, const char *src, const char *local, const char *fmt)
+{
+    const char *program = remote_ase_program(), *python;
+    posix_spawn_file_actions_t actions;
+    char *argv[8];
+    int pair[2], error = -1, which, i;
+    if (program == NULL) return (FALSE);
+    if (socketpair (AF_UNIX, SOCK_STREAM, 0, pair) != 0) return (FALSE);
+    fcntl (pair[0], F_SETFD, FD_CLOEXEC);
+    fflush (stdout);
+    for (which=0; error && ((python = remote_ase_python (which))); which++)
+    {
+        i = 0;
+        argv[i++] = (char *) python;
+        argv[i++] = (char *) program;
+        argv[i++] = (char *) src;
+        argv[i++] = (char *) local;
+        argv[i++] = (char *) fmt;
+        argv[i] = NULL;
+        posix_spawn_file_actions_init (&actions);
+        posix_spawn_file_actions_addopen (&actions, 0, "/dev/null", O_RDONLY,
+                                          0);
+        posix_spawn_file_actions_adddup2 (&actions, pair[1], 1);
+        posix_spawn_file_actions_addclose (&actions, pair[1]);
+        error = posix_spawnp (&r->pid, argv[0], &actions, NULL, argv, environ);
+        posix_spawn_file_actions_destroy (&actions);
+    }
+    close (pair[1]);
+    if (error != 0)
+    {
+        close (pair[0]);
+        r->pid = 0;
+        return (FALSE);
+    }
+    r->fd = pair[0];
+    r->buf_n = r->buf_i = 0;
+    return (TRUE);
+} /* end remote_ase_call() */
+
+/* Take in what the Python has said since: all that is there now, or */
+/* with "wait" not before there is something                         */
+static void remote_ase_take (RemoteFrames *r, int wait)
+{
+    char *line, *nl;
+    ssize_t n;
+    if ( (r->pid == 0) || r->complete )
+    {
+        if (!r->complete) r->complete = 1;
+        return;
+    }
+    do n = recv (r->fd, r->buf + r->buf_n, sizeof(r->buf) - 1 - r->buf_n,
+                 wait ? 0 : MSG_DONTWAIT);
+    while ((n < 0) && (errno == EINTR));
+    if ( (n < 0) && ((errno == EAGAIN) || (errno == EWOULDBLOCK)) ) return;
+    if (n <= 0)
+    { /* gone without a word: Python says why itself */
+        printf ("\n** the conversion by ASE stopped after %d frames. **\n",
+                r->n);
+        r->complete = 2;
+        return;
+    }
+    r->buf_n += (int) n;
+    for (line=r->buf;
+         (nl = (char *) memchr (line, '\n', r->buf + r->buf_n - line)) != NULL;
+         line=nl+1)
+    {
+        *nl = EOS;
+        remote_ase_line (r, line);
+    }
+    r->buf_n = (int) (r->buf + r->buf_n - line);
+    memmove (r->buf, line, r->buf_n);
+    if (r->buf_n == (int) sizeof(r->buf) - 1) r->buf_n = 0;
+    return;
+} /* end remote_ase_take() */
+#endif /* REMOTE_SSH_FRAMES */
+
+/* Convert all of src to dst and wait for it (where the frames cannot */
+/* be taken as they come, and to see whether a file has changed):     */
+/* TRUE if there is at least a frame                                  */
+static int remote_ase_whole (const char *src, const char *fmt, const char *dst)
+{
+    const char *program = remote_ase_program(), *python;
+    char said[REMOTE_PATH+8], line[1024], *argv[8], *nl;
+    RemoteFrames count[1];
+    FILE *fp;
+    int status = -1, which, i;
+#ifdef _WIN32
+    char q[3][REMOTE_PATH+4];
+#endif
+    if (program == NULL) return (FALSE);
+    snprintf (said, sizeof(said), "%s.said", dst);
+    remove (dst);
+    for (which=0; (status < 0) && ((python = remote_ase_python (which)));
+         which++)
+    {
+        i = 0;
+        argv[i++] = (char *) python;
+#ifdef _WIN32
+        /* (the arguments are joined into one line again there) */
+        snprintf (q[0], sizeof(q[0]), "\"%s\"", program);
+        snprintf (q[1], sizeof(q[1]), "\"%s\"", src);
+        snprintf (q[2], sizeof(q[2]), "\"%s\"", dst);
+        argv[i++] = q[0];
+        argv[i++] = q[1];
+        argv[i++] = q[2];
+        if (fmt[0]) argv[i++] = (char *) fmt;
+#else
+        argv[i++] = (char *) program;
+        argv[i++] = (char *) src;
+        argv[i++] = (char *) dst;
+        argv[i++] = (char *) fmt;
+#endif
+        argv[i] = NULL;
+        status = remote_run (argv, said);
+    }
+    memset (count, 0, sizeof(count));
+    if ((fp = fopen (said, "r")) != NULL)
+    {
+        while (fgets (line, sizeof(line), fp))
+        {
+            if ((nl = strpbrk (line, "\r\n")) != NULL) *nl = EOS;
+            remote_ase_line (count, line);
+        }
+        fclose (fp);
+    }
+    remove (said);
+    free (count->start);
+    if (status < 0)
+        printf ("\n** this needs Python (\"python3\", or the one named by "
+                "ATOMEYE_PYTHON),\n** which could not be run. **\n");
+    else if ( (count->n == 0) && (count->complete != 2) )
+        printf ("\n** ASE found no configurations in it. **\n");
+    if (count->n > 0) return (TRUE);
+    remove (dst);
+    return (FALSE);
+} /* end remote_ase_whole() */
+
 /* Config_extxyz_partial */
 static int remote_frames_partial
 (const char *fname, long long *size, long long *stamp)
@@ -929,13 +1220,29 @@ static int remote_frames_index
     RemoteFrames *r;
     int i, n = -1;
     pthread_mutex_lock (&remote_frames_lock);
-    if ((r = remote_frames_of (fname, NULL)))
+    while ((r = remote_frames_of (fname, NULL)))
     {
         for (i=0; (i<r->n) && (r->start[i] < from); i++);
-        /* (a few more than are asked for: the next steps need them) */
 #ifdef REMOTE_SSH_FRAMES
-        while ( (r->n - i < max) && !r->complete )
-            if (!remote_frames_more (r, MAX(max - (r->n - i), 8))) break;
+        if ( (r->n - i < max) && !r->complete )
+        {
+            if (r->ase)
+            { /* until ASE has written them: others may ask meanwhile, */
+              /* and the file may be begun again, so look it up anew   */
+                struct pollfd waiting;
+                waiting.fd = r->fd;
+                waiting.events = POLLIN;
+                pthread_mutex_unlock (&remote_frames_lock);
+                poll (&waiting, 1, 250);
+                pthread_mutex_lock (&remote_frames_lock);
+                if ( ((r = remote_frames_of (fname, NULL))) && r->ase &&
+                     (r->fd == waiting.fd) )
+                    remote_ase_take (r, FALSE);
+                continue;
+            }
+            /* (a few more than are asked for: the next steps need them) */
+            if (remote_frames_more (r, MAX(max - (r->n - i), 8))) continue;
+        }
 #endif
         if ( (r->n - i >= max) || r->complete )
         {
@@ -943,6 +1250,7 @@ static int remote_frames_index
             *next = (i+n < r->n) ? r->start[i+n] : r->next;
             *complete = r->complete && (i+n == r->n);
         }
+        break;
     }
     pthread_mutex_unlock (&remote_frames_lock);
     return (n);
@@ -959,8 +1267,10 @@ static int remote_frames_fetch
     pthread_mutex_lock (&remote_frames_lock);
     if ((r = remote_frames_of (fname, &which)))
     {
-        *at = remote_copy_find (r, offset, MAX(length, 1LL));
-        if (*at >= 0) ok = TRUE;
+        *at = r->ase ? offset : remote_copy_find (r, offset, MAX(length, 1LL));
+        /* (what ASE has written is the copy as it is) */
+        if (r->ase) ok = (offset >= 0) && (offset < r->next);
+        else if (*at >= 0) ok = TRUE;
         else if (r->zip)
         {
             for (i=0; (i<r->n) && (r->start[i] != offset); i++);
@@ -987,7 +1297,7 @@ static int remote_frames_fetch
                                    NULL);
         }
 #endif
-        if (ok && (*at < 0))
+        if (ok && (*at < 0) && !r->ase)
             *at = remote_copy_find (r, offset, MAX(length, 1LL));
         if (*at < 0) ok = FALSE;
     }
@@ -1227,6 +1537,9 @@ static void remote_cleanup (void)
             rmdir (dir);
         }
     }
+#ifdef REMOTE_PARTIAL
+    if (remote_ase_path[0]) remove (remote_ase_path);
+#endif
     if (remote_dir[0]) rmdir (remote_dir);
     return;
 } /* end remote_cleanup() */
@@ -1449,13 +1762,169 @@ static int remote_localize_zip (char *name, int size)
     snprintf (name, size, "%s%s", local, frame);
     return (1);
 } /* end remote_localize_zip() */
+static int remote_same (const char *a, const char *b);
+
+/* Have ASE convert the file of entry i: TRUE when there is a first */
+/* frame to show. Where the frames can be taken as they come the    */
+/* rest follow while that one is looked at.                         */
+static int remote_ase_begin (int i, const char *src, const char *fmt,
+                             long long stamp)
+{
+    const char *local = remote_table[i].local;
+#ifdef REMOTE_SSH_FRAMES
+    RemoteFrames *r = (RemoteFrames *) calloc (1, sizeof(RemoteFrames));
+    RemoteFrames *old;
+    if (r == NULL) return (FALSE);
+    r->ase = 1;
+    r->stamp = stamp;
+    remove (local);
+    if (!remote_ase_call (r, src, local, fmt))
+    {
+        remote_frames_close (r);
+        printf ("\n** this needs Python (\"python3\", or the one named by "
+                "ATOMEYE_PYTHON),\n** which could not be run. **\n");
+        return (FALSE);
+    }
+    while ( (r->n == 0) && !r->complete ) remote_ase_take (r, TRUE);
+    if (r->n == 0)
+    {
+        if (r->complete != 2)
+            printf ("\n** ASE found no configurations in it. **\n");
+        remote_frames_close (r);
+        remove (local);
+        return (FALSE);
+    }
+    remote_zip_stat (src, &r->archive, &r->mtime);
+    Config_extxyz_partial = &remote_frames_partial;
+    Config_extxyz_partial_index = &remote_frames_index;
+    Config_extxyz_partial_fetch = &remote_frames_fetch;
+    pthread_mutex_lock (&remote_frames_lock);
+    old = remote_table[i].frames;
+    remote_table[i].frames = r;
+    pthread_mutex_unlock (&remote_frames_lock);
+    if (old) remote_frames_close (old);
+    return (TRUE);
+#else
+    return (remote_ase_whole (src, fmt, local));
+#endif
+} /* end remote_ase_begin() */
+
+/* Whether the file ASE converted has changed, and if so begin again: */
+/* 1, 0 if it is as it was, -1 if it can no longer be converted       */
+static int remote_ase_refresh (int i)
+{
+    char src[REMOTE_PATH], fmt[64], frame[64];
+    RemoteFrames *r = remote_table[i].frames;
+    long long size, mtime, stamp = 0;
+    if (remote_ase_name (remote_table[i].spec, src, fmt, frame) <= 0)
+        return (-1);
+    if (r != NULL)
+    {
+        if ( remote_zip_stat (src, &size, &mtime) && (size == r->archive) &&
+             (mtime == r->mtime) ) return (0);
+#ifdef REMOTE_SSH_FRAMES
+        /* (the Python that is still at it writes to the same copy) */
+        pthread_mutex_lock (&remote_frames_lock);
+        remote_frames_hang_up (r);
+        stamp = r->stamp + 1;
+        pthread_mutex_unlock (&remote_frames_lock);
+#endif
+        return (remote_ase_begin (i, src, fmt, stamp) ? 1 : -1);
+    }
+    else
+    { /* converted whole: again, to see */
+        char fresh[REMOTE_PATH+8];
+        snprintf (fresh, sizeof(fresh), "%s.new", remote_table[i].local);
+        if (!remote_ase_whole (src, fmt, fresh)) return (-1);
+        if (remote_same (fresh, remote_table[i].local))
+        {
+            remove (fresh);
+            return (0);
+        }
+        remove (remote_table[i].local);
+        return ((rename (fresh, remote_table[i].local) == 0) ? 1 : -1);
+    }
+} /* end remote_ase_refresh() */
+
+/* If name asks for a file to be converted by ASE (see above), put in */
+/* its place the name of the copy, with the frame: 1, 0 if it does    */
+/* not, -1 if it could not be done (which has been said).             */
+static int remote_localize_ase (char *name, int size)
+{
+    char spec[REMOTE_PATH], src[REMOTE_PATH], local[REMOTE_PATH];
+    char fmt[64], frame[64], base[256], *q;
+    const char *b;
+    int i, asked;
+    if (strlen(name) >= sizeof(spec)) return (0);
+    if ((asked = remote_ase_name (name, src, fmt, frame)) == 0) return (0);
+    snprintf (spec, sizeof(spec), "%.*s",
+              (int)(strlen(name) - strlen(frame)), name);
+    for (i=0; i<remote_count; i++)
+        if ( (remote_table[i].kind == REMOTE_ASE) &&
+             !strcmp (remote_table[i].spec, spec) )
+        {
+            snprintf (name, size, "%s%s", remote_table[i].local, frame);
+            return (1);
+        }
+    if (asked < 0)
+    {
+        printf ("\n** %s: **\n** there is no such file here for ASE to "
+                "read. **\n", src);
+        return (-1);
+    }
+    if (remote_count == REMOTE_MAX)
+    {
+        printf ("\n** too many files from elsewhere in one session. **\n");
+        return (-1);
+    }
+    if (!remote_directory()) return (-1);
+    for (b=src+strlen(src); (b > src) && !strchr("/\\", b[-1]); b--);
+    snprintf (base, sizeof(base), "%s", b);
+    for (q=base; *q; q++)
+        if ( !isalnum((unsigned char)*q) && (strchr("._-+=,", *q) == NULL) )
+            *q = '_';
+    snprintf (local, sizeof(local), "%s/%d", remote_dir, remote_count);
+    REMOTE_MKDIR (local);
+    /* (the name of an Extended XYZ file, which the copy is) */
+    snprintf (local, sizeof(local), "%s/%d/%s.xyz", remote_dir, remote_count,
+              base);
+    if ((int)(strlen(local) + strlen(frame)) >= size)
+    {
+        printf ("\n** %s: **\n** the name is too long. **\n", spec);
+        return (-1);
+    }
+    remote_table[remote_count].spec = strdup(spec);
+    remote_table[remote_count].local = strdup(local);
+    remote_table[remote_count].kind = REMOTE_ASE;
+    remote_table[remote_count].frames = NULL;
+    remote_count++;
+    printf ("Reading %s with ASE ...\n", src);
+    if (!remote_ase_begin (remote_count-1, src, fmt, 0))
+    {
+        remote_count--;
+        free (remote_table[remote_count].spec);
+        free (remote_table[remote_count].local);
+        snprintf (local, sizeof(local), "%s/%d", remote_dir, remote_count);
+        rmdir (local);
+        return (-1);
+    }
+    snprintf (name, size, "%s%s", local, frame);
+    return (1);
+} /* end remote_localize_ase() */
 #endif
 
 int Remote_localize (char *name, int size)
 {
-    int fetched = remote_localize_fetch (name, size);
+    int fetched;
 #ifdef REMOTE_PARTIAL
-    int unpacked = (fetched < 0) ? 0 : remote_localize_zip (name, size);
+    int unpacked;
+    /* ("ase:file" would be a file on the computer "ase" otherwise) */
+    if ((unpacked = remote_localize_ase (name, size)) != 0)
+        return (unpacked);
+#endif
+    fetched = remote_localize_fetch (name, size);
+#ifdef REMOTE_PARTIAL
+    unpacked = (fetched < 0) ? 0 : remote_localize_zip (name, size);
     if (unpacked != 0) return (unpacked);
 #endif
     return (fetched);
@@ -1494,6 +1963,7 @@ int Remote_refresh (const char *name)
     *remote_frame(local) = EOS;
     if ((i = remote_find(local)) < 0) return (0);
 #ifdef REMOTE_PARTIAL
+    if (remote_table[i].kind == REMOTE_ASE) return (remote_ase_refresh (i));
     if (remote_table[i].frames && remote_table[i].frames->zip)
         return (remote_zip_refresh (i));
 #endif

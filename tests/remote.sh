@@ -424,5 +424,62 @@ SCRIPT
     fi
 fi
 
+# a file that ASE reads is written out again by it, frame by frame, as
+# Extended XYZ: the pictures are those of the file ASE itself makes of it
+if [ "$2" != "no-extxyz" ] && [ -n "$PYTHON" ] && "$PYTHON" -c "import ase" 2> /dev/null; then
+    "$PYTHON" "$tests/make_nc.py" --demo ase_in.xyz 6 3
+    "$PYTHON" - <<'PY'
+from ase.io import read, write
+from ase.io.trajectory import Trajectory
+frames = read("ase_in.xyz", ":")
+with Trajectory("ase_run.traj", "w") as t:
+    for atoms in frames:
+        t.write(atoms)
+write("ase_run.xdatcar", frames, format="vasp-xdatcar")
+try:
+    import ase_extxyz
+    out = "cextxyz"
+except ImportError:
+    out = "extxyz"
+write("ase_ref.xyz", read("ase_run.traj", ":"), format=out)
+write("ase_refx.xyz", read("ase_run.xdatcar", ":", format="vasp-xdatcar"), format=out)
+PY
+    cat > ase.script <<'SCRIPT'
+resize 200 150
+capture_png NAME_0.png
+load_config_forward
+capture_png NAME_1.png
+load_config_last
+capture_png NAME_last.png
+reload_config
+quit
+SCRIPT
+    for c in ref:ase_ref.xyz traj:ase_run.traj pre:ase:ase_run.traj refx:ase_refx.xyz x:ase+vasp-xdatcar:ase_run.xdatcar; do
+        sed "s/NAME/ase_${c%%:*}/" ase.script > ase1.script
+        ATOMEYE_PYTHON="$PYTHON" "$A" -nowindow -f=ase1.script "${c#*:}" < /dev/null > ase_${c%%:*}.log 2>&1 || { why="${c#*:} was not shown"; exit 1; }
+    done
+    grep -q "Reading ase_run.traj with ASE" ase_traj.log || { why="a .traj file was not given to ASE"; exit 1; }
+    grep -q "frame 5 of 6" ase_pre.log || { why="ase:ase_run.traj: its 6 frames were not found"; exit 1; }
+    for f in 0 1 last; do
+        cmp ase_ref_$f.png ase_traj_$f.png || { why="ase_run.traj: frame $f is not what ASE makes of it"; exit 1; }
+        cmp ase_ref_$f.png ase_pre_$f.png || { why="ase:ase_run.traj: frame $f is not what ASE makes of it"; exit 1; }
+        cmp ase_refx_$f.png ase_x_$f.png || { why="ase+vasp-xdatcar: frame $f is not what ASE makes of it"; exit 1; }
+    done
+    # a frame asked for by number, and what cannot be converted
+    printf 'resize 200 150\ncapture_png ase_at.png\nquit\n' > ase_at.script
+    "$A" -nowindow -f=ase_at.script ase_ref.xyz:1 < /dev/null > ase_at_ref.log 2>&1
+    mv ase_at.png ase_at_ref.png
+    ATOMEYE_PYTHON="$PYTHON" "$A" -nowindow -f=ase_at.script ase_run.traj:1 < /dev/null > ase_at.log 2>&1
+    cmp ase_at_ref.png ase_at.png || { why="ase_run.traj:1 is not its frame 1"; exit 1; }
+    ATOMEYE_PYTHON="$PYTHON" "$A" -nowindow -f=ase_at.script ase:nothere.traj < /dev/null > ase_bad.log 2>&1 || true
+    grep -q "there is no such file here for ASE to read" ase_bad.log || { why="a file that is not there was not said to be"; exit 1; }
+    ATOMEYE_PYTHON="$PYTHON" "$A" -nowindow -f=ase_at.script ase:ase.script < /dev/null > ase_bad.log 2>&1 || true
+    grep -q "ASE could not read it" ase_bad.log || { why="a file ASE cannot read was not said to be"; exit 1; }
+    ATOMEYE_PYTHON=/nonexistent/python "$A" -nowindow -f=ase_at.script ase:ase_run.traj < /dev/null > ase_bad.log 2>&1 || true
+    grep -q "this needs Python" ase_bad.log || { why="a Python that is not there was not said to be"; exit 1; }
+else
+    echo "(no ASE: conversion by it not tested)"
+fi
+
 [ -n "$windows" ] || test -z "$(ls "$TMPDIR")" || { echo "copies were left behind:"; ls -R "$TMPDIR"; exit 1; }
 echo "remote and watch tests passed"
