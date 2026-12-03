@@ -39,6 +39,7 @@ const char *Remote_origin (const char *name) { return (NULL); }
 #include <process.h>
 #include <io.h>
 #include <direct.h>
+#include <win32compat.h>
 #else
 #include <unistd.h>
 #include <spawn.h>
@@ -47,10 +48,10 @@ const char *Remote_origin (const char *name) { return (NULL); }
 #include <signal.h>
 #include <poll.h>
 extern char **environ;
+#endif
 /* a large trajectory is fetched frame by frame through ssh: see below */
 #ifdef REMOTE_PARTIAL
 #define REMOTE_SSH_FRAMES
-#endif
 #endif
 
 #define REMOTE_NONE 0
@@ -66,7 +67,9 @@ extern char **environ;
 typedef struct
 {
     int pid;             /* the ssh that is asked, or 0 */
-    int fd;              /* to it and from it */
+    int fd;              /* from it, */
+    int to;              /* and to it (on most systems the same) */
+    void *process;       /* what Windows knows it as */
     char buf[65536];     /* read from it and not yet used */
     int buf_n, buf_i;
     long long size;      /* of the file there */
@@ -402,15 +405,96 @@ static char *remote_quote (char *q, char *end, const char *text)
     return (q);
 } /* end remote_quote() */
 
+/* A program is started with what it writes coming to us through   */
+/* r->fd, and with "input" what we write to r->to going to it (if  */
+/* not, it has nothing to read): TRUE if it could be started       */
+static int remote_program_start (RemoteFrames *r, char *argv[], int input)
+{
+#ifdef _WIN32
+    fflush (stdout);
+    if (!win32compat_spawn (argv, input, &r->process, &r->fd, &r->to))
+    {
+        r->pid = 0;
+        return (FALSE);
+    }
+    r->pid = 1;
+#else
+    posix_spawn_file_actions_t actions;
+    pid_t pid;
+    int pair[2], error;
+#ifdef SO_NOSIGPIPE
+    int on = 1;
+#endif
+    /* a socket and not two pipes: writing to one whose program has */
+    /* gone can then be made an error (and not the end of the       */
+    /* viewer)                                                      */
+    if (socketpair (AF_UNIX, SOCK_STREAM, 0, pair) != 0) return (FALSE);
+    fcntl (pair[0], F_SETFD, FD_CLOEXEC);
+#ifdef SO_NOSIGPIPE
+    setsockopt (pair[0], SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+#endif
+    fflush (stdout);
+    posix_spawn_file_actions_init (&actions);
+    if (input) posix_spawn_file_actions_adddup2 (&actions, pair[1], 0);
+    else posix_spawn_file_actions_addopen (&actions, 0, "/dev/null",
+                                           O_RDONLY, 0);
+    posix_spawn_file_actions_adddup2 (&actions, pair[1], 1);
+    posix_spawn_file_actions_addclose (&actions, pair[1]);
+    error = posix_spawnp (&pid, argv[0], &actions, NULL, argv, environ);
+    posix_spawn_file_actions_destroy (&actions);
+    close (pair[1]);
+    if (error != 0)
+    {
+        close (pair[0]);
+        r->pid = 0;
+        return (FALSE);
+    }
+    r->pid = (int) pid;
+    r->fd = r->to = pair[0];
+#endif
+    r->buf_n = r->buf_i = 0;
+    return (TRUE);
+} /* end remote_program_start() */
+
+/* It is let go, stopped first with "stop": its exit status, or -1 */
+static int remote_program_end (RemoteFrames *r, int stop)
+{
+    int status = -1;
+    if (r->pid == 0) return (-1);
+#ifdef _WIN32
+    if (r->to >= 0) _close (r->to);
+    if (!stop) status = win32compat_ended (r->process, FALSE);
+    _close (r->fd);
+    if (stop) status = win32compat_ended (r->process, TRUE);
+#else
+    close (r->fd);
+    if (stop) kill (r->pid, SIGTERM);
+    while ((waitpid(r->pid, &status, 0) < 0) && (errno == EINTR));
+    status = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#endif
+    r->pid = 0;
+    return (status);
+} /* end remote_program_end() */
+
+/* Is there something to read from it (or has it gone), at once or */
+/* within so many ms?                                              */
+static int remote_program_said (int fd, int ms)
+{
+#ifdef _WIN32
+    return (win32compat_waiting (fd, ms) != 0);
+#else
+    struct pollfd waiting;
+    waiting.fd = fd;
+    waiting.events = POLLIN;
+    return (poll (&waiting, 1, ms) > 0);
+#endif
+} /* end remote_program_said() */
+
 static void remote_frames_hang_up (RemoteFrames *r)
 {
-    int status;
     if (r->pid == 0) return;
     if (r->ase) r->complete = 1;
-    close (r->fd);
-    kill (r->pid, SIGTERM);
-    while ((waitpid(r->pid, &status, 0) < 0) && (errno == EINTR));
-    r->pid = 0;
+    remote_program_end (r, TRUE);
     return;
 } /* end remote_frames_hang_up() */
 
@@ -420,11 +504,7 @@ static int remote_frames_call (RemoteFrames *r, const char *spec)
     char host[REMOTE_PATH], script[2*REMOTE_PATH+1024];
     char command[4*REMOTE_PATH+2048], *q, *argv[8];
     const char *path = strchr(spec, ':') + 1;
-    posix_spawn_file_actions_t actions;
-    int pair[2], error, i = 0;
-#ifdef SO_NOSIGPIPE
-    int on = 1;
-#endif
+    int i = 0;
     snprintf (host, sizeof(host), "%.*s", (int)(path-1-spec), spec);
     /* (a leading ~/ is left for the shell there to expand) */
     q = script + sprintf (script, "LC_ALL=C; export LC_ALL; f=");
@@ -438,36 +518,13 @@ static int remote_frames_call (RemoteFrames *r, const char *spec)
     /* whatever shell is the user's there is asked for sh */
     q = command + sprintf (command, "exec sh -c ");
     remote_quote (q, command + sizeof(command), script);
-    /* a socket and not two pipes: writing to one whose ssh has gone */
-    /* can then be made an error (and not the end of the viewer)     */
-    if (socketpair (AF_UNIX, SOCK_STREAM, 0, pair) != 0) return (FALSE);
-    fcntl (pair[0], F_SETFD, FD_CLOEXEC);
-#ifdef SO_NOSIGPIPE
-    setsockopt (pair[0], SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
-#endif
     argv[i++] = "ssh";
     argv[i++] = "-T";
     argv[i++] = "-C";
     argv[i++] = host;
     argv[i++] = command;
     argv[i] = NULL;
-    fflush (stdout);
-    posix_spawn_file_actions_init (&actions);
-    posix_spawn_file_actions_adddup2 (&actions, pair[1], 0);
-    posix_spawn_file_actions_adddup2 (&actions, pair[1], 1);
-    posix_spawn_file_actions_addclose (&actions, pair[1]);
-    error = posix_spawnp (&r->pid, argv[0], &actions, NULL, argv, environ);
-    posix_spawn_file_actions_destroy (&actions);
-    close (pair[1]);
-    if (error != 0)
-    {
-        close (pair[0]);
-        r->pid = 0;
-        return (FALSE);
-    }
-    r->fd = pair[0];
-    r->buf_n = r->buf_i = 0;
-    return (TRUE);
+    return (remote_program_start (r, argv, TRUE));
 } /* end remote_frames_call() */
 
 static int remote_frames_say (RemoteFrames *r, const char *text)
@@ -477,10 +534,12 @@ static int remote_frames_say (RemoteFrames *r, const char *text)
     if (r->pid == 0) return (FALSE);
     while (left > 0)
     {
-#ifdef MSG_NOSIGNAL
-        n = send (r->fd, text, left, MSG_NOSIGNAL);
+#ifdef _WIN32
+        n = _write (r->to, text, (unsigned) left);
+#elif defined(MSG_NOSIGNAL)
+        n = send (r->to, text, left, MSG_NOSIGNAL);
 #else
-        n = send (r->fd, text, left, 0);
+        n = send (r->to, text, left, 0);
 #endif
         if (n <= 0)
         {
@@ -1341,14 +1400,10 @@ static int remote_ase_call
 (RemoteFrames *r, const char *src, const char *local, const char *fmt)
 {
     const char *program = remote_ase_program(), *python;
-    posix_spawn_file_actions_t actions;
     char *argv[8];
-    int pair[2], error = -1, which, i;
+    int started = FALSE, which, i;
     if (program == NULL) return (FALSE);
-    if (socketpair (AF_UNIX, SOCK_STREAM, 0, pair) != 0) return (FALSE);
-    fcntl (pair[0], F_SETFD, FD_CLOEXEC);
-    fflush (stdout);
-    for (which=0; error && ((python = remote_ase_python (which))); which++)
+    for (which=0; !started && ((python = remote_ase_python (which))); which++)
     {
         i = 0;
         argv[i++] = (char *) python;
@@ -1357,24 +1412,9 @@ static int remote_ase_call
         argv[i++] = (char *) local;
         argv[i++] = (char *) fmt;
         argv[i] = NULL;
-        posix_spawn_file_actions_init (&actions);
-        posix_spawn_file_actions_addopen (&actions, 0, "/dev/null", O_RDONLY,
-                                          0);
-        posix_spawn_file_actions_adddup2 (&actions, pair[1], 1);
-        posix_spawn_file_actions_addclose (&actions, pair[1]);
-        error = posix_spawnp (&r->pid, argv[0], &actions, NULL, argv, environ);
-        posix_spawn_file_actions_destroy (&actions);
+        started = remote_program_start (r, argv, FALSE);
     }
-    close (pair[1]);
-    if (error != 0)
-    {
-        close (pair[0]);
-        r->pid = 0;
-        return (FALSE);
-    }
-    r->fd = pair[0];
-    r->buf_n = r->buf_i = 0;
-    return (TRUE);
+    return (started);
 } /* end remote_ase_call() */
 
 /* Take in what the Python has said since: all that is there now, or */
@@ -1388,10 +1428,9 @@ static void remote_ase_take (RemoteFrames *r, int wait)
         if (!r->complete) r->complete = 1;
         return;
     }
-    do n = recv (r->fd, r->buf + r->buf_n, sizeof(r->buf) - 1 - r->buf_n,
-                 wait ? 0 : MSG_DONTWAIT);
+    if (!wait && !remote_program_said (r->fd, 0)) return;
+    do n = read (r->fd, r->buf + r->buf_n, sizeof(r->buf) - 1 - r->buf_n);
     while ((n < 0) && (errno == EINTR));
-    if ( (n < 0) && ((errno == EAGAIN) || (errno == EWOULDBLOCK)) ) return;
     if (n <= 0)
     { /* gone without a word: Python says why itself */
         printf ("\n** the conversion by ASE stopped after %d frames. **\n",
@@ -1405,6 +1444,7 @@ static void remote_ase_take (RemoteFrames *r, int wait)
          line=nl+1)
     {
         *nl = EOS;
+        if ( (nl > line) && (nl[-1] == '\r') ) nl[-1] = EOS;
         remote_ase_line (r, line);
     }
     r->buf_n = (int) (r->buf + r->buf_n - line);
@@ -1507,14 +1547,12 @@ static int remote_frames_index
             if (r->ase)
             { /* until ASE has written them: others may ask meanwhile, */
               /* and the file may be begun again, so look it up anew   */
-                struct pollfd waiting;
-                waiting.fd = r->fd;
-                waiting.events = POLLIN;
+                int fd = r->fd, pid = r->pid;
                 pthread_mutex_unlock (&remote_frames_lock);
-                poll (&waiting, 1, 250);
+                remote_program_said (fd, 250);
                 pthread_mutex_lock (&remote_frames_lock);
                 if ( ((r = remote_frames_of (fname, NULL))) && r->ase &&
-                     (r->fd == waiting.fd) )
+                     (r->fd == fd) && (r->pid == pid) )
                     remote_ase_take (r, FALSE);
                 continue;
             }
@@ -1678,10 +1716,8 @@ static int remote_frames_begin (int i)
         remote_frames_line (r, line, sizeof(line));
     if (!answered)
     { /* no connection (and no second try: it may count against us) */
-        close (r->fd);
-        while ((waitpid(r->pid, &status, 0) < 0) && (errno == EINTR));
+        status = remote_program_end (r, FALSE);
         free (r);
-        status = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
         if (status == 127)
             printf ("\n** %s: **\n** this needs the program \"ssh\", which "
                     "could not be run. **\n", spec);

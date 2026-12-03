@@ -69,5 +69,17 @@ int glob (const char *pattern, int flags,
           int (*errfunc)(const char *path, int err), glob_t *pglob);
 void globfree (glob_t *pglob);
 
+/** A program started with what it writes coming to us, and with    **/
+/** "input" what we write going to it (if not, it has nothing to   **/
+/** read): 1 if it was started, with file descriptors to read from **/
+/** and (or -1) to write to, binary both.                          **/
+int win32compat_spawn (char *const argv[], int input, void **process,
+                       int *from, int *to);
+/* How many bytes can be read from it now, or will be within so many */
+/* ms: -1 when it has gone                                           */
+int win32compat_waiting (int from, int ms);
+/* Wait for it to end, after stopping it with "stop": its exit status */
+int win32compat_ended (void *process, int stop);
+
 #endif /* _WIN32 */
 #endif

@@ -610,5 +610,39 @@ else
     echo "(no curl or no Python: parts of files at URLs not tested)"
 fi
 
+# on Windows the viewer starts ssh.exe, which the script above cannot
+# stand in for: with a program that can (tests/fake_ssh.c), a trajectory
+# there is asked for frame by frame through the one ssh, as elsewhere
+if [ -n "$windows" ] && [ -n "$3" ] && [ -f nc.xyz ] && [ -f packed.zip ]; then
+    mkdir "$out/winbin"
+    cp "$3" "$out/winbin/ssh.exe"
+    PATH="$out/winbin:$PATH"
+    cp nc.xyz "$FAKE_REMOTE_HOME/win.xyz"
+    cp nc_2.nc "$FAKE_REMOTE_HOME/win.nc"
+    cp packed.zip "$FAKE_REMOTE_HOME/win.zip"
+    for f in win.xyz win.nc; do
+        : > "$FAKE_SSH_LOG"
+        sed -e "s/NAME/${f%.*}${f#*.}/" -e "s|WHERE|there.example:$f|" nc.script > winssh.script
+        ATOMEYE_REMOTE_FRAMES_MB=0 "$A" -nowindow -f=winssh.script there.example:$f < /dev/null > winssh_$f.log 2>&1 || { why="$f through ssh.exe was not shown"; exit 1; }
+        grep -q "its frames are fetched as they are asked for" winssh_$f.log || { why="$f through ssh.exe was fetched whole"; exit 1; }
+        for k in 0 1 last 10 4; do
+            cmp ncx_$k.png ${f%.*}${f#*.}_$k.png || { why="$f through ssh.exe: frame $k is not that of the file"; exit 1; }
+        done
+        test "$(wc -l < "$FAKE_SSH_LOG")" -eq 1 || { why="ssh.exe was run $(wc -l < "$FAKE_SSH_LOG") times for $f"; exit 1; }
+    done
+    printf 'resize 200 150\ncapture_png NAME_0.png\nload_config WHERE:2\ncapture_png NAME_2.png\nload_config_last\ncapture_png NAME_last.png\nquit\n' > winz.script
+    sed -e 's/NAME/winzx/' -e 's/WHERE/packed.zip/' winz.script > winzx.script
+    "$A" -nowindow -f=winzx.script packed.zip < /dev/null > winzx.log 2>&1
+    sed -e 's/NAME/winzs/' -e 's/WHERE/there.example:win.zip/' winz.script > winzs.script
+    ATOMEYE_REMOTE_FRAMES_MB=0 "$A" -nowindow -f=winzs.script there.example:win.zip < /dev/null > winzs.log 2>&1 || { why="an archive through ssh.exe was not shown"; exit 1; }
+    for k in 0 2 last; do
+        cmp winzx_$k.png winzs_$k.png || { why="an archive through ssh.exe: frame $k is not that of the archive"; exit 1; }
+    done
+    # an ssh that cannot connect is said to have failed
+    ATOMEYE_REMOTE_FRAMES_MB=0 "$A" -nowindow -f=winzs.script nowhere:win.xyz < /dev/null > winno.log 2>&1 || true
+    grep -q "ssh could not get it" winno.log || { why="an ssh.exe that failed was not said to have"; exit 1; }
+    echo "(frames through ssh.exe)"
+fi
+
 [ -n "$windows" ] || test -z "$(ls "$TMPDIR")" || { echo "copies were left behind:"; ls -R "$TMPDIR"; exit 1; }
 echo "remote and watch tests passed"

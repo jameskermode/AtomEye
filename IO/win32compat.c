@@ -8,6 +8,8 @@
 #include <windows.h>
 #include <psapi.h>
 #include <io.h>
+#include <fcntl.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -155,6 +157,121 @@ void fbreakup (FILE *fp) {}
 int jopen (FILE *in, FILE *out, char *display) { return (-1); }
 void jclose (int pid) {}
 
+
+/* One argument of a command line, as the C runtime of the program  */
+/* that is started takes it apart again: in "", with \ before each  */
+/* " and twice each \ that comes before a " or the end              */
+static char *spawn_quote (char *q, const char *arg)
+{
+    const char *p;
+    int slashes = 0, i;
+    *q++ = '"';
+    for (p=arg; *p; p++)
+    {
+        if (*p == '\\') slashes++;
+        else
+        {
+            if (*p == '"')
+            {
+                for (i=0; i<slashes; i++) *q++ = '\\';
+                *q++ = '\\';
+            }
+            slashes = 0;
+        }
+        *q++ = *p;
+    }
+    for (i=0; i<slashes; i++) *q++ = '\\';
+    *q++ = '"';
+    return (q);
+} /* end spawn_quote() */
+
+int win32compat_spawn (char *const argv[], int input, void **process,
+                       int *from, int *to)
+{
+    SECURITY_ATTRIBUTES inherited;
+    HANDLE out_read = NULL, out_write = NULL, in_read = NULL, in_write = NULL;
+    STARTUPINFOA start;
+    PROCESS_INFORMATION started;
+    char *line, *q;
+    size_t length = 1;
+    int i, ok;
+    for (i=0; argv[i]; i++) length += 2*strlen(argv[i]) + 3;
+    line = (char *) malloc (length);
+    if (line == NULL) return (0);
+    q = spawn_quote (line, argv[0]);
+    for (i=1; argv[i]; i++)
+    {
+        *q++ = ' ';
+        q = spawn_quote (q, argv[i]);
+    }
+    *q = 0;
+    inherited.nLength = sizeof(inherited);
+    inherited.lpSecurityDescriptor = NULL;
+    inherited.bInheritHandle = TRUE;
+    ok = CreatePipe (&out_read, &out_write, &inherited, 1 << 16);
+    if (ok) SetHandleInformation (out_read, HANDLE_FLAG_INHERIT, 0);
+    if (ok && input)
+    {
+        ok = CreatePipe (&in_read, &in_write, &inherited, 0);
+        if (ok) SetHandleInformation (in_write, HANDLE_FLAG_INHERIT, 0);
+    }
+    else if (ok)
+    {
+        in_read = CreateFileA ("NUL", GENERIC_READ,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited,
+                               OPEN_EXISTING, 0, NULL);
+        if (in_read == INVALID_HANDLE_VALUE) in_read = NULL;
+    }
+    if (ok)
+    {
+        memset (&start, 0, sizeof(start));
+        start.cb = sizeof(start);
+        start.dwFlags = STARTF_USESTDHANDLES;
+        start.hStdInput = in_read;
+        start.hStdOutput = out_write;
+        start.hStdError = GetStdHandle (STD_ERROR_HANDLE);
+        ok = CreateProcessA (NULL, line, NULL, NULL, TRUE, 0, NULL, NULL,
+                             &start, &started);
+    }
+    free (line);
+    if (out_write) CloseHandle (out_write);
+    if (in_read) CloseHandle (in_read);
+    if (!ok)
+    {
+        if (out_read) CloseHandle (out_read);
+        if (in_write) CloseHandle (in_write);
+        return (0);
+    }
+    CloseHandle (started.hThread);
+    *process = (void *) started.hProcess;
+    *from = _open_osfhandle ((intptr_t) out_read, _O_RDONLY | _O_BINARY);
+    *to = input ? _open_osfhandle ((intptr_t) in_write, _O_BINARY) : -1;
+    return (1);
+} /* end win32compat_spawn() */
+
+int win32compat_waiting (int from, int ms)
+{
+    DWORD n = 0;
+    int waited;
+    for (waited=0; ; waited+=10)
+    {
+        if (!PeekNamedPipe ((HANDLE) _get_osfhandle (from), NULL, 0, NULL,
+                            &n, NULL))
+            return (-1);
+        if ( (n > 0) || (waited >= ms) ) return ((int) n);
+        Sleep (10);
+    }
+} /* end win32compat_waiting() */
+
+int win32compat_ended (void *process, int stop)
+{
+    DWORD status = 0;
+    if (stop) TerminateProcess ((HANDLE) process, 1);
+    WaitForSingleObject ((HANDLE) process, INFINITE);
+    if (!GetExitCodeProcess ((HANDLE) process, &status)) status = 1;
+    CloseHandle ((HANDLE) process);
+    return ((int) status);
+} /* end win32compat_ended() */
 
 char *strsep (char **stringp, const char *delim)
 {
