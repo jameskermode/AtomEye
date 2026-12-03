@@ -168,6 +168,40 @@ load_config_backward
 capture_png j.png
 """),
     # the same with a cell so small that it is repeated, or not checked
+    # frames that have been shown are kept: going back to one gives what
+    # loading it would, whatever was done to the one on show meanwhile
+    "kept": ([], {"t.xyz": bcc(4, frames=12)}, "t.xyz", """
+resize 240 180
+load_config_forward
+load_config_forward
+load_config_forward
+shift_xtal 0 0.2
+aux_property_coloring w
+capture_png a.png
+load_config_backward
+load_config_backward
+print_atom_info 5
+capture_png b.png
+load_config_forward
+load_config_forward
+capture_png c.png
+load_config t.xyz:1
+toggle_bond_mode
+capture_png d.png
+load_config t.xyz:7
+load_config t.xyz:3
+shear_strain_coloring
+capture_png e.png
+load_config_backward
+load_config_forward
+reload_config
+capture_png f.png
+load_config_last
+load_config_forward
+load_config_backward
+capture_png g.png
+"""),
+
     "ahead_small": ([], {"t.xyz": bcc(1, frames=8)}, "t.xyz", """
 resize 240 180
 toggle_bond_mode

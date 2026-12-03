@@ -347,6 +347,15 @@ file name:
 running simulation since it was opened become available. NetCDF
 trajectories are no longer read; convert them, for example with ASE.
 
+While a frame is looked at, the frames that further steps of the same
+size would show are read and made ready in the background, and frames
+that have been shown are kept, so that stepping on, and back again,
+does not wait for a large configuration to be read each time. As many
+frames are kept as fit in a quarter of the memory that is free when the
+file is opened, and 2 GB at most; `ATOMEYE_FRAME_CACHE_MB` in the
+environment sets another limit in megabytes (`0` keeps none but the one
+frame ahead). A file that is written to again is read afresh.
+
 ### Arrows: `draw_arrows`
 
 Draws a vector field, such as forces or displacements:

@@ -625,7 +625,7 @@ char *Config_extxyz_name_end(char *fname);
 void Config_extxyz_threads_end (void);
 /* Having the next frame ready before it is asked for: see Extxyz.c */
 extern int (*Config_extxyz_ahead) (char *fname, long long offset, FILE *info);
-int Config_extxyz_next (char *fname, int size, long long *offset);
+int Config_extxyz_next (char *fname, int size, long long *offset, int max);
 /* where the ":" of "file.xyz:frame" is, or NULL; Config.c */
 char *Config_extxyz_frame_separator(char *fname);
 /* Load one frame from a (multi-frame) Extended XYZ file; Extxyz.c */

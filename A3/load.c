@@ -120,31 +120,62 @@ static void frame_build
 
 
 #ifdef FRAME_AHEAD
-/* Stepping through a file, the frame that the same step would show   */
-/* next is read and built by another thread while this one is looked  */
-/* at, into a Frame of its own, with the settings as they are when it */
-/* starts and with what it would print kept in files. The step then   */
-/* has only to put that frame on show, if it is the frame asked for   */
-/* and the settings are still the same; otherwise it is thrown away.  */
-/* One frame at most is ahead. All of this but frame_ahead_thread()   */
-/* is run by whoever loads, holding the viewer's lock.                */
+/* The frames of an Extended XYZ file are built into Frames of their  */
+/* own and kept, as many as fit a budget of memory, and what is put   */
+/* on show is a copy. A kept frame is never changed, so it is what a  */
+/* load would give however often and from whichever side it is come   */
+/* back to, whatever has been done to the copy on show meanwhile.     */
+/* While one frame is looked at, another thread builds those that     */
+/* steps like the last would show next, nearest first, for as long as */
+/* there is room; a step to one of them has only to copy it. (One     */
+/* thread, as building a frame uses all the processors already: more  */
+/* would only keep the nearest frame waiting for the others.) What a  */
+/* build would print is kept with the frame and printed when it is    */
+/* shown. All kept frames are of one file and built with one set of   */
+/* settings: when either changes they are forgotten.                  */
+/*                                                                    */
+/* Everything in "kept" is under kept.lock. The thread holds it only  */
+/* to choose a frame and to hand one in, not while it builds. Loads   */
+/* are by a window's thread holding the viewer's lock, so there is    */
+/* one of them at a time.                                             */
+#define KEPT_AHEAD_MAX 64
+typedef struct
+{
+    long long offset;     /* of the frame in the file */
+    Frame *f;
+    /* what the reader said, the species, the neighbour list's remarks */
+    char *out[3];
+    double nl_seconds;
+    GeoSettings geo;      /* the measures' settings, as built */
+    size_t bytes;         /* 0: has what frame_copy() cannot copy */
+} Kept;
+
 static struct
 {
-    int running;     /* started, and not yet joined */
-    int cancel;      /* will not be wanted (under ahead_lock) */
-    int ok;          /* built: its thread's to set, read once joined */
-    int taken;       /* on show, and config_build() has yet to print */
-    pthread_t thread;
+    pthread_mutex_t lock;
+    pthread_cond_t changed;  /* a frame handed in, or wanted, or forgotten */
+    int started;             /* the thread exists */
+    int valid;               /* fname and settings are those of the frames */
     char fname[MAX_FILENAME_SIZE];
-    long long offset;  /* of the frame in the file */
-    BuildSettings settings;  /* as they were when it started */
-    GeoSettings geo;         /* and those of the measures, as built */
-    Frame *f;
-    /* what the reader says, the species, the neighbour list's remarks */
-    FILE *out[3];
+    BuildSettings settings;
+    unsigned generation;     /* of fname and settings: goes up with them */
+    Kept *frame;
+    int n, n_alloc;
+    size_t bytes, budget, last_bytes;
+    long long here;          /* the frame on show: the far ones go first */
+    long long want[KEPT_AHEAD_MAX];  /* to build, nearest first */
+    int n_want;
+    long long building;      /* what the thread is on, or -1 */
+} kept = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, "",
+          {0}, 0, NULL, 0, 0, 0, 0, 0, -1, {0}, 0, -1};
+/* what config_build() has yet to print of the frame just put on show */
+static struct
+{
+    int pending;
+    char *out[2];
     double nl_seconds;
-} ahead = {0};
-static pthread_mutex_t ahead_lock = PTHREAD_MUTEX_INITIALIZER;
+    GeoSettings geo;
+} shown = {0};
 /* told to frame_read() and so known before the frame is asked for */
 static int ahead_small_cell_err_handler;
 /* the last load was of an Extended XYZ file */
@@ -170,6 +201,29 @@ static bool build_settings_same (BuildSettings *a, BuildSettings *b)
               b->geo.central_symm_neighbormax) );
 } /* end build_settings_same() */
 
+/* How much memory the kept frames may take [bytes]: what the     */
+/* environment says in megabytes (ATOMEYE_FRAME_CACHE_MB; 0 keeps */
+/* one frame ahead and no more), or a quarter of the memory that  */
+/* is free now, and 2 GB at most.                                 */
+static size_t kept_budget (void)
+{
+    char *said = getenv("ATOMEYE_FRAME_CACHE_MB"), line[256];
+    double megabytes = 1024, kilobytes;
+    FILE *fp;
+    if (said && (sscanf(said, "%lf", &megabytes) == 1) && (megabytes >= 0))
+        return ((size_t)(megabytes * 1024 * 1024));
+    megabytes = 1024;  /* where the system does not say */
+    if ((fp = fopen("/proc/meminfo", "r")))
+    {
+        while (fgets(line, sizeof(line), fp))
+            if (sscanf(line, "MemAvailable: %lf", &kilobytes) == 1)
+                megabytes = kilobytes / 1024 / 4;
+        fclose (fp);
+    }
+    if (megabytes > 2048) megabytes = 2048;
+    return ((size_t)(megabytes * 1024 * 1024));
+} /* end kept_budget() */
+
 /* All of a frame but its balls, cylinders and arrows */
 static void frame_config_free (Frame *f)
 {
@@ -186,128 +240,351 @@ static void frame_config_free (Frame *f)
     return;
 } /* end frame_config_free() */
 
-/* Write what was kept in *out to "to" (NULL: nowhere), and close it */
-static void ahead_print (FILE **out, FILE *to)
+/* The memory a built frame takes, or 0 if it has something that */
+/* frame_copy() does not copy (no frame built here has).         */
+static size_t frame_bytes (Frame *f)
 {
-    char buf[4096];
-    size_t got;
-    if (*out == NULL) return;
-    if (to)
-    {
-        rewind (*out);
-        while ((got = fread(buf, 1, sizeof(buf), *out)) > 0)
-            fwrite (buf, 1, got, to);
-    }
-    fclose (*out);
-    *out = NULL;
-    return;
-} /* end ahead_print() */
+    Neighborlist *N = f->N;
+    size_t np = f->np, bytes = sizeof(Frame);
+    int k, t2 = SQUARE(f->ct->t);
+    if ( f->mass || f->s1 || N->dx || N->binbindx || N->bindx || N->mybin ||
+         N->sa || N->maxtether2 || N->stack || (N->idx == NULL) ||
+         (N->list != N->idx + np + 1) ) return (0);
+    bytes += np * (SYMBOL_SIZE + DIMENSION*sizeof(double) + sizeof(Tp));
+    if (f->coordination) bytes += np * sizeof(short);
+    for (k=0; k<CONFIG_MAX_AUXILIARY; k++)
+        if (f->aux->data[k]) bytes += np * sizeof(double);
+    for (k=0; k<MAX_GEO_MEASURES; k++)
+        if (f->geo[k]) bytes += np * sizeof(double);
+    bytes += (np + 1 + N->idx[np]) * sizeof(int);
+    bytes += 3 * t2 * sizeof(double) + f->ct->t * sizeof(int);
+    return (bytes);
+} /* end frame_bytes() */
 
-static void *frame_ahead_thread (void *arg)
+/* Put a kept frame on show in place of the present one, whose balls, */
+/* cylinders and arrows stay as a load in place would have left them. */
+/* The kept frame is copied, or with "take" given up to be the one on */
+/* show.                                                              */
+static void frame_show_kept (Frame *f, bool take)
 {
-    int cancel;
-    jmp_buf failed;
-    /* (a copy: the measures set their own, and ahead.settings is */
-    /* what the frame asked for is compared with meanwhile)       */
-    BuildSettings mine = ahead.settings;
-    /* this thread's readers fill the frame's own auxiliary properties, */
-    /* and an error on it gives the frame up instead of the program:    */
-    /* the load that then reads the frame itself reports it             */
-    CONFIG_aux_mine = ahead.f->aux;
-    pe_catch = &failed;
-    if (setjmp(failed) == 0)
+    Frame old = *frame;
+    Neighborlist *N = frame->N;
+    int k, np = f->np, t2 = SQUARE(f->ct->t);
+    frame_config_free (&old);
+    *frame = *f;
+    frame->B[0] = old.B[0];
+    frame->C[0] = old.C[0];
+    frame->arrows[0] = old.arrows[0];
+    frame->CylinderAtoms = old.CylinderAtoms;
+    frame->bonds_due = old.bonds_due;
+    if (take) return;
+    CLONE (f->symbol, SYMBOL_SIZE*np, char, frame->symbol);
+    CLONE (f->s, DIMENSION*np, double, frame->s);
+    for (k=0; k<CONFIG_MAX_AUXILIARY; k++)
+        if (f->aux->data[k])
+            CLONE (f->aux->data[k], np, double, frame->aux->data[k]);
+    CLONE (f->tp, np, Tp, frame->tp);
+    CLONE (f->N->rcut, t2, double, N->rcut);
+    CLONE (f->N->rlist, t2, double, N->rlist);
+    CLONE (f->N->rlist2, t2, double, N->rlist2);
+    CLONE (f->N->neighbormax, f->ct->t, int, N->neighbormax);
+    /* (the list is in the same block as its index) */
+    CLONE (f->N->idx, np + 1 + f->N->idx[np], int, N->idx);
+    N->list = N->idx + np + 1;
+    for (k=0; k<MAX_GEO_MEASURES; k++)
+        if (f->geo[k]) CLONE (f->geo[k], np, double, frame->geo[k]);
+    if (f->coordination)
+        CLONE (f->coordination, np, short, frame->coordination);
+    return;
+} /* end frame_show_kept() */
+
+static void kept_free (Kept *k)
+{
+    int i;
+    if (k->f)
     {
-        Config_extxyz_load_at
-            (ahead.fname, ahead.offset, ahead.out[0], Config_of(ahead.f));
-        /* (read: is it still worth building?) */
-        pthread_mutex_lock (&ahead_lock);
-        cancel = ahead.cancel;
-        pthread_mutex_unlock (&ahead_lock);
-        if (!cancel)
-        {
-            frame_build (ahead.f, &mine, ahead.out[1], FALSE,
-                         ahead.out[2], &ahead.nl_seconds);
-            ahead.geo = mine.geo;
-            ahead.ok = 1;
-        }
+        frame_config_free (k->f);
+        free (k->f);
     }
-    pe_catch = NULL;
-    CONFIG_aux_mine = NULL;
+    for (i=0; i<3; i++) free (k->out[i]);
+    return;
+} /* end kept_free() */
+
+/* All that was written to a temporary file, as a string; it is closed */
+static char *kept_output (FILE *out)
+{
+    long size;
+    char *text;
+    if (out == NULL) return (NULL);
+    size = ftell (out);
+    text = (char *) malloc (size + 1);
+    rewind (out);
+    if (text) text[fread (text, 1, size, out)] = EOS;
+    fclose (out);
+    return (text);
+} /* end kept_output() */
+
+/* Read the frame at offset of fname and build it with the settings  */
+/* given, into *k: TRUE if that worked. An error that would end the  */
+/* program gives the frame up instead: the load that then reads the  */
+/* frame in the ordinary way reports it. The auxiliary properties    */
+/* that this thread's readers fill are meanwhile the new frame's.    */
+static bool kept_build
+(char *fname, long long offset, BuildSettings *b, unsigned generation,
+ Kept *k)
+{
+    FILE *out[3];
+    jmp_buf failed, *caught = pe_catch;
+    ConfigAuxiliary *aux = CONFIG_aux_mine;
+    volatile bool ok = FALSE;
+    unsigned now;
+    int i;
+    memset (k, 0, sizeof(Kept));
+    k->offset = offset;
+    k->f = (Frame *) calloc (1, sizeof(Frame));
+    for (i=0; i<3; i++) out[i] = tmpfile();
+    if (k->f && out[0] && out[1] && out[2])
+    {
+        CONFIG_aux_mine = k->f->aux;
+        pe_catch = &failed;
+        if (setjmp(failed) == 0)
+        {
+            Config_extxyz_load_at (fname, offset, out[0], Config_of(k->f));
+            /* (is it still worth building?) */
+            pthread_mutex_lock (&kept.lock);
+            now = kept.generation;
+            pthread_mutex_unlock (&kept.lock);
+            if (now == generation)
+            {
+                frame_build (k->f, b, out[1], FALSE, out[2], &k->nl_seconds);
+                ok = TRUE;
+            }
+        }
+        pe_catch = caught;
+        CONFIG_aux_mine = aux;
+    }
+    for (i=0; i<3; i++) k->out[i] = kept_output (out[i]);
+    if (ok && k->out[0] && k->out[1] && k->out[2])
+    {
+        k->geo = b->geo;
+        k->bytes = frame_bytes (k->f);
+        return (TRUE);
+    }
+    kept_free (k);
+    return (FALSE);
+} /* end kept_build() */
+
+/* (the rest with kept.lock held) */
+
+static Kept *kept_find (long long offset)
+{
+    int i;
+    for (i=0; i<kept.n; i++)
+        if (kept.frame[i].offset == offset) return (kept.frame + i);
     return (NULL);
-} /* end frame_ahead_thread() */
+} /* end kept_find() */
+
+static void kept_remove (Kept *k)
+{
+    kept.bytes -= k->bytes;
+    *k = kept.frame[--kept.n];
+    return;
+} /* end kept_remove() */
+
+#define KEPT_FAR(offset) llabs((offset) - kept.here)
+
+/* The kept frame furthest from the one on show */
+static Kept *kept_furthest (void)
+{
+    int i;
+    Kept *away = NULL;
+    for (i=0; i<kept.n; i++)
+        if ( (away == NULL) ||
+             (KEPT_FAR(kept.frame[i].offset) > KEPT_FAR(away->offset)) )
+            away = kept.frame + i;
+    return (away);
+} /* end kept_furthest() */
+
+/* Keep *k, whose frame is then the kept frames': the furthest go to */
+/* make room, but one frame is kept whatever its size.               */
+static void kept_add (Kept *k)
+{
+    Kept *away;
+    if (kept.n == kept.n_alloc)
+    {
+        kept.n_alloc = 2*kept.n_alloc + 8;
+        kept.frame = (Kept *) realloc (kept.frame, kept.n_alloc*sizeof(Kept));
+        if (kept.frame == NULL) pe ("kept_add: out of memory.\n");
+    }
+    kept.frame[kept.n++] = *k;
+    kept.bytes += k->bytes;
+    kept.last_bytes = k->bytes;
+    while ((kept.bytes > kept.budget) && (kept.n > 1))
+    {
+        away = kept_furthest();
+        kept_free (away);
+        kept_remove (away);
+    }
+    return;
+} /* end kept_add() */
+
+static void kept_forget (void)
+{
+    int i;
+    for (i=0; i<kept.n; i++) kept_free (kept.frame + i);
+    kept.n = kept.n_want = 0;
+    kept.bytes = 0;
+    kept.valid = 0;
+    kept.generation++;
+    return;
+} /* end kept_forget() */
+
+/* The next frame for the thread to build, or -1: the nearest wanted */
+/* one that is not kept, if there is room for it, or if it is nearer */
+/* than a kept one that can go.                                      */
+static long long kept_next (void)
+{
+    int i;
+    long long offset;
+    Kept *away = kept_furthest();
+    for (i=0; i<kept.n_want; i++)
+        if (!kept_find (offset = kept.want[i]))
+            return ( ((kept.n == 0) ||
+                      (kept.bytes + kept.last_bytes <= kept.budget) ||
+                      (KEPT_FAR(away->offset) > KEPT_FAR(offset))) ?
+                     offset : -1 );
+    return (-1);
+} /* end kept_next() */
+
+static void *kept_thread (void *arg)
+{
+    /* (copies: these are the loading thread's to change meanwhile) */
+    static char fname[MAX_FILENAME_SIZE];
+    static BuildSettings settings;
+    unsigned generation;
+    long long offset;
+    bool ok;
+    Kept k;
+    pthread_mutex_lock (&kept.lock);
+    while (1)
+    {
+        if ((offset = kept_next()) < 0)
+        {
+            pthread_cond_wait (&kept.changed, &kept.lock);
+            continue;
+        }
+        kept.building = offset;
+        strcpy (fname, kept.fname);
+        settings = kept.settings;
+        generation = kept.generation;
+        pthread_mutex_unlock (&kept.lock);
+        ok = kept_build (fname, offset, &settings, generation, &k);
+        pthread_mutex_lock (&kept.lock);
+        kept.building = -1;
+        if (ok && (generation == kept.generation)) kept_add (&k);
+        else
+        {
+            if (ok) kept_free (&k);
+            /* (not to be tried again and again) */
+            if (generation == kept.generation) kept.n_want = 0;
+        }
+        pthread_cond_broadcast (&kept.changed);
+    }
+    return (NULL);
+} /* end kept_thread() */
 
 /* Config_extxyz_ahead: a load is about to read the frame at offset of */
-/* fname. If that is the one ahead, put it on show in place of the     */
-/* present one, whose balls, cylinders and arrows it takes over as a   */
-/* load in place would have left them, print what its reader said to   */
-/* info and return 1. If not, or fname is NULL, throw it away.         */
+/* fname. Put it on show from the kept frames, building it first if it */
+/* is not among them, print what its reader said to info and return 1; */
+/* 0 leaves the reading to the caller. With fname NULL the file has    */
+/* changed, or the program is about to end: forget the frames and wait */
+/* for the thread to have finished with the one it is on.              */
 static int frame_ahead_take (char *fname, long long offset, FILE *info)
 {
-    int k, found;
     BuildSettings now;
-    Frame *f = ahead.f;
-    if (!ahead.running) return (0);
-    found = fname && (strcmp(fname, ahead.fname) == 0) &&
-        (offset == ahead.offset);
-    if (found)
+    unsigned generation;
+    Kept *k, built;
+    bool take;
+    int i;
+    pthread_mutex_lock (&kept.lock);
+    if (fname == NULL)
     {
-        build_settings
-            (ahead.settings.format, ahead_small_cell_err_handler, &now);
-        found = build_settings_same (&now, &ahead.settings);
+        kept_forget();
+        while (kept.building >= 0)
+            pthread_cond_wait (&kept.changed, &kept.lock);
+        pthread_mutex_unlock (&kept.lock);
+        return (0);
     }
-    pthread_mutex_lock (&ahead_lock);
-    if (!found) ahead.cancel = 1;
-    pthread_mutex_unlock (&ahead_lock);
-    pthread_join (ahead.thread, NULL);
-    ahead.running = 0;
-    found = found && ahead.ok;
-    if (found)
+    /* (what Config_Load() returns for an Extended XYZ file) */
+    build_settings (CONFIG_CFG_LOADED, ahead_small_cell_err_handler, &now);
+    if ( !kept.valid || strcmp(fname, kept.fname) ||
+         !build_settings_same (&now, &kept.settings) )
     {
-        frame_config_free (frame);
-        f->B[0] = frame->B[0];
-        f->C[0] = frame->C[0];
-        f->arrows[0] = frame->arrows[0];
-        f->CylinderAtoms = frame->CylinderAtoms;
-        f->bonds_due = frame->bonds_due;
-        *frame = *f;
-        ahead_print (&ahead.out[0], info);
-        ahead.taken = 1;
+        kept_forget();
+        snprintf (kept.fname, sizeof(kept.fname), "%s", fname);
+        kept.settings = now;
+        kept.valid = 1;
+        if (kept.budget == 0) kept.budget = kept_budget();
     }
-    else
+    kept.here = offset;
+    /* the thread is on this very frame: wait for it */
+    while (kept.building == offset)
+        pthread_cond_wait (&kept.changed, &kept.lock);
+    if ((k = kept_find (offset)) == NULL)
+    { /* (the thread may go on with others meanwhile) */
+        generation = kept.generation;
+        pthread_mutex_unlock (&kept.lock);
+        if (!kept_build (fname, offset, &now, generation, &built))
+            return (0);
+        pthread_mutex_lock (&kept.lock);
+        kept_add (&built);
+        k = kept_find (offset);
+    }
+    /* a frame that is not to stay, there being room for no other, or */
+    /* that cannot be copied, is given up to be the one on show       */
+    take = (k->bytes == 0) || (2*k->bytes > kept.budget);
+    frame_show_kept (k->f, take);
+    if (info) fputs (k->out[0], info);
+    shown.pending = 1;
+    for (i=0; i<2; i++)
     {
-        frame_config_free (f);
-        for (k=0; k<3; k++) ahead_print (&ahead.out[k], NULL);
+        free (shown.out[i]);
+        shown.out[i] = strdup (k->out[i+1]);
     }
-    free (f);
-    ahead.f = NULL;
-    return (found);
+    shown.nl_seconds = k->nl_seconds;
+    shown.geo = k->geo;
+    if (take)
+    {
+        free (k->f);
+        k->f = NULL;
+        kept_free (k);
+        kept_remove (k);
+    }
+    pthread_mutex_unlock (&kept.lock);
+    return (1);
 } /* end frame_ahead_take() */
 
-/* Start on the frame that a step like the last would show next */
-static void frame_ahead_start (void)
+/* Have the frames built that steps like the last would show next */
+static void frame_ahead_plan (void)
 {
-    int k;
-    if ( ahead.running ||
-         !Config_extxyz_next (ahead.fname, sizeof(ahead.fname),
-                              &ahead.offset) ) return;
-    /* (what Config_Load() returns for an Extended XYZ file) */
-    build_settings
-        (CONFIG_CFG_LOADED, ahead_small_cell_err_handler, &ahead.settings);
-    ahead.cancel = ahead.ok = 0;
-    ahead.f = (Frame *) calloc (1, sizeof(Frame));
-    for (k=0; k<3; k++) ahead.out[k] = tmpfile();
-    if ( ahead.f && ahead.out[0] && ahead.out[1] && ahead.out[2] &&
-         (pthread_create (&ahead.thread, NULL,
-                          frame_ahead_thread, NULL) == 0) )
-        ahead.running = 1;
-    else
+    char fname[MAX_FILENAME_SIZE];
+    long long want[KEPT_AHEAD_MAX];
+    pthread_t thread;
+    int i, n = Config_extxyz_next (fname, sizeof(fname), want, KEPT_AHEAD_MAX);
+    pthread_mutex_lock (&kept.lock);
+    if ((n > 0) && (!kept.valid || strcmp(fname, kept.fname))) n = 0;
+    for (i=0; i<n; i++) kept.want[i] = want[i];
+    kept.n_want = n;
+    if ((n > 0) && !kept.started &&
+        (pthread_create (&thread, NULL, kept_thread, NULL) == 0))
     {
-        for (k=0; k<3; k++) ahead_print (&ahead.out[k], NULL);
-        free (ahead.f);
-        ahead.f = NULL;
+        pthread_detach (thread);
+        kept.started = 1;
     }
+    pthread_cond_broadcast (&kept.changed);
+    pthread_mutex_unlock (&kept.lock);
     return;
-} /* end frame_ahead_start() */
+} /* end frame_ahead_plan() */
 #endif /* FRAME_AHEAD */
 
 
@@ -320,8 +597,13 @@ int frame_read (char *fname, int small_cell_err_handler)
     ahead_small_cell_err_handler = small_cell_err_handler;
     Config_extxyz_ahead = &frame_ahead_take;
     ahead_stepping = (Config_extxyz_name_end(fname) != NULL);
-    /* (the reader of another format will not ask for it) */
-    if (!ahead_stepping) frame_ahead_take (NULL, 0, NULL);
+    shown.pending = 0;
+    if (!ahead_stepping)
+    { /* another kind of file: the frames kept are in the way */
+        pthread_mutex_lock (&kept.lock);
+        kept_forget();
+        pthread_mutex_unlock (&kept.lock);
+    }
 #endif
     return (CONFIG_LOAD (fname, Config_Aapp_to_Alib));
 } /* end frame_read() */
@@ -329,8 +611,8 @@ int frame_read (char *fname, int small_cell_err_handler)
 
 /* The atoms, cell and properties of the frame on show are in place      */
 /* (from a file by frame_read(), or handed over by Config_load_arrays()) */
-/* and frame_build() is due, unless the frame is one that was built      */
-/* ahead: then what that would have printed is printed.                  */
+/* and frame_build() is due, unless the frame is a copy of one that was  */
+/* built and kept: then what that would have printed is printed.         */
 /*                                                                       */
 /* "format" is what CONFIG_LOAD() returned: atoms outside the cell are   */
 /* folded back into it for Ju Li's CFG and get a bounding box otherwise. */
@@ -343,14 +625,14 @@ void config_build (int format, int small_cell_err_handler, FILE *species,
 {
     BuildSettings now;
 #ifdef FRAME_AHEAD
-    if (ahead.taken)
+    if (shown.pending)
     {
-        ahead.taken = 0;
-        ahead_print (&ahead.out[1], species);
+        shown.pending = 0;
+        if (species) fputs (shown.out[0], species);
         if (newline) cr();
-        ahead_print (&ahead.out[2], nl_info);
-        if (nl_seconds) *nl_seconds = ahead.nl_seconds;
-        geo_measures_loaded (&ahead.geo);
+        if (nl_info) fputs (shown.out[1], nl_info);
+        if (nl_seconds) *nl_seconds = shown.nl_seconds;
+        geo_measures_loaded (&shown.geo);
     }
     else
 #endif
@@ -360,7 +642,7 @@ void config_build (int format, int small_cell_err_handler, FILE *species,
         geo_measures_loaded (&now.geo);
     }
 #ifdef FRAME_AHEAD
-    if (ahead_stepping) frame_ahead_start();
+    if (ahead_stepping) frame_ahead_plan();
     ahead_stepping = 0;
 #endif
     return;
