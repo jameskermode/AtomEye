@@ -3,6 +3,28 @@ Shimizu; with their permission it is now distributed under the MIT
 licence. The viewer with its Python module and the notebook widget are
 also on PyPI: `pip install atomeye` and `pip install atomeye-widget`.
 
+New in 3.2:
+
+- **Trajectories step at once.** The frames of an Extended XYZ file that
+  have been shown are kept, and those a step would show next are built
+  ahead on another thread (`ATOMEYE_FRAME_CACHE_MB` sets how much memory
+  that may use).
+- **Large configurations** load and draw faster: a million atoms to the
+  first picture in about half the time, and a frame with bonds in a ninth
+  of it.
+- **A trajectory on another computer** (`host:run.xyz`, 4 MB or more) is
+  fetched through ssh a frame at a time, not copied whole (not on
+  Windows).
+- **Numbered `.xyz` files** are stepped through file to file, and a `.zip`
+  of them is a trajectory, also through ssh.
+- **NetCDF trajectories** in the AMBER convention (`.nc`) are read again,
+  a frame at a time, through ssh too: the classic formats everywhere, and
+  NetCDF-4 in the downloads and wheels here (HDF5 is linked in; its
+  licence is included).
+- **Anything ASE reads**: `ase:file`, `ase+format:file` or a `.traj` is
+  converted by the `ase` of your `python3` while the first frames are
+  already on show.
+
 | You want | Download | Then |
 | --- | --- | --- |
 | The viewer on Linux | `atomeye-linux-x86_64.tar.gz` or `atomeye-linux-aarch64.tar.gz` | unpack; `./A example.xyz`. Needs glibc 2.28 or later and the X11 libraries. |
