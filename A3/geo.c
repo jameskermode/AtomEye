@@ -19,10 +19,11 @@ int shear_strain_subtract_mean=0, central_symm_neighbormax=-1;
 static int coordination_evaluated=0;
 
     
-static void addsort_distance2 (double *d2, int *p, double distance2)
+static void addsort_distance2
+(int coordination_crystal, double *d2, int *p, double distance2)
 {
     register int m,n;
-    if ((*p) < frame->coordination_crystal)
+    if ((*p) < coordination_crystal)
     {
         for (m=0; m<(*p); m++)
             if (distance2 < d2[m])
@@ -34,10 +35,10 @@ static void addsort_distance2 (double *d2, int *p, double distance2)
         d2[(*p)++] = distance2;
         return;
     }
-    for (m=0; m<frame->coordination_crystal; m++)
+    for (m=0; m<coordination_crystal; m++)
         if (distance2 < d2[m])
         {
-            for (n=frame->coordination_crystal-1; n>m; n--) d2[n] = d2[n-1];
+            for (n=coordination_crystal-1; n>m; n--) d2[n] = d2[n-1];
             d2[m] = distance2;
             return;
         }
@@ -47,7 +48,7 @@ static void addsort_distance2 (double *d2, int *p, double distance2)
 
 /* Coordination numbers and their statistics: cheap, and wanted at */
 /* every load (they are printed, and atoms are coloured by them).  */
-void evaluate_coordination()
+void evaluate_coordination (Frame *frame)
 {
     register int i,j;
     REALLOC (evaluate_shear_strain, frame->coordination, frame->np, short);
@@ -97,13 +98,16 @@ void evaluate_coordination()
 } /* end evaluate_coordination() */
 
 
-void evaluate_shear_strain (double **shear_strain)
+/* (of the frame given, which need not be the one on show: these two */
+/* use nothing but it and their arguments)                           */
+static void frame_shear_strain
+(Frame *frame, int shear_strain_subtract_mean, double **shear_strain)
 {
     register int i,j;
     double tmp[DIMENSION],dx[DIMENSION+1],metric[6];
     int *participant;
     double *distance2;
-    evaluate_coordination();
+    evaluate_coordination (frame);
     REALLOC (evaluate_shear_strain, *shear_strain, 6*frame->np, double);
     bzero ((void *)(*shear_strain), (6*frame->np)*sizeof(double));
     CALLOC (evaluate_shear_strain, participant, frame->np, int);
@@ -115,9 +119,11 @@ void evaluate_shear_strain (double **shear_strain)
             V3SUB (&frame->s[DIMENSION*frame->N->list[j]], &frame->s[DIMENSION*i], tmp);
             V3ImagE (tmp);
             V3M3LENGTH2 (tmp, frame->H, dx);
-            addsort_distance2 (&distance2[frame->coordination_crystal*i],
+            addsort_distance2 (frame->coordination_crystal,
+                               &distance2[frame->coordination_crystal*i],
                                &participant[i], dx[3]);
-            addsort_distance2 (&distance2[frame->coordination_crystal*frame->N->list[j]],
+            addsort_distance2 (frame->coordination_crystal,
+                               &distance2[frame->coordination_crystal*frame->N->list[j]],
                                &participant[frame->N->list[j]], dx[3]);
         }
     dx[0] = dx[1] = 0;
@@ -244,6 +250,12 @@ void evaluate_shear_strain (double **shear_strain)
     frame->avg_M[2][2]               = metric[5];
     frame->avg_shear_strain = SymmetricM3MisesInvariant(frame->avg_M) / 2;
     return;
+} /* end frame_shear_strain() */
+
+void evaluate_shear_strain (double **shear_strain)
+{
+    frame_shear_strain (frame, shear_strain_subtract_mean, shear_strain);
+    return;
 } /* end evaluate_shear_strain() */
 
 
@@ -260,7 +272,8 @@ bool change_shear_strain_subtract_mean (int iw)
 } /* end change_shear_strain_subtract_mean() */
 
 
-static double compute_central_symm (int n, double *dxlist)
+static double compute_central_symm
+(int central_symm_neighbormax, int n, double *dxlist)
 {
     register int i,j;
     int k=0,m,*idx;
@@ -305,16 +318,19 @@ static double compute_central_symm (int n, double *dxlist)
 } /* end compute_central_symm() */
 
 
-void evaluate_central_symm (double **central_symm)
+/* (*neighbormax, if it has not been set, is set from the frame) */
+static void frame_central_symm
+(Frame *frame, int *neighbormax, double **central_symm)
 {
     register int i,j;
-    int n;
+    int n, central_symm_neighbormax = *neighbormax;
     double tmp[DIMENSION], *dx=NULL;
     Neighborlist M[1];
     if (central_symm_neighbormax <= 0)
         central_symm_neighbormax = frame->coordination_crystal;
     /* it must be an even number */
     central_symm_neighbormax = central_symm_neighbormax / 2 * 2;
+    *neighbormax = central_symm_neighbormax;
     Neighborlist_create_nonpairwise_compressed_image
         (Config_Aapp_to_Alib, frame->ct, &frame->tp, frame->N, M);
     REALLOC_ZERO (evaluate_central_symm, *central_symm, frame->np, double);
@@ -336,10 +352,17 @@ void evaluate_central_symm (double **central_symm)
         }
         if (n != frame->coordination[i])
             pe("evaluate_central_symm: checksum failed!\n");
-        else (*central_symm)[i] = compute_central_symm(n,dx);
+        else (*central_symm)[i] =
+                 compute_central_symm (central_symm_neighbormax, n, dx);
     }
     Free(dx);
     Neighborlist_free_nonpairwise_image (M);
+    return;
+} /* end frame_central_symm() */
+
+void evaluate_central_symm (double **central_symm)
+{
+    frame_central_symm (frame, &central_symm_neighbormax, central_symm);
     return;
 } /* end evaluate_central_symm() */
 
@@ -384,6 +407,46 @@ void geo_set_should_evaluate_flag (int i)
 } /* end geo_set_should_evaluate_flag() */
 
 
+/* What a load works out of a frame that has its neighbour list, by   */
+/* the settings given, which say what evaluate_geo_measures() would   */
+/* do with nothing evaluated yet. The frame need not be the one on    */
+/* show, and nothing else is touched: geo_measures_loaded() is for    */
+/* when it is on show.                                                */
+void frame_geo_measures (Frame *frame, GeoSettings *g)
+{
+    /* (the shear strain works the coordination out itself) */
+    if (!g->should_evaluate[GEO_SHEAR_STRAIN]) evaluate_coordination (frame);
+    else frame_shear_strain (frame, g->shear_strain_subtract_mean,
+                             frame->geo + GEO_SHEAR_STRAIN);
+    if (g->should_evaluate[GEO_CENTRAL_SYMM])
+        frame_central_symm (frame, &g->central_symm_neighbormax,
+                            frame->geo + GEO_CENTRAL_SYMM);
+    return;
+} /* end frame_geo_measures() */
+
+/* The settings of the measures as they are now */
+void geo_settings (GeoSettings *g)
+{
+    int i;
+    for (i=0; i<MAX_GEO_MEASURES; i++)
+        g->should_evaluate[i] = geolist[i].should_evaluate;
+    g->shear_strain_subtract_mean = shear_strain_subtract_mean;
+    g->central_symm_neighbormax = central_symm_neighbormax;
+    return;
+} /* end geo_settings() */
+
+/* The frame on show has had frame_geo_measures() done to it with g */
+void geo_measures_loaded (GeoSettings *g)
+{
+    int i;
+    for (i=0; i<MAX_GEO_MEASURES; i++)
+        geolist[i].has_evaluated = g->should_evaluate[i];
+    coordination_evaluated = 1;
+    central_symm_neighbormax = g->central_symm_neighbormax;
+    return;
+} /* end geo_measures_loaded() */
+
+
 void evaluate_geo_measures()
 {
     int i;
@@ -391,7 +454,7 @@ void evaluate_geo_measures()
     if ( !coordination_evaluated &&
          !(geolist[GEO_SHEAR_STRAIN].should_evaluate &&
            !geolist[GEO_SHEAR_STRAIN].has_evaluated) )
-        evaluate_coordination();
+        evaluate_coordination (frame);
     coordination_evaluated = 1;
     for (i=0; i<MAX_GEO_MEASURES; i++)
         if ( geolist[i].should_evaluate &&

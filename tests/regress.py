@@ -119,6 +119,72 @@ capture_png e.png
 load_config_advance 2
 capture_png f.png
 """),
+    # stepping, where the next frame is built before it is asked for with
+    # the settings of the moment: a setting changed in between means that
+    # frame is not the one to show
+    "ahead": ([], {"t.xyz": bcc(4, frames=12)}, "t.xyz", """
+resize 240 180
+shear_strain_coloring
+load_config_forward
+load_config_forward
+capture_png a.png
+central_symmetry_coloring
+load_config_forward
+capture_png b.png
+load_config_forward
+print_atom_info 5
+capture_png c.png
+toggle_bond_mode
+rcut_patch start Fe Fe
+rcut_patch 0.5
+rcut_patch finish
+load_config_forward
+capture_png d.png
+load_config_forward
+capture_png e.png
+load_config_backward
+load_config_backward
+capture_png f.png
+change_shear_strain_subtract_mean
+load_config_backward
+load_config_backward
+shear_strain_coloring
+capture_png g.png
+aux_property_coloring w
+load_config_forward
+load_config_forward
+capture_png h.png
+load_config t.xyz:9
+load_config_forward
+load_config_forward
+load_config_forward
+capture_png i.png
+set n->glob_advance 2
+load_config_forward
+load_config_forward
+load_config_forward
+load_config_backward
+load_config_backward
+capture_png j.png
+"""),
+    # the same with a cell so small that it is repeated, or not checked
+    "ahead_small": ([], {"t.xyz": bcc(1, frames=8)}, "t.xyz", """
+resize 240 180
+toggle_bond_mode
+load_config_forward
+load_config_forward
+capture_png a.png
+toggle_small_cell_mode
+capture_png b.png
+load_config_forward
+load_config_forward
+capture_png c.png
+toggle_small_cell_mode
+load_config_backward
+load_config_backward
+aux_property_coloring w
+capture_png d.png
+"""),
     "other_file": (["si.xyz", "fe.cfg", "water.pdb"], {}, "si.xyz", """
 resize 240 180
 load_config fe.cfg
@@ -163,6 +229,27 @@ capture_png a.png
 rotate 2 0.4
 advance -1.5
 capture_png b.png
+"""),
+    # the bonds are not made until they are wanted: by a command that is
+    # about one of them, or by being switched on some frames later
+    "bonds_late": ([], {"t.xyz": bcc(3, frames=4)}, "t.xyz", """
+resize 240 180
+change_bond_color 3 1 0 0 0.3
+toggle_bond_mode
+capture_png a.png
+toggle_bond_mode
+load_config_forward
+load_config_forward
+aux_property_coloring w
+toggle_bond_mode
+capture_png b.png
+toggle_bond_mode
+load_config_forward
+shift_xtal 0 0.2
+normal_coloring
+change_bond_color 5 0 1 0 0.2
+toggle_bond_mode
+capture_png c.png
 """),
     "water": (["water.pdb"], {}, "water.pdb", """
 resize 320 240
@@ -328,6 +415,20 @@ next
 capture_png f.png
 close
 capture_png g.png
+"""),
+    # one window shows bonds and the other, which does not, loads
+    "windows_bonds": (["si.xyz"], {}, "si.xyz", """
+resize 200 150
+clone
+next
+toggle_bond_mode
+capture_png a.png
+next
+load_config_forward
+capture_png b.png
+next
+redraw
+capture_png c.png
 """),
     # a copy of a window is there by the next command, and carries on
     # when the window it was copied from closes

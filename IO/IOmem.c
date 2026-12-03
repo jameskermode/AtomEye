@@ -49,10 +49,11 @@ char *IOClone (char *str)
 
 /* fast IO (static.. dynamic) memory manager for string manipulation */
 
-static char Pool[IOMEM_SEGS][IOMEM_UNIT];
-static bool this_seg_allocated[IOMEM_SEGS]={FALSE};
-static char *client[IOMEM_MAX_CLIENTS]={NULL};
-static int client_segs[IOMEM_MAX_CLIENTS];
+/* (each thread has its own: one may print while another does) */
+static __thread char Pool[IOMEM_SEGS][IOMEM_UNIT];
+static __thread bool this_seg_allocated[IOMEM_SEGS]={FALSE};
+static __thread char *client[IOMEM_MAX_CLIENTS]={NULL};
+static __thread int client_segs[IOMEM_MAX_CLIENTS];
 
 char *IOmem (size_t size_in_chars)
 {

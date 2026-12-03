@@ -221,7 +221,8 @@ void Neighborlist_Recreate
             Config_multiply ( ii, jj, kk, Config_Alib_to_Alib );
 	    //            rebind_CT (Config_Alib_to_Alib, "", ct, tp);
 #ifndef ATOMEYE_LIB
-	    rebind_CT (Config_Alib_to_Alib, "", ct, tp);
+            /* (with the rest of what is said here, if that is kept) */
+            rebind_ct (Config_Alib_to_Alib, "", ct, tp, info ? info : stdout);
 #else
 	    rebind_ct (Config_Alib_to_Alib, "", ct, tp, NULL);
 #endif

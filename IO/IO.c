@@ -200,7 +200,7 @@ int freadline_matchheader
 /* return string "1st" for i=1, "2nd" for i=2, "100th" for i=100, etc. */
 char *word_for_order (int i)
 {
-    static char BUFFER [INTEGER_DECIMALCHAR+1];
+    static __thread char BUFFER [INTEGER_DECIMALCHAR+1];
     switch (i)
     {
     case 1:
@@ -1159,9 +1159,12 @@ void redirect_stderr_to (FILE *fp)
 
 
 /* perror() driver using strf() */
+__thread jmp_buf *pe_catch = NULL;
+
 void pe (char *format, ...)
 {
     va_list ap;
+    if (pe_catch) longjmp (*pe_catch, 1);
     va_start(ap, format);
     fprintf (stderr, "error: ");
     if (errno==0) vfprintf(stderr,format,ap);

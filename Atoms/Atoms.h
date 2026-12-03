@@ -566,9 +566,10 @@ void Config_load_from_pdb (char *fname, FILE *info, Alib_Declare_Config);
 /* They belong to a configuration as much as its coordinates do, but */
 /* are not among the arguments of Alib_Declare_Config: the readers    */
 /* put them in, and everything else finds them in, the set that       */
-/* CONFIG_aux points to. An application with more than one            */
-/* configuration keeps a set with each and points CONFIG_aux at the   */
-/* one being read or used.                                            */
+/* CONFIG_aux stands for. An application with more than one           */
+/* configuration keeps a set with each and points CONFIG_aux_shared   */
+/* at the one in use. A thread that reads or works on another one     */
+/* meanwhile points CONFIG_aux_mine, which only it sees, at that.     */
 typedef struct
 {
     int num;
@@ -576,7 +577,9 @@ typedef struct
     char name[CONFIG_MAX_AUXILIARY][TERMSIZE];
     char unit[CONFIG_MAX_AUXILIARY][TERMSIZE];
 } ConfigAuxiliary;
-extern ConfigAuxiliary *CONFIG_aux;
+extern ConfigAuxiliary *CONFIG_aux_shared;
+extern __thread ConfigAuxiliary *CONFIG_aux_mine;
+#define CONFIG_aux (CONFIG_aux_mine ? CONFIG_aux_mine : CONFIG_aux_shared)
 #define CONFIG_num_auxiliary  (CONFIG_aux->num)
 #define CONFIG_auxiliary      (CONFIG_aux->data)
 #define CONFIG_auxiliary_name (CONFIG_aux->name)
@@ -620,11 +623,16 @@ int Config_load_arrays
 /* NULL if fname is not one; Config.c */
 char *Config_extxyz_name_end(char *fname);
 void Config_extxyz_threads_end (void);
+/* Having the next frame ready before it is asked for: see Extxyz.c */
+extern int (*Config_extxyz_ahead) (char *fname, long long offset, FILE *info);
+int Config_extxyz_next (char *fname, int size, long long *offset);
 /* where the ":" of "file.xyz:frame" is, or NULL; Config.c */
 char *Config_extxyz_frame_separator(char *fname);
 /* Load one frame from a (multi-frame) Extended XYZ file; Extxyz.c */
 #ifdef HAVE_EXTXYZ
 void Config_load_extxyz_filename(char *fname, FILE *info, Alib_Declare_Config);
+void Config_extxyz_load_at
+(char *fname, long long offset, FILE *info, Alib_Declare_Config);
 #endif
 
 #define CONFIG_PDB_LOADED  0

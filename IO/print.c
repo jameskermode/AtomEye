@@ -33,8 +33,9 @@
 #define PRECISION_SHORT  0
 #define PRECISION_LONG   1
 
-static int nobj;
-static struct Obj
+/* (each thread has its own of these and of the buffers below) */
+static __thread int nobj;
+static __thread struct Obj
 {
     int width;
     int rows;
@@ -428,10 +429,10 @@ void Sprint (FILE *fp, char *sole_fmt, double *A, int rows, int cols,
 	     char open_char, char close_char, int open_space,
 	     int close_space, int space_between)
 {
-    static char fmt[SPRINT_MAX_FMT];
-    static char buf[SPRINT_MAX_BUF];
-    static int pre_dot[SPRINT_MAX_ELM];
-    static int aft_dot[SPRINT_MAX_ELM];
+    static __thread char fmt[SPRINT_MAX_FMT];
+    static __thread char buf[SPRINT_MAX_BUF];
+    static __thread int pre_dot[SPRINT_MAX_ELM];
+    static __thread int aft_dot[SPRINT_MAX_ELM];
     int i, j, k;
     char *p, *q, *r;
     
@@ -547,10 +548,10 @@ void Iprint (FILE *fp, char *sole_fmt, int *A, int rows, int cols,
 	     char open_char, char close_char, int open_space,
 	     int close_space, int space_between)
 {
-    static char fmt[IPRINT_MAX_FMT];
-    static char buf[IPRINT_MAX_BUF];
-    static int pre_dot[IPRINT_MAX_ELM];
-    static int aft_dot[IPRINT_MAX_ELM];
+    static __thread char fmt[IPRINT_MAX_FMT];
+    static __thread char buf[IPRINT_MAX_BUF];
+    static __thread int pre_dot[IPRINT_MAX_ELM];
+    static __thread int aft_dot[IPRINT_MAX_ELM];
     int i, j, k;
     char *p, *q, *r;
     
