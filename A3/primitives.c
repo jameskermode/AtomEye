@@ -16,15 +16,15 @@ int temporary_disable_bond = 0;
 void Config_to_3D_Balls (double atom_r_ratio)
 {
     register int i;
-    AX_3D_Balls_Realloc (B, np);
-    for (i=0; i<np; i++)
+    AX_3D_Balls_Realloc (frame->B, frame->np);
+    for (i=0; i<frame->np; i++)
     {
-        V3mM3 ( &(s[DIMENSION*i]), H, B->BALL[i].x );
-        B->BALL[i].radius = ATOM_Radius(ct->Z[(int)tp[i]]) * atom_r_ratio;
-        AX_3D_AssignRGB (B->BALL[i],
-                         ATOM_Color_R(ct->Z[(int)tp[i]]),
-                         ATOM_Color_G(ct->Z[(int)tp[i]]),
-                         ATOM_Color_B(ct->Z[(int)tp[i]]) );
+        V3mM3 ( &(frame->s[DIMENSION*i]), frame->H, frame->B->BALL[i].x );
+        frame->B->BALL[i].radius = ATOM_Radius(frame->ct->Z[(int)frame->tp[i]]) * atom_r_ratio;
+        AX_3D_AssignRGB (frame->B->BALL[i],
+                         ATOM_Color_R(frame->ct->Z[(int)frame->tp[i]]),
+                         ATOM_Color_G(frame->ct->Z[(int)frame->tp[i]]),
+                         ATOM_Color_B(frame->ct->Z[(int)frame->tp[i]]) );
     }
     return;
 } /* end Config_to_3D_Balls() */
@@ -36,23 +36,23 @@ void Config_to_3D_Bonds (double bond_radius)
     register int i,j;
     AX_Float ds[3], DS[3];
     /* bonds from the neighbour list replace any the user defined */
-    Free (CylinderAtoms);
-    AX_3D_Cylinders_Realloc (C, N->idx[np]);
-    for (i=0; i<np; i++)
-        for (j=N->idx[i]; j<N->idx[i+1]; j++)
+    Free (frame->CylinderAtoms);
+    AX_3D_Cylinders_Realloc (frame->C, frame->N->idx[frame->np]);
+    for (i=0; i<frame->np; i++)
+        for (j=frame->N->idx[i]; j<frame->N->idx[i+1]; j++)
         {
-            V3EQV ( B->BALL[i].x, C->CYLINDER[j].x0 );
-            V3SUB ( &s[DIMENSION*N->list[j]], &s[DIMENSION*i], ds );
+            V3EQV ( frame->B->BALL[i].x, frame->C->CYLINDER[j].x0 );
+            V3SUB ( &frame->s[DIMENSION*frame->N->list[j]], &frame->s[DIMENSION*i], ds );
             V3IMAGE ( ds, DS );
-            V3mM3 ( DS, H, C->CYLINDER[j].axis );
-            AX_V3NORMALIZE ( C->CYLINDER[j].axis, C->CYLINDER[j].axis[3] );
-            BONDCOLOR (i, N->list[j], j);
+            V3mM3 ( DS, frame->H, frame->C->CYLINDER[j].axis );
+            AX_V3NORMALIZE ( frame->C->CYLINDER[j].axis, frame->C->CYLINDER[j].axis[3] );
+            BONDCOLOR (i, frame->N->list[j], j);
             if (V3NEED_IMAGE(ds))
             {
-                C->CYLINDER[j].g = -1;
-                C->CYLINDER[j].radius = -1;
+                frame->C->CYLINDER[j].g = -1;
+                frame->C->CYLINDER[j].radius = -1;
             }
-            else C->CYLINDER[j].radius = bond_radius;
+            else frame->C->CYLINDER[j].radius = bond_radius;
         }
     return;
 } /* end Config_to_3D_Bonds() */
@@ -67,50 +67,50 @@ void Config_to_3D_Arrows(int arrow_idx, double scale_factor, double head_height,
   tmp_arrows[0].LINE = NULL;
 
   if (overlay) {
-    offset = arrows->n_lines;
+    offset = frame->arrows->n_lines;
     if (offset != 0) {
-      AX_3D_Lines_Realloc(tmp_arrows, arrows->n_lines);
-      for (i=0; i<arrows->n_lines; i++) {
-	V3EQV(arrows->LINE[i].x0, tmp_arrows->LINE[i].x0);
-	V3EQV(arrows->LINE[i].x1, tmp_arrows->LINE[i].x1);
-	AX_3D_AssignRGB (tmp_arrows->LINE[i], arrows->LINE[i].r,  arrows->LINE[i].g,  arrows->LINE[i].b);
+      AX_3D_Lines_Realloc(tmp_arrows, frame->arrows->n_lines);
+      for (i=0; i<frame->arrows->n_lines; i++) {
+	V3EQV(frame->arrows->LINE[i].x0, tmp_arrows->LINE[i].x0);
+	V3EQV(frame->arrows->LINE[i].x1, tmp_arrows->LINE[i].x1);
+	AX_3D_AssignRGB (tmp_arrows->LINE[i], frame->arrows->LINE[i].r,  frame->arrows->LINE[i].g,  frame->arrows->LINE[i].b);
       }
     }
-    AX_3D_Lines_Realloc(arrows, arrows->n_lines + 3*np);
+    AX_3D_Lines_Realloc(frame->arrows, frame->arrows->n_lines + 3*frame->np);
     if (offset != 0) {
       for (i=0; i<tmp_arrows->n_lines; i++) {
-	V3EQV(tmp_arrows->LINE[i].x0, arrows->LINE[i].x0);
-	V3EQV(tmp_arrows->LINE[i].x1, arrows->LINE[i].x1);
-	AX_3D_AssignRGB (arrows->LINE[i], tmp_arrows->LINE[i].r,  tmp_arrows->LINE[i].g,  tmp_arrows->LINE[i].b);
+	V3EQV(tmp_arrows->LINE[i].x0, frame->arrows->LINE[i].x0);
+	V3EQV(tmp_arrows->LINE[i].x1, frame->arrows->LINE[i].x1);
+	AX_3D_AssignRGB (frame->arrows->LINE[i], tmp_arrows->LINE[i].r,  tmp_arrows->LINE[i].g,  tmp_arrows->LINE[i].b);
       }
       AX_3D_Lines_Free(tmp_arrows);
     }
   } else {
-    AX_3D_Lines_Realloc(arrows, 3*np);
+    AX_3D_Lines_Realloc(frame->arrows, 3*frame->np);
     offset = 0;
   }
   
   /* auto scale */
   if (scale_factor == 0.0) {
     sum = 0.0;
-    for (i=0; i<np; i++) {
+    for (i=0; i<frame->np; i++) {
       dx[0] = *(CONFIG_auxiliary[arrow_idx+0]+i);
       dx[1] = *(CONFIG_auxiliary[arrow_idx+1]+i);
       dx[2] = *(CONFIG_auxiliary[arrow_idx+2]+i);
 
       sum += V3LENGTH(dx);
     }
-    scale_factor = 1.0/(sum/np);
+    scale_factor = 1.0/(sum/frame->np);
     printf("Config_to_3D_Arrows: average magnitude = %f, scale_factor set to %f\n", 1.0/scale_factor, scale_factor);
   }
 
   printf("Config_to_3D_Arrows: color = <%.3f,%.3f,%.3f>\n", color[0], color[1], color[2]);
 
-  for (i=0; i<np; i++)
+  for (i=0; i<frame->np; i++)
   {
-    AX_3D_AssignRGB (arrows->LINE[offset+3*i],   color[0], color[1], color[2]);
-    AX_3D_AssignRGB (arrows->LINE[offset+3*i+1], color[0], color[1], color[2]);
-    AX_3D_AssignRGB (arrows->LINE[offset+3*i+2], color[0], color[1], color[2]);
+    AX_3D_AssignRGB (frame->arrows->LINE[offset+3*i],   color[0], color[1], color[2]);
+    AX_3D_AssignRGB (frame->arrows->LINE[offset+3*i+1], color[0], color[1], color[2]);
+    AX_3D_AssignRGB (frame->arrows->LINE[offset+3*i+2], color[0], color[1], color[2]);
 
     dx[0] = *(CONFIG_auxiliary[arrow_idx+0]+i)*scale_factor;
     dx[1] = *(CONFIG_auxiliary[arrow_idx+1]+i)*scale_factor;
@@ -118,16 +118,16 @@ void Config_to_3D_Arrows(int arrow_idx, double scale_factor, double head_height,
 
     if (V3EQZERO(dx)) {
       for (j=0; j<3; j++) {
-	V3EQV(B->BALL[i].x, arrows->LINE[offset+3*i+j].x0);
-	V3EQV(B->BALL[i].x, arrows->LINE[offset+3*i+j].x1);
+	V3EQV(frame->B->BALL[i].x, frame->arrows->LINE[offset+3*i+j].x0);
+	V3EQV(frame->B->BALL[i].x, frame->arrows->LINE[offset+3*i+j].x1);
       }
       
     } else {
-      V3ADD(B->BALL[i].x, dx, head);
-      V3EQV(B->BALL[i].x, arrows->LINE[offset+3*i+0].x0);
-      V3EQV(head, arrows->LINE[offset+3*i+0].x1);
-      V3EQV(head, arrows->LINE[offset+3*i+1].x0);
-      V3EQV(head, arrows->LINE[offset+3*i+2].x0);
+      V3ADD(frame->B->BALL[i].x, dx, head);
+      V3EQV(frame->B->BALL[i].x, frame->arrows->LINE[offset+3*i+0].x0);
+      V3EQV(head, frame->arrows->LINE[offset+3*i+0].x1);
+      V3EQV(head, frame->arrows->LINE[offset+3*i+1].x0);
+      V3EQV(head, frame->arrows->LINE[offset+3*i+2].x0);
 
       V3CROSS(dx, up, perp2);
 
@@ -143,8 +143,8 @@ void Config_to_3D_Arrows(int arrow_idx, double scale_factor, double head_height,
       V3mul(head_height,head1,head1);
       V3SUB(head,head1,head1);
     
-      V3ADD(head1,perp,arrows->LINE[offset+3*i+1].x1);
-      V3SUB(head1,perp,arrows->LINE[offset+3*i+2].x1);
+      V3ADD(head1,perp,frame->arrows->LINE[offset+3*i+1].x1);
+      V3SUB(head1,perp,frame->arrows->LINE[offset+3*i+2].x1);
     }
   }
 }
@@ -154,8 +154,8 @@ void Config_to_3D_Arrows(int arrow_idx, double scale_factor, double head_height,
 bool change_atom_r_ratio (double atom_r_ratio_change)
 {
     register int i;
-    for (i=0; i<B->n_balls; i++)
-        B->BALL[i].radius *= atom_r_ratio_change;
+    for (i=0; i<frame->B->n_balls; i++)
+        frame->B->BALL[i].radius *= atom_r_ratio_change;
     return (TRUE);
 } /* end change_atom_r_ratio() */
 
@@ -165,8 +165,8 @@ bool change_bond_radius (double bond_radius_change)
 {
     register int j;
     /* (hidden bonds have negative radii, and stay hidden) */
-    for (j=0; j<C->n_cylinders; j++)
-        C->CYLINDER[j].radius *= bond_radius_change;
+    for (j=0; j<frame->C->n_cylinders; j++)
+        frame->C->CYLINDER[j].radius *= bond_radius_change;
     return (TRUE);
 } /* end change_bond_radius() */
 
@@ -176,11 +176,11 @@ void hook_to_cylinder (int k, double *hook)
 {
     register int i;
     register double tmp;
-    for (i=0; i<np; i++)
-        if (k < N->idx[i+1]) break;
-    tmp = (B->BALL[i].radius + C->CYLINDER[k].axis[3] -
-           B->BALL[N->list[k]].radius) / 2.;
-    V3ADDMUL (C->CYLINDER[k].x0, tmp, C->CYLINDER[k].axis, hook);
+    for (i=0; i<frame->np; i++)
+        if (k < frame->N->idx[i+1]) break;
+    tmp = (frame->B->BALL[i].radius + frame->C->CYLINDER[k].axis[3] -
+           frame->B->BALL[frame->N->list[k]].radius) / 2.;
+    V3ADDMUL (frame->C->CYLINDER[k].x0, tmp, frame->C->CYLINDER[k].axis, hook);
     return;
 } /* end hook_to_cylinder() */
 
@@ -198,11 +198,11 @@ void reload_config (int iw, bool term_input_filename)
     strcpy(oldfname, config_fname);
     if (n[iw].anchor >= 0)
     { /* the new configuration may not even have the atom */
-        V3EQV (B->BALL[n[iw].anchor].x, n[iw].hook);
+        V3EQV (frame->B->BALL[n[iw].anchor].x, n[iw].hook);
         n[iw].anchor = -1;
     }
     /* hook_s[] is what is kept invariant */
-    V3mM3 (n[iw].hook, HI, hook_s);
+    V3mM3 (n[iw].hook, frame->HI, hook_s);
     if (term_input_filename)
     {
         xterm_get_focus(iw); clear_stdin_buffer();
@@ -226,12 +226,12 @@ void reload_config (int iw, bool term_input_filename)
     }
     cr();
 
-    old_np = np;
-    CLONE(symbol, SYMBOL_SIZE*np, char, old_symbol);
+    old_np = frame->np;
+    CLONE(frame->symbol, SYMBOL_SIZE*frame->np, char, old_symbol);
     i = CONFIG_LOAD (config_fname, Config_Aapp_to_Alib);
     config_build (i, NEIGHBORLIST_SMALL_CELL_ERR_HANDLER_MULTIPLY, stdout,
                   TRUE, stdout, NULL);
-    V3mM3 (hook_s, H, tmp);
+    V3mM3 (hook_s, frame->H, tmp);
     V3SUB (tmp, n[iw].hook, dx);
     V3EQV (tmp, n[iw].hook);
     V3AdD (dx, AX_3D[iw].x);
@@ -245,13 +245,13 @@ void reload_config (int iw, bool term_input_filename)
         else LeastSquareStrain_Append();
     }
 
-    incompatible_config = (np != old_np) ||
-        memcmp(symbol, old_symbol, SYMBOL_SIZE*MIN(np,old_np));
+    incompatible_config = (frame->np != old_np) ||
+        memcmp(frame->symbol, old_symbol, SYMBOL_SIZE*MIN(frame->np,old_np));
     Free(old_symbol);
     
     if (incompatible_config)
         Config_to_3D_Balls (n[iw].atom_r_ratio);
-    else for (i=0; i<np; i++) V3mM3 ( &(s[DIMENSION*i]), H, B->BALL[i].x );
+    else for (i=0; i<frame->np; i++) V3mM3 ( &(frame->s[DIMENSION*i]), frame->H, frame->B->BALL[i].x );
 
     atom_xtal_origin (n[iw].xtal_origin);
     /* rigid thresholds stay, unless they were never set */
@@ -506,7 +506,7 @@ bool load_atom_color_from_file (int iw, char *fname)
         if (items == 0) continue;
         if ( (items == 1) || (items == 3) || (items == 4) || (items == 5) )
         {
-            if (m >= np)
+            if (m >= frame->np)
             {
                 printf ("\n**atoms overflow: %s **\n", fname);
                 continue;
@@ -514,15 +514,15 @@ bool load_atom_color_from_file (int iw, char *fname)
             if (items == 1)
             {
                 if (sscanf (buf, "%lf", c+3) != 1) goto unreadable;
-                c[0] = B->BALL[m].r;
-                c[1] = B->BALL[m].g;
-                c[2] = B->BALL[m].b;
+                c[0] = frame->B->BALL[m].r;
+                c[1] = frame->B->BALL[m].g;
+                c[2] = frame->B->BALL[m].b;
             }
             else if (items == 3)
             {
                 if (sscanf (buf, "%lf %lf %lf", c, c+1, c+2) != 3)
                     goto unreadable;
-                c[3] = B->BALL[m].radius / n[iw].atom_r_ratio;
+                c[3] = frame->B->BALL[m].radius / n[iw].atom_r_ratio;
             }
             else if (items == 4)
             {
@@ -534,11 +534,11 @@ bool load_atom_color_from_file (int iw, char *fname)
                 if (sscanf (buf, "%d %lf %lf %lf %lf",
                             &k, c, c+1, c+2, c+3) != 5) goto unreadable;
                 indexed = 1;
-                if ( OUW(k,np) )
+                if ( OUW(k,frame->np) )
                 {
                     printf ("The line %s\n"
                             "contains atom index out of range (0, %d)\n",
-                            buf, np-1);
+                            buf, frame->np-1);
                     continue;
                 }
                 m = k;
@@ -546,19 +546,19 @@ bool load_atom_color_from_file (int iw, char *fname)
             if (c[0]>1) c[0]/=255;
             if (c[1]>1) c[1]/=255;
             if (c[2]>1) c[2]/=255;
-            AX_3D_AssignRGB (B->BALL[m], c[0], c[1], c[2]);
-            B->BALL[m].radius = c[3] * n[iw].atom_r_ratio;
+            AX_3D_AssignRGB (frame->B->BALL[m], c[0], c[1], c[2]);
+            frame->B->BALL[m].radius = c[3] * n[iw].atom_r_ratio;
             if ((items == 1) || (items == 3) || (items == 4)) m++;
         }
         else if (items == 6)
         {
             if (sscanf (buf, "%d %d %lf %lf %lf %lf",
                         &i, &k, c, c+1, c+2, c+3) != 6) goto unreadable;
-            if ( OUW(i,np) || OUW(k,np) )
+            if ( OUW(i,frame->np) || OUW(k,frame->np) )
             {
                 printf ("The line %s\n"
                         "contains atom index out of range (0, %d)\n",
-                        buf, np-1);
+                        buf, frame->np-1);
                 continue;
             }
             if (c[0]>1) c[0]/=255;
@@ -568,23 +568,23 @@ bool load_atom_color_from_file (int iw, char *fname)
             {
                 if (len==0) len = 1024;
                 else len *= 2;
-                AX_3D_Cylinders_Realloc (C, len);
-                REALLOC(load_atom_color_from_file, CylinderAtoms, 2*len, int);
+                AX_3D_Cylinders_Realloc (frame->C, len);
+                REALLOC(load_atom_color_from_file, frame->CylinderAtoms, 2*len, int);
             }
-            V3EQV ( B->BALL[i].x, C->CYLINDER[j].x0 );
-            V3SUB ( &s[DIMENSION*k], &s[DIMENSION*i], ds );
+            V3EQV ( frame->B->BALL[i].x, frame->C->CYLINDER[j].x0 );
+            V3SUB ( &frame->s[DIMENSION*k], &frame->s[DIMENSION*i], ds );
             V3IMAGE ( ds, DS );
-            V3mM3 ( DS, H, C->CYLINDER[j].axis );
-            AX_V3NORMALIZE ( C->CYLINDER[j].axis, C->CYLINDER[j].axis[3] );
-            AX_3D_AssignRGB( C->CYLINDER[j], c[0], c[1], c[2] );
+            V3mM3 ( DS, frame->H, frame->C->CYLINDER[j].axis );
+            AX_V3NORMALIZE ( frame->C->CYLINDER[j].axis, frame->C->CYLINDER[j].axis[3] );
+            AX_3D_AssignRGB( frame->C->CYLINDER[j], c[0], c[1], c[2] );
             if (V3NEED_IMAGE(ds))
             {
-                C->CYLINDER[j].g = -c[1];
-                C->CYLINDER[j].radius = -c[3];
+                frame->C->CYLINDER[j].g = -c[1];
+                frame->C->CYLINDER[j].radius = -c[3];
             }
-            else C->CYLINDER[j].radius = c[3];
-            CylinderAtoms[2*j]   = i;
-            CylinderAtoms[2*j+1] = k;
+            else frame->C->CYLINDER[j].radius = c[3];
+            frame->CylinderAtoms[2*j]   = i;
+            frame->CylinderAtoms[2*j+1] = k;
             j++;
         }
         else
@@ -603,13 +603,13 @@ bool load_atom_color_from_file (int iw, char *fname)
     if (j>0)
     {
         n[iw].bond_mode = BOND_MODE_USER;
-        AX_3D_Cylinders_Realloc (C, j);
-        REALLOC(load_atom_color_from_file, CylinderAtoms, 2*j, int);
-        bzero ((void *)(coordination), np*sizeof(short));
-        for (j=0; j<C->n_cylinders; j++)
+        AX_3D_Cylinders_Realloc (frame->C, j);
+        REALLOC(load_atom_color_from_file, frame->CylinderAtoms, 2*j, int);
+        bzero ((void *)(frame->coordination), frame->np*sizeof(short));
+        for (j=0; j<frame->C->n_cylinders; j++)
         {
-            coordination[CylinderAtoms[2*j]]++;
-            coordination[CylinderAtoms[2*j+1]]++;
+            frame->coordination[frame->CylinderAtoms[2*j]]++;
+            frame->coordination[frame->CylinderAtoms[2*j+1]]++;
         }
         geo_clear_has_evaluated_flags();
     }
@@ -622,51 +622,51 @@ bool load_atom_color_from_file (int iw, char *fname)
 
     /* Rows for the first m atoms only, with m a factor of the number */
     /* of atoms: repeat them (not if atoms were given by index).      */
-    if ( (m > 0) && (np > m) && !indexed )
-        if ( ISFACTOR (m, np) )
+    if ( (m > 0) && (frame->np > m) && !indexed )
+        if ( ISFACTOR (m, frame->np) )
         { /* make a bold guess */
-            for (j=m; j<np; j++)
+            for (j=m; j<frame->np; j++)
             {
                 k = j % m;
-                AX_3D_AssignRGB (B->BALL[j], B->BALL[k].r,
-                                 B->BALL[k].g, B->BALL[k].b);
-                B->BALL[j].radius = B->BALL[k].radius;
+                AX_3D_AssignRGB (frame->B->BALL[j], frame->B->BALL[k].r,
+                                 frame->B->BALL[k].g, frame->B->BALL[k].b);
+                frame->B->BALL[j].radius = frame->B->BALL[k].radius;
             }
             if (n[iw].bond_mode == BOND_MODE_USER)
             {
-                len = C->n_cylinders;
+                len = frame->C->n_cylinders;
                 for (j=0; j<len; j++)
-                    if ( (CylinderAtoms[2*j]   >= m) ||
-                         (CylinderAtoms[2*j+1] >= m) ) goto outofbounds;
-                AX_3D_Cylinders_Realloc (C, len*(np/m));
+                    if ( (frame->CylinderAtoms[2*j]   >= m) ||
+                         (frame->CylinderAtoms[2*j+1] >= m) ) goto outofbounds;
+                AX_3D_Cylinders_Realloc (frame->C, len*(frame->np/m));
                 REALLOC(load_atom_color_from_file,
-                        CylinderAtoms, 2*len*(np/m), int);
-                for (j=len; j<C->n_cylinders; j++)
+                        frame->CylinderAtoms, 2*len*(frame->np/m), int);
+                for (j=len; j<frame->C->n_cylinders; j++)
                 {
-                    i = CylinderAtoms[2*(j%len)]   + (j/len)*m;
-                    k = CylinderAtoms[2*(j%len)+1] + (j/len)*m;
-                    CylinderAtoms[2*j]   = i;
-                    CylinderAtoms[2*j+1] = k;
-                    coordination[i]++;
-                    coordination[k]++;
-                    V3EQV ( B->BALL[i].x, C->CYLINDER[j].x0 );
-                    V3SUB ( &s[DIMENSION*k], &s[DIMENSION*i], ds );
+                    i = frame->CylinderAtoms[2*(j%len)]   + (j/len)*m;
+                    k = frame->CylinderAtoms[2*(j%len)+1] + (j/len)*m;
+                    frame->CylinderAtoms[2*j]   = i;
+                    frame->CylinderAtoms[2*j+1] = k;
+                    frame->coordination[i]++;
+                    frame->coordination[k]++;
+                    V3EQV ( frame->B->BALL[i].x, frame->C->CYLINDER[j].x0 );
+                    V3SUB ( &frame->s[DIMENSION*k], &frame->s[DIMENSION*i], ds );
                     V3IMAGE ( ds, DS );
-                    V3mM3 ( DS, H, C->CYLINDER[j].axis );
-                    AX_V3NORMALIZE ( C->CYLINDER[j].axis,
-                                     C->CYLINDER[j].axis[3] );
-                    c[0] = C->CYLINDER[j%len].r;
+                    V3mM3 ( DS, frame->H, frame->C->CYLINDER[j].axis );
+                    AX_V3NORMALIZE ( frame->C->CYLINDER[j].axis,
+                                     frame->C->CYLINDER[j].axis[3] );
+                    c[0] = frame->C->CYLINDER[j%len].r;
                     /* (negative when the original crosses the cell) */
-                    c[1] = fabs(C->CYLINDER[j%len].g);
-                    c[2] = C->CYLINDER[j%len].b;
-                    c[3] = fabs(C->CYLINDER[j%len].radius);
-                    AX_3D_AssignRGB( C->CYLINDER[j], c[0], c[1], c[2] );
+                    c[1] = fabs(frame->C->CYLINDER[j%len].g);
+                    c[2] = frame->C->CYLINDER[j%len].b;
+                    c[3] = fabs(frame->C->CYLINDER[j%len].radius);
+                    AX_3D_AssignRGB( frame->C->CYLINDER[j], c[0], c[1], c[2] );
                     if (V3NEED_IMAGE(ds))
                     {
-                        C->CYLINDER[j].g = -c[1];
-                        C->CYLINDER[j].radius = -c[3];
+                        frame->C->CYLINDER[j].g = -c[1];
+                        frame->C->CYLINDER[j].radius = -c[3];
                     }
-                    else C->CYLINDER[j].radius = c[3];
+                    else frame->C->CYLINDER[j].radius = c[3];
                 }
             }
         }
@@ -685,18 +685,18 @@ static bool user_bonds_refresh (void)
 {
     int i, j, k;
     AX_Float ds[3], DS[3];
-    for (k=0; k<C->n_cylinders; k++)
-        if ( OUW(CylinderAtoms[2*k],np) || OUW(CylinderAtoms[2*k+1],np) )
+    for (k=0; k<frame->C->n_cylinders; k++)
+        if ( OUW(frame->CylinderAtoms[2*k],frame->np) || OUW(frame->CylinderAtoms[2*k+1],frame->np) )
             return (FALSE);
-    for (k=0; k<C->n_cylinders; k++)
+    for (k=0; k<frame->C->n_cylinders; k++)
     {
-        i = CylinderAtoms[2*k];
-        j = CylinderAtoms[2*k+1];
-        V3EQV ( B->BALL[i].x, C->CYLINDER[k].x0 );
-        V3SUB ( &s[DIMENSION*j], &s[DIMENSION*i], ds );
+        i = frame->CylinderAtoms[2*k];
+        j = frame->CylinderAtoms[2*k+1];
+        V3EQV ( frame->B->BALL[i].x, frame->C->CYLINDER[k].x0 );
+        V3SUB ( &frame->s[DIMENSION*j], &frame->s[DIMENSION*i], ds );
         V3IMAGE ( ds, DS );
-        V3mM3 ( DS, H, C->CYLINDER[k].axis );
-        AX_V3NORMALIZE ( C->CYLINDER[k].axis, C->CYLINDER[k].axis[3] );
+        V3mM3 ( DS, frame->H, frame->C->CYLINDER[k].axis );
+        AX_V3NORMALIZE ( frame->C->CYLINDER[k].axis, frame->C->CYLINDER[k].axis[3] );
     }
     return (TRUE);
 } /* end user_bonds_refresh() */
@@ -707,7 +707,7 @@ void Config_to_3D_Bonds_after_load (int iw)
     char fname[MAX_FILENAME_SIZE], *p;
     if (USER_BONDS && !user_bonds_refresh())
     {
-        Free (CylinderAtoms);
+        Free (frame->CylinderAtoms);
         if (n[iw].bond_mode) n[iw].bond_mode = BOND_MODE_AUTO;
     }
     if (!USER_BONDS && !temporary_disable_bond)

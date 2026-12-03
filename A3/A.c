@@ -17,20 +17,10 @@
 #include "atomeyelib.h"
 #endif
 
-/* from libAtoms: */
-Aapp_Define_Config;
+/* the configuration on show: see Frame in A.h */
+static Frame frame_shown = {0};
+Frame *frame = &frame_shown;
 bool guess_to_be_PBC;
-AX_Float *S=NULL;
-double HI[3][3], volume, lengthscale, cm[3];
-Chemtab ct[1]={{0}};
-Tp *tp=NULL;
-Neighborlist N[1]={{0}};
-/* from libAX: */
-AX_3D_Balls B[1]={{0}}; /* invisibility flag of AX_3D_Balls: red < 0 */
-/* invisibility flag of AX_3D_Cylinders: radius<=0 */
-AX_3D_Cylinders C[1]={{0}};
-AX_3D_Lines arrows[1] = {{0}};
-int *CylinderAtoms=NULL;
 /* from this application */
 char fbasename[MAX_FILENAME_SIZE];
 char config_fname[MAX_FILENAME_SIZE];
@@ -138,19 +128,19 @@ void paint_scene (int iw)
         ( n[iw].bgcolor[0], n[iw].bgcolor[1], n[iw].bgcolor[2] );
     AX_bg (iw, bgcarrier);
     AX_clearzmap (iw);
-    AX_3D_Balls_Zdet (iw, B);
+    AX_3D_Balls_Zdet (iw, frame->B);
     /* the atoms go into the z-buffer first, so that the bonds behind */
     /* them can be told from it and left out early                    */
-    AX_3D_Balls_Zpaper (iw, B);
-    if (n[iw].bond_mode) AX_3D_Cylinders_Zdet (iw, C);
-    if (n[iw].bond_mode) AX_3D_Cylinders_Zpaper (iw, C);
-    AX_3D_Balls_ZBprint (iw, B);
-    if (n[iw].bond_mode) AX_3D_Cylinders_ZBprint (iw, C);
-    AX_3D_Balls_ZAprint (iw, B);
-    if (n[iw].bond_mode) AX_3D_Cylinders_ZAprint (iw, C);
+    AX_3D_Balls_Zpaper (iw, frame->B);
+    if (n[iw].bond_mode) AX_3D_Cylinders_Zdet (iw, frame->C);
+    if (n[iw].bond_mode) AX_3D_Cylinders_Zpaper (iw, frame->C);
+    AX_3D_Balls_ZBprint (iw, frame->B);
+    if (n[iw].bond_mode) AX_3D_Cylinders_ZBprint (iw, frame->C);
+    AX_3D_Balls_ZAprint (iw, frame->B);
+    if (n[iw].bond_mode) AX_3D_Cylinders_ZAprint (iw, frame->C);
     if (n[iw].wireframe_mode != WIREFRAME_MODE_NONE)
     {
-        M3EQV(H,HH);
+        M3EQV(frame->H,HH);
         cr = 1-n[iw].bgcolor[0];
         cg = 1-n[iw].bgcolor[1];
         cb = 1-n[iw].bgcolor[2];
@@ -206,8 +196,8 @@ void paint_scene (int iw)
         }
         AX_3D_Lines_Zprint(iw, L);
     }
-    if (n[iw].arrow_mode && arrows->n_lines != 0) {
-      AX_3D_Lines_Zprint(iw, arrows);
+    if (n[iw].arrow_mode && frame->arrows->n_lines != 0) {
+      AX_3D_Lines_Zprint(iw, frame->arrows);
     }
 #ifdef USE_P3D
     p3dp_zmap_reduce(iw);
@@ -344,7 +334,7 @@ bool treatevent (int iw)
                     return(observer_goto(iw));
                 case XK_w:
                     n[iw].anchor = -1;
-                    V3EQV(cm, n[iw].hook);
+                    V3EQV(frame->cm, n[iw].hook);
                     return(look_at_the_anchor(iw));
                 case XK_Escape:
                     if  ( (!ComputeLeastSquareStrain) ||
@@ -608,7 +598,7 @@ bool treatevent (int iw)
                     }
                     else if (AXCTRL(iw) && rcut_patching)
                     {
-                        M3rowthicknesses (H, thickness);
+                        M3rowthicknesses (frame->H, thickness);
                         for (i=0; i<DIMENSION; i++)
                             if (thickness[i] < 2 *
                                 (rcut_patch[rcut_patch_item].rcut +
@@ -787,7 +777,7 @@ bool treatevent (int iw)
                        DEFAULT_DBLECLICK_IN_MS) || AXCTRL(iw) ||
                       AXLOCK(iw) || AXMETA(iw) )
             {
-                i = AX_3D_Balls_Zgrab (iw, B, AX_win_x[iw], AX_win_y[iw]);
+                i = AX_3D_Balls_Zgrab (iw, frame->B, AX_win_x[iw], AX_win_y[iw]);
                 if (i >= 0)
                 {
                     atom_stack_insert (iw, i);
@@ -795,11 +785,11 @@ bool treatevent (int iw)
                     if (AXCTRL(iw) && AXSHFT(iw))
                     {
                         if (n[iw].color_mode == COLOR_MODE_NORMAL)
-                            return (normal_color_change(iw,tp[i],
+                            return (normal_color_change(iw,frame->tp[i],
                                                         AXPRESSBTN(iw)!=1));
                         else if (n[iw].color_mode == COLOR_MODE_COORD)
                             return(change_coordination_color
-                                   (iw,coordination[i],AXPRESSBTN(iw)!=1));
+                                   (iw,frame->coordination[i],AXPRESSBTN(iw)!=1));
                     }
                     else if ( AXLOCK(iw) || AXMETA(iw) )
                         return(atom_color_change(iw,i,AXPRESSBTN(iw)!=1));
@@ -813,7 +803,7 @@ bool treatevent (int iw)
                 else if (n[iw].bond_mode)
                 {
                     i = AX_3D_Cylinders_Zgrab
-                        (iw, C, AX_win_x[iw], AX_win_y[iw]);
+                        (iw, frame->C, AX_win_x[iw], AX_win_y[iw]);
                     if (i >= 0)
                     {
                         if ( AXLOCK(iw) || AXMETA(iw) )
@@ -880,17 +870,17 @@ bool treatevent (int iw)
 void first_viewpoint (int iw)
 {
     double tmp[3];
-    tmp[0] = 0.5 * (MAX(fabs(H[0][0]), fabs(H[1][0])) + fabs(H[2][0]));
-    tmp[1] = 0.5 * (MAX(fabs(H[0][1]), fabs(H[1][1])) + fabs(H[2][1]));
+    tmp[0] = 0.5 * (MAX(fabs(frame->H[0][0]), fabs(frame->H[1][0])) + fabs(frame->H[2][0]));
+    tmp[1] = 0.5 * (MAX(fabs(frame->H[0][1]), fabs(frame->H[1][1])) + fabs(frame->H[2][1]));
     tmp[2] = MAX(tmp[0], tmp[1]) /
         TAN(AX_3D_DEF_VIEW_ANGLE_IN_DEGREE*INITIAL_VIEW_RATIO/2.);
-    V3EQV(cm, AX_3D[iw].x);
+    V3EQV(frame->cm, AX_3D[iw].x);
     AX_3D[iw].x[2] = -tmp[2] +
-        ((H[0][2] < 0)?1:0) * H[0][2] +
-        ((H[1][2] < 0)?1:0) * H[1][2] +
-        ((H[2][2] < 0)?1:0) * H[2][2];
+        ((frame->H[0][2] < 0)?1:0) * frame->H[0][2] +
+        ((frame->H[1][2] < 0)?1:0) * frame->H[1][2] +
+        ((frame->H[2][2] < 0)?1:0) * frame->H[2][2];
     look_at_the_anchor(iw);
-    if (np < 256) perspective_to_parallel(iw);
+    if (frame->np < 256) perspective_to_parallel(iw);
     return;
 } /* end first_viewpoint() */
 
@@ -900,7 +890,7 @@ void first_viewpoint (int iw)
 void first_view_again (int iw)
 {
     n[iw].anchor = -1;
-    V3EQV (cm, n[iw].hook);
+    V3EQV (frame->cm, n[iw].hook);
     n[iw].xtal_mode = guess_to_be_PBC;
     V3ZERO (n[iw].xtal_origin);
     if (n[iw].parallel_projection)
@@ -945,7 +935,7 @@ void thread_start (void *icopy)
         n[iw].last_button_press_time = -HUGE_INT;
         n[iw].anchor = -1;
         for (i=0; i<ATOM_STACK_SIZE; i++) n[iw].atom_stack[i] = -1;
-        V3EQV (cm, n[iw].hook);
+        V3EQV (frame->cm, n[iw].hook);
         n[iw].suppress_printout = FALSE;
         n[iw].delta = gearbox[0];
         n[iw].mgs_radius = DEFAULT_MGS_RATIO *
@@ -1209,8 +1199,8 @@ int main (int argc, char *argv[])
 #endif
     /* more functionalities than you may need */
     guess_to_be_PBC = TRUE;
-    M3InV (H, HI, volume);
-    lengthscale = cbrt(volume);
+    M3InV (frame->H, frame->HI, frame->volume);
+    frame->lengthscale = cbrt(frame->volume);
 #ifdef USE_CUI
     config_build (i, cui_small_cell_err_handler, stdout, TRUE,
                   (cui_enabled && !IS_MANAGER) ? NULL : stdout, &timing[2]);

@@ -22,28 +22,28 @@ void start_rcut_patch (int iw)
     }
     if (rcut_patch_pairname[0] == EOS)
     { /* popularity contest */
-        CALLOC (start_rcut_patch, count, SQUARE(ct->t), int);
-        for (i=0; i<np; i++)
-            for (j=N->idx[i]; j<N->idx[i+1]; j++)
-                count[ct->t*((int)tp[i])+((int)tp[N->list[j]])]++;
-        for (i=0; i<ct->t; i++)
-            for (j=i+1; j<ct->t; j++)
-                count[ct->t*i+j] = count[ct->t*j+i] =
-                    count[ct->t*i+j] + count[ct->t*j+i];
-        for (i=j=k=0; i<SQUARE(ct->t); i++)
+        CALLOC (start_rcut_patch, count, SQUARE(frame->ct->t), int);
+        for (i=0; i<frame->np; i++)
+            for (j=frame->N->idx[i]; j<frame->N->idx[i+1]; j++)
+                count[frame->ct->t*((int)frame->tp[i])+((int)frame->tp[frame->N->list[j]])]++;
+        for (i=0; i<frame->ct->t; i++)
+            for (j=i+1; j<frame->ct->t; j++)
+                count[frame->ct->t*i+j] = count[frame->ct->t*j+i] =
+                    count[frame->ct->t*i+j] + count[frame->ct->t*j+i];
+        for (i=j=k=0; i<SQUARE(frame->ct->t); i++)
             if (count[i] > j)
             {
                 j = count[i];
                 k = i;
             }
         free (count);
-        i = k / ct->t;
-        j = k % ct->t;
+        i = k / frame->ct->t;
+        j = k % frame->ct->t;
         sprintf (rcut_patch_pairname, "%s %s",
-                 COMPACT_SYMBOL(ATOM_SYMBOL(ct->Z[i])),
-                 COMPACT_SYMBOL(ATOM_SYMBOL(ct->Z[j])));
+                 COMPACT_SYMBOL(ATOM_SYMBOL(frame->ct->Z[i])),
+                 COMPACT_SYMBOL(ATOM_SYMBOL(frame->ct->Z[j])));
     }
-    if (ct->t > 1)
+    if (frame->ct->t > 1)
     {
         xterm_get_focus(iw); clear_stdin_buffer();
         printf("\nStart patching neighbor distance cutoff between (%s): ",
@@ -62,7 +62,7 @@ void start_rcut_patch (int iw)
     }
     else
     {
-        patch_Zi = patch_Zj = ct->Z[0];
+        patch_Zi = patch_Zj = frame->ct->Z[0];
         printf("\nStart patching neighbor distance cutoff between %s %s:\n",
                COMPACT_SYMBOL(ATOM_SYMBOL(patch_Zi)),
                COMPACT_SYMBOL(ATOM_SYMBOL(patch_Zj)));
@@ -104,24 +104,24 @@ void start_rcut_patch (int iw)
 bool apply_rcut_patch (int iw)
 {
     int i, j, k, rcut_patched = 0;
-    for (i=0; i<ct->t; i++)
-        for (j=i; j<ct->t; j++)
+    for (i=0; i<frame->ct->t; i++)
+        for (j=i; j<frame->ct->t; j++)
             for (k=0; k<rcut_patch_top; k++)
-                if ( ( ( (rcut_patch[k].Zi == ct->Z[i]) &&
-                         (rcut_patch[k].Zj == ct->Z[j]) ) ||
-                       ( (rcut_patch[k].Zi == ct->Z[j]) &&
-                         (rcut_patch[k].Zj == ct->Z[i]) ) ) &&
-                     ( NEIGHBOR_TABLE(N->rcut,ct,i,j) !=
+                if ( ( ( (rcut_patch[k].Zi == frame->ct->Z[i]) &&
+                         (rcut_patch[k].Zj == frame->ct->Z[j]) ) ||
+                       ( (rcut_patch[k].Zi == frame->ct->Z[j]) &&
+                         (rcut_patch[k].Zj == frame->ct->Z[i]) ) ) &&
+                     ( NEIGHBOR_TABLE(frame->N->rcut,frame->ct,i,j) !=
                        rcut_patch[k].rcut ) )
                 {
                     rcut_patched = 1;
-                    NEIGHBOR_TABLE(N->rcut,ct,i,j) =
-                        NEIGHBOR_TABLE(N->rcut,ct,j,i) =
+                    NEIGHBOR_TABLE(frame->N->rcut,frame->ct,i,j) =
+                        NEIGHBOR_TABLE(frame->N->rcut,frame->ct,j,i) =
                         rcut_patch[k].rcut;
                 }
     if (rcut_patched)
     {
-        Neighborlist_Recreate (Config_Aapp_to_Alib, NULL, ct, &tp, N);
+        Neighborlist_Recreate (Config_Aapp_to_Alib, NULL, frame->ct, &frame->tp, frame->N);
         geo_clear_has_evaluated_flags();
         evaluate_geo_measures();
         if ((n[iw].xtal_mode) && (n[iw].color_mode == COLOR_MODE_COORD))
@@ -150,7 +150,7 @@ void finish_rcut_patch (int iw)
 {
     printf ("RCUT(%s) = %g.\n\n",
             rcut_patch_pairname, rcut_patch[rcut_patch_item].rcut);
-    Sfpr(stdout, "rlist = %M (reduced)\n ", N->rcut, ct->t,ct->t);
+    Sfpr(stdout, "rlist = %M (reduced)\n ", frame->N->rcut, frame->ct->t,frame->ct->t);
     print_coordination_histogram(); cr();
     rcut_patching = 0;
     return;

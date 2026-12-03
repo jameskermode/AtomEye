@@ -1299,9 +1299,9 @@ static bool proc_scratch_coloring(int iw, char *instr, char **outstr)
     }
 #endif
     *outstr = NULL;
-    if (np != scratch_np) {
+    if (frame->np != scratch_np) {
         sprintf(buf,"scratch_color: current np=%d not equals to that of\n"
-                    "old scratch=%d, Please rescratch.", np, scratch_np);
+                    "old scratch=%d, Please rescratch.", frame->np, scratch_np);
         *outstr = buf;
         return FALSE;
     }
@@ -1309,8 +1309,8 @@ static bool proc_scratch_coloring(int iw, char *instr, char **outstr)
     AXSetName(iw);
     XStoreName(AX_display[iw],xterm_win,AX_title[iw]);
     XSetIconName(AX_display[iw],xterm_win,AX_title[iw]);
-    for (i=0; i<np; i++)
-        AX_3D_AssignRGB(B->BALL[i],scratch_r[i],scratch_g[i],scratch_b[i]);
+    for (i=0; i<frame->np; i++)
+        AX_3D_AssignRGB(frame->B->BALL[i],scratch_r[i],scratch_g[i],scratch_b[i]);
     n[iw].color_mode = COLOR_MODE_SCRATCH;
     if (n[iw].bond_mode) {
         bond_xtal_origin_update(iw);
@@ -1349,17 +1349,17 @@ static bool proc_reset_scratch(int iw, char *instr, char **outstr)
     else
         scratch_n[0] = scratch_n[1] = scratch_n[2] = 2;
 
-    REALLOC(rescratch, scratch_r, np, AX_Float);
-    REALLOC(rescratch, scratch_g, np, AX_Float);
-    REALLOC(rescratch, scratch_b, np, AX_Float);
-    scratch_np = np;
+    REALLOC(rescratch, scratch_r, frame->np, AX_Float);
+    REALLOC(rescratch, scratch_g, frame->np, AX_Float);
+    REALLOC(rescratch, scratch_b, frame->np, AX_Float);
+    scratch_np = frame->np;
     if (scratch_n[0] < 1) scratch_n[0] = 2;
     if (scratch_n[1] < 1) scratch_n[1] = 2;
     if (scratch_n[2] < 1) scratch_n[2] = 2;
-    V3mM3 (n[iw].xtal_origin, HI, ds);
+    V3mM3 (n[iw].xtal_origin, frame->HI, ds);
     V3TRIM (ds, ds);
-    for (i=0; i<np; i++) {
-        V3SUB ( &(s[DIMENSION*i]), ds, new_s );
+    for (i=0; i<frame->np; i++) {
+        V3SUB ( &(frame->s[DIMENSION*i]), ds, new_s );
         V3TriM ( new_s );
         j = INT(new_s[0] * scratch_n[0]) +
             INT(new_s[1] * scratch_n[1]) +
@@ -1559,8 +1559,8 @@ static bool proc_advance(int iw, char *instr, char **outstr)
 #ifdef USE_P3D
         if (p3dp_enabled) return FALSE;
 #endif
-        V3SUB (AX_3D[iw].x, B->BALL[n[iw].anchor].x, tmp);
-        V3ADDMUL (B->BALL[n[iw].anchor].x, delta, tmp, AX_3D[iw].x);
+        V3SUB (AX_3D[iw].x, frame->B->BALL[n[iw].anchor].x, tmp);
+        V3ADDMUL (frame->B->BALL[n[iw].anchor].x, delta, tmp, AX_3D[iw].x);
     }
     else {
         V3SUB (AX_3D[iw].x, n[iw].hook, tmp);
@@ -1778,9 +1778,9 @@ static bool proc_draw_arrows(int iw, char *instr, char **outstr)
   
     if (instr && strcmp(instr, "off") == 0) {
       n[iw].arrow_mode = FALSE;
-      AX_3D_Lines_Free(arrows);
-      arrows[0].n_lines = 0;
-      arrows[0].LINE = NULL;
+      AX_3D_Lines_Free(frame->arrows);
+      frame->arrows[0].n_lines = 0;
+      frame->arrows[0].LINE = NULL;
       *outstr = NULL;
       return TRUE;
     }
@@ -1902,10 +1902,10 @@ bool proc_change_atom_color(int iw, char *instr, char **outstr)
 #ifdef USE_P3D
     if (!p3dp_enabled || p3dp_rank_grab == p3d_rank(p3dp_cell)) {
 #endif
-    c[0] = B->BALL[i].r;
-    c[1] = B->BALL[i].g;
-    c[2] = B->BALL[i].b;
-    c[3] = B->BALL[i].radius / n[iw].atom_r_ratio;
+    c[0] = frame->B->BALL[i].r;
+    c[1] = frame->B->BALL[i].g;
+    c[2] = frame->B->BALL[i].b;
+    c[3] = frame->B->BALL[i].radius / n[iw].atom_r_ratio;
 #ifdef USE_P3D
     }
     if (p3dp_enabled)
@@ -1928,7 +1928,7 @@ bool proc_change_atom_color(int iw, char *instr, char **outstr)
         else
 #endif
         sprintf(question, "\nChange color [radius] of atom-%d (\"%s\")",
-                i, COMPACT_SYMBOL(Symbol(symbol,i)));
+                i, COMPACT_SYMBOL(Symbol(frame->symbol,i)));
         sprintf(buf, "%.3f %.3f %.3f [%.3f]", c[0], c[1], c[2], c[3]);
         instr = cui_stripspace(gui_readline_gets(iw, question, buf));
     }
@@ -1938,19 +1938,19 @@ bool proc_change_atom_color(int iw, char *instr, char **outstr)
     items = sscanf(instr, "%lf %lf %lf %lf", c, c+1, c+2, c+3);
     if (c[0] < 0 || c[1] < 0 || c[2] < 0) {
         c[0] = c[1] = c[2] = -1;
-        c[3] = B->BALL[i].radius / n[iw].atom_r_ratio;
+        c[3] = frame->B->BALL[i].radius / n[iw].atom_r_ratio;
     }
     else if (items == 1) {
         c[3] = c[0];
-        c[0] = B->BALL[i].r;
+        c[0] = frame->B->BALL[i].r;
     }
     else {
         if (c[0]>1) c[0]/=255;
         if (c[1]>1) c[1]/=255;
         if (c[2]>1) c[2]/=255;
     }
-    AX_3D_AssignRGB(B->BALL[i], c[0],c[1],c[2]);
-    B->BALL[i].radius = c[3] * n[iw].atom_r_ratio;
+    AX_3D_AssignRGB(frame->B->BALL[i], c[0],c[1],c[2]);
+    frame->B->BALL[i].radius = c[3] * n[iw].atom_r_ratio;
 #ifdef USE_P3D
     }
 #endif
@@ -1975,10 +1975,10 @@ bool proc_change_bond_color(int iw, char *instr, char **outstr)
 #ifdef USE_P3D
     if (!p3dp_enabled || p3dp_rank_grab == p3d_rank(p3dp_cell)) {
 #endif
-    c[0] = C->CYLINDER[i].r;
-    c[1] = C->CYLINDER[i].g;
-    c[2] = C->CYLINDER[i].b;
-    c[3] = C->CYLINDER[i].radius;
+    c[0] = frame->C->CYLINDER[i].r;
+    c[1] = frame->C->CYLINDER[i].g;
+    c[2] = frame->C->CYLINDER[i].b;
+    c[3] = frame->C->CYLINDER[i].radius;
 #ifdef USE_P3D
     }
     if (p3dp_enabled)
@@ -2009,17 +2009,17 @@ bool proc_change_bond_color(int iw, char *instr, char **outstr)
     }
     else if (items == 1) {
         c[3] = c[0];
-        c[0] = C->CYLINDER[i].r;
+        c[0] = frame->C->CYLINDER[i].r;
     }
     else {
         if (c[0]>1) c[0]/=255;
         if (c[1]>1) c[1]/=255;
         if (c[2]>1) c[2]/=255;
     }
-    C->CYLINDER[i].r = c[0];
-    C->CYLINDER[i].g = c[1];
-    C->CYLINDER[i].b = c[2];
-    C->CYLINDER[i].radius = c[3];
+    frame->C->CYLINDER[i].r = c[0];
+    frame->C->CYLINDER[i].g = c[1];
+    frame->C->CYLINDER[i].b = c[2];
+    frame->C->CYLINDER[i].radius = c[3];
 #ifdef USE_P3D
     }
 #endif
@@ -2052,17 +2052,17 @@ bool proc_change_normal_color(int iw, char *instr, char **outstr)
     instr = buf;
 
     *outstr = NULL;
-    for (t = 0; t < ct->t; t++)
-        if (ct->Z[t] == z) break;
-    if (t == ct->t) {
+    for (t = 0; t < frame->ct->t; t++)
+        if (frame->ct->Z[t] == z) break;
+    if (t == frame->ct->t) {
         t = -1;
         c[0] = c[1] = c[2] = c[3] = 0;
     }
     else {
-        c[0] = ATOM_Color_R(ct->Z[t]);
-        c[1] = ATOM_Color_G(ct->Z[t]);
-        c[2] = ATOM_Color_B(ct->Z[t]);
-        c[3] = ATOM_Radius(ct->Z[t]);
+        c[0] = ATOM_Color_R(frame->ct->Z[t]);
+        c[1] = ATOM_Color_G(frame->ct->Z[t]);
+        c[2] = ATOM_Color_B(frame->ct->Z[t]);
+        c[3] = ATOM_Radius(frame->ct->Z[t]);
     }
     if (strcmp(instr, CUI_ARG_REQUIRED) == 0) {
         if (!rgb_url_printed) {
@@ -2081,21 +2081,21 @@ bool proc_change_normal_color(int iw, char *instr, char **outstr)
     if (t >= 0) {
         if (c[0] < 0 || c[1] < 0 || c[2] < 0) {
             c[0] = c[1] = c[2] = -1;
-            c[3] = ATOM_Radius(ct->Z[t]);
+            c[3] = ATOM_Radius(frame->ct->Z[t]);
         }
         else if (items == 1) {
             c[3] = c[0];
-            c[0] = ATOM_Color_R(ct->Z[t]);
+            c[0] = ATOM_Color_R(frame->ct->Z[t]);
         }
         else {
             if (c[0]>1) c[0]/=255;
             if (c[1]>1) c[1]/=255;
             if (c[2]>1) c[2]/=255;
         }
-        ATOM_Color_R(ct->Z[t]) = c[0];
-        ATOM_Color_G(ct->Z[t]) = c[1];
-        ATOM_Color_B(ct->Z[t]) = c[2];
-        ATOM_Radius(ct->Z[t])  = c[3];
+        ATOM_Color_R(frame->ct->Z[t]) = c[0];
+        ATOM_Color_G(frame->ct->Z[t]) = c[1];
+        ATOM_Color_B(frame->ct->Z[t]) = c[2];
+        ATOM_Radius(frame->ct->Z[t])  = c[3];
     }
     return assign_normal_color(iw);
 }
@@ -2407,10 +2407,10 @@ static bool proc_rcut_patch(int iw, char *instr, char **outstr)
             }
         }
         if (rcut_patch_pairname[0] == EOS) { /* popularity contest */
-            CALLOC (start_rcut_patch, count, SQUARE(ct->t), int);
-            for (i=0; i<np; i++)
-                for (j=N->idx[i]; j<N->idx[i+1]; j++)
-                    count[ct->t*((int)tp[i])+((int)tp[N->list[j]])]++;
+            CALLOC (start_rcut_patch, count, SQUARE(frame->ct->t), int);
+            for (i=0; i<frame->np; i++)
+                for (j=frame->N->idx[i]; j<frame->N->idx[i+1]; j++)
+                    count[frame->ct->t*((int)frame->tp[i])+((int)frame->tp[frame->N->list[j]])]++;
 #ifdef USE_P3D
             if (p3dp_enabled) {
                 int *c_l;
@@ -2421,24 +2421,24 @@ static bool proc_rcut_patch(int iw, char *instr, char **outstr)
                 free(c_l);
             }
 #endif
-            for (i=0; i<ct->t; i++)
-                for (j=i+1; j<ct->t; j++)
-                    count[ct->t*i+j] = count[ct->t*j+i] =
-                        count[ct->t*i+j] + count[ct->t*j+i];
-            for (i=j=k=0; i<SQUARE(ct->t); i++)
+            for (i=0; i<frame->ct->t; i++)
+                for (j=i+1; j<frame->ct->t; j++)
+                    count[frame->ct->t*i+j] = count[frame->ct->t*j+i] =
+                        count[frame->ct->t*i+j] + count[frame->ct->t*j+i];
+            for (i=j=k=0; i<SQUARE(frame->ct->t); i++)
                 if (count[i] > j)
                 {
                     j = count[i];
                     k = i;
                 }
             free (count);
-            i = k / ct->t;
-            j = k % ct->t;
+            i = k / frame->ct->t;
+            j = k % frame->ct->t;
             sprintf (rcut_patch_pairname, "%s %s",
-                     COMPACT_SYMBOL(ATOM_SYMBOL(ct->Z[i])),
-                     COMPACT_SYMBOL(ATOM_SYMBOL(ct->Z[j])));
+                     COMPACT_SYMBOL(ATOM_SYMBOL(frame->ct->Z[i])),
+                     COMPACT_SYMBOL(ATOM_SYMBOL(frame->ct->Z[j])));
         }
-        if (ct->t > 1) {
+        if (frame->ct->t > 1) {
             if (strcmp(buf, "start") == 0)
                 strncpy(buf,strstr(instr,"start") +strlen("start"),sizeof(buf));
             else
@@ -2458,7 +2458,7 @@ static bool proc_rcut_patch(int iw, char *instr, char **outstr)
             patch_Zj = search_atom_by_symbol(inj);
         }
         else {
-            patch_Zi = patch_Zj = ct->Z[0];
+            patch_Zi = patch_Zj = frame->ct->Z[0];
             if (AX_display[iw])
                 printf("\n"
                     "Start patching neighbor distance cutoff between %s %s:\n",
@@ -2504,7 +2504,7 @@ finish:
             if (AX_display[iw]) {
                 printf ("RCUT(%s) = %g.\n\n",
                     rcut_patch_pairname, rcut_patch[rcut_patch_item].rcut);
-                Sfpr(stdout, "rlist = %M (reduced)\n ", N->rcut, ct->t,ct->t);
+                Sfpr(stdout, "rlist = %M (reduced)\n ", frame->N->rcut, frame->ct->t,frame->ct->t);
             print_coordination_histogram(); cr();
             }
             rcut_patching = 0;
@@ -2537,7 +2537,7 @@ finish:
         else if (c > 0) {
             int i;
             double thickness[DIMENSION];
-            M3rowthicknesses(H, thickness);
+            M3rowthicknesses(frame->H, thickness);
             for (i = 0; i < DIMENSION; i++) {
                 if (thickness[i] < 2 * rcut) {
                     sprintf(buf, "losing r<rcut images may happen "
@@ -2598,7 +2598,7 @@ static bool new_plane(int iw, char *instr, char **outstr, int number)
 
     if ( V3EQZERO(n[iw].fp[number].dx_input) )
         V3ASSIGN(1,1,1,n[iw].fp[number].dx_input);
-    V3mM3 (n[iw].hook, HI, n[iw].fp[number].s0);
+    V3mM3 (n[iw].hook, frame->HI, n[iw].fp[number].s0);
 
     if (n[iw].atom_stack[0]>=0&&n[iw].atom_stack[1]>=0&&n[iw].atom_stack[2]>=0){
 #if USE_P3D
@@ -2630,15 +2630,15 @@ static bool new_plane(int iw, char *instr, char **outstr, int number)
             if (n[iw].atom_stack[0] == n[iw].atom_stack[1]) {
                 atom_pair (n[iw].atom_stack[0], n[iw].atom_stack[2],
                            n[iw].fp[number].dx_input);
-                V3ADDMULMUL (0.5, &s[DIMENSION*n[iw].atom_stack[0]],
-                             0.5, &s[DIMENSION*n[iw].atom_stack[2]],
+                V3ADDMULMUL (0.5, &frame->s[DIMENSION*n[iw].atom_stack[0]],
+                             0.5, &frame->s[DIMENSION*n[iw].atom_stack[2]],
                              n[iw].fp[number].s0);
             }
             else if (n[iw].atom_stack[1] != n[iw].atom_stack[2]){
                 atom_triplet (n[iw].atom_stack[0], n[iw].atom_stack[1],
                               n[iw].atom_stack[2], dxkj, dxij);
                 V3CROSS (dxkj, dxij, n[iw].fp[number].dx_input);
-                V3EQV (&s[DIMENSION*n[iw].atom_stack[0]], n[iw].fp[number].s0);
+                V3EQV (&frame->s[DIMENSION*n[iw].atom_stack[0]], n[iw].fp[number].s0);
             }
         }
 #if USE_P3D
@@ -2662,7 +2662,7 @@ static bool new_plane(int iw, char *instr, char **outstr, int number)
         V3EQV( AX_3D[iw].fp[number].dx, n[iw].fp[number].dx_input );
         V3normalize (AX_3D[iw].fp[number].dx);
         AX_3D[iw].fp[number].d0 =
-            V3ADOT(n[iw].fp[number].s0, H, AX_3D[iw].fp[number].dx, tmp);
+            V3ADOT(n[iw].fp[number].s0, frame->H, AX_3D[iw].fp[number].dx, tmp);
         *outstr = NULL;
         return TRUE;
 
@@ -2689,7 +2689,7 @@ static bool proc_cutting_plane(int iw, char *instr, char **outstr)
         *outstr = NULL;
 
     if (n[iw].anchor >= 0)
-        V3EQV(B->BALL[n[iw].anchor].x, n[iw].hook);
+        V3EQV(frame->B->BALL[n[iw].anchor].x, n[iw].hook);
 
     if (V3EQZERO(AX_3D[iw].fp[number].dx)) {
     /* not active but will be activated and focused */
@@ -2710,7 +2710,7 @@ static bool proc_cutting_plane(int iw, char *instr, char **outstr)
             double tmp[3];
             V3EQV( n[iw].fp[number].dx_cache, AX_3D[iw].fp[number].dx );
             AX_3D[iw].fp[number].d0 =
-                V3ADOT(n[iw].fp[number].s0, H, AX_3D[iw].fp[number].dx,
+                V3ADOT(n[iw].fp[number].s0, frame->H, AX_3D[iw].fp[number].dx,
                        tmp);
             return TRUE;
         }
@@ -2752,7 +2752,7 @@ static bool proc_shift_cutting_plane_to_anchor(int iw,char *instr,char **outstr)
         *outstr = NULL;
 
     if (n[iw].anchor >= 0)
-        V3EQV(B->BALL[n[iw].anchor].x, n[iw].hook);
+        V3EQV(frame->B->BALL[n[iw].anchor].x, n[iw].hook);
 
     if (V3EQZERO(AX_3D[iw].fp[number].dx)) {
     /* not active but will be activated and focused */
@@ -2761,26 +2761,26 @@ static bool proc_shift_cutting_plane_to_anchor(int iw,char *instr,char **outstr)
             return FALSE;
         }
         else { /* there is cached plane normal */
-            V3mM3 (n[iw].hook, HI, n[iw].fp[number].s0);
+            V3mM3 (n[iw].hook, frame->HI, n[iw].fp[number].s0);
             V3EQV( n[iw].fp[number].dx_cache, AX_3D[iw].fp[number].dx );
             AX_3D[iw].fp[number].d0 =
-                V3ADOT(n[iw].fp[number].s0, H, AX_3D[iw].fp[number].dx, tmp);
+                V3ADOT(n[iw].fp[number].s0, frame->H, AX_3D[iw].fp[number].dx, tmp);
             return TRUE;
         }
     }
     else if (n[iw].just_activated_fp != number) {
     /* activated but not the focus */
         n[iw].just_activated_fp = number;
-        V3mM3 (n[iw].hook, HI, n[iw].fp[number].s0);
+        V3mM3 (n[iw].hook, frame->HI, n[iw].fp[number].s0);
         AX_3D[iw].fp[number].d0 =
-            V3ADOT(n[iw].fp[number].s0, H, AX_3D[iw].fp[number].dx, tmp);
+            V3ADOT(n[iw].fp[number].s0, frame->H, AX_3D[iw].fp[number].dx, tmp);
         return TRUE;
     }
     else {
     /* activated and is the focus */
-        V3mM3 (n[iw].hook, HI, n[iw].fp[number].s0);
+        V3mM3 (n[iw].hook, frame->HI, n[iw].fp[number].s0);
         AX_3D[iw].fp[number].d0 =
-            V3ADOT(n[iw].fp[number].s0, H, AX_3D[iw].fp[number].dx, tmp);
+            V3ADOT(n[iw].fp[number].s0, frame->H, AX_3D[iw].fp[number].dx, tmp);
         return TRUE;
     }
     return FALSE;
@@ -2799,7 +2799,7 @@ static bool proc_delete_cutting_plane(int iw, char *instr, char **outstr)
         *outstr = NULL;
 
     if (n[iw].anchor >= 0)
-        V3EQV(B->BALL[n[iw].anchor].x, n[iw].hook);
+        V3EQV(frame->B->BALL[n[iw].anchor].x, n[iw].hook);
 
     if (V3EQZERO(AX_3D[iw].fp[number].dx)) {
     /* not active but will be activated and focused */
@@ -3034,11 +3034,11 @@ static bool proc_load_config(int iw, char *instr, char **outstr)
     strcpy(oldfname, config_fname);
     if (n[iw].anchor >= 0) {
         /* the new configuration may not even have the atom */
-        V3EQV (B->BALL[n[iw].anchor].x, n[iw].hook);
+        V3EQV (frame->B->BALL[n[iw].anchor].x, n[iw].hook);
         n[iw].anchor = -1;
     }
     /* hook_s[] is what is kept invariant */
-    V3mM3 (n[iw].hook, HI, hook_s);
+    V3mM3 (n[iw].hook, frame->HI, hook_s);
 
     strncpy(fname, instr, sizeof(fname));
     fname[sizeof(fname)-1] = 0;
@@ -3072,8 +3072,8 @@ static bool proc_load_config(int iw, char *instr, char **outstr)
     if (AX_display[iw]) printf("\n");
 #endif
 
-    old_np = np;
-    CLONE(symbol, SYMBOL_SIZE*np, char, old_symbol);
+    old_np = frame->np;
+    CLONE(frame->symbol, SYMBOL_SIZE*frame->np, char, old_symbol);
     i = CONFIG_LOAD(config_fname, Config_Aapp_to_Alib);
 
 #ifndef ATOMEYE_LIB
@@ -3081,7 +3081,7 @@ static bool proc_load_config(int iw, char *instr, char **outstr)
 #else
     config_build (i, n[iw].small_cell_err_handler, NULL, TRUE, stdout, NULL);
 #endif
-    V3mM3 (hook_s, H, tmp);
+    V3mM3 (hook_s, frame->H, tmp);
     V3SUB (tmp, n[iw].hook, dx);
     V3EQV (tmp, n[iw].hook);
     V3AdD (dx, AX_3D[iw].x);
@@ -3100,13 +3100,13 @@ static bool proc_load_config(int iw, char *instr, char **outstr)
         else LeastSquareStrain_Append();
     }
 
-    incompatible_config = (np != old_np) ||
-        memcmp(symbol, old_symbol, SYMBOL_SIZE*MIN(np,old_np));
+    incompatible_config = (frame->np != old_np) ||
+        memcmp(frame->symbol, old_symbol, SYMBOL_SIZE*MIN(frame->np,old_np));
     Free(old_symbol);
 
     if (incompatible_config)
         Config_to_3D_Balls (n[iw].atom_r_ratio);
-    else for (i=0; i<np; i++) V3mM3 ( &(s[DIMENSION*i]), H, B->BALL[i].x );
+    else for (i=0; i<frame->np; i++) V3mM3 ( &(frame->s[DIMENSION*i]), frame->H, frame->B->BALL[i].x );
 
     /* started without a configuration: this is the first */
     if (!strcmp(oldfname, "/dev/null")) first_view_again (iw);
@@ -3546,10 +3546,10 @@ static bool proc_load_aux(int iw, char *instr, char **outstr)
         CONFIG_num_auxiliary = CONFIG_MAX_AUXILIARY;
         for (k=0; k<CONFIG_num_auxiliary; k++)
             REALLOC (load_auxiliary_from_file,
-                     CONFIG_auxiliary[k], np, double);
+                     CONFIG_auxiliary[k], frame->np, double);
         for (m=0; ; m++)
             if (fgets(buf,sizeof(buf),fp)) {
-                if (m >= np) {
+                if (m >= frame->np) {
                     sprintf(buf, "** %s has more rows than atoms **", fname);
                     *outstr = buf;
                     goto safe_exit;
@@ -3604,7 +3604,7 @@ static bool proc_load_aux(int iw, char *instr, char **outstr)
                     }
                 }
             }
-            else if (m < np) {
+            else if (m < frame->np) {
                 sprintf(buf, "** premature ending of %s **", fname);
                 *outstr = buf;
                 goto safe_exit;
@@ -3618,7 +3618,7 @@ static bool proc_load_aux(int iw, char *instr, char **outstr)
     }
     for (i=0; i<CONFIG_num_auxiliary; i++) {
         CalculateSimpleStatistics
-            (np, CHARP(CONFIG_auxiliary[i]), sizeof(double),
+            (frame->np, CHARP(CONFIG_auxiliary[i]), sizeof(double),
              IOVAL_DOUBLE, &ss);
         n[iw].auxiliary_threshold[i][0] = ss.min;
         n[iw].auxiliary_threshold[i][1] = ss.max;
@@ -3644,7 +3644,7 @@ static bool proc_look_at_the_anchor(int iw, char *instr, char **outstr)
         }
         else if (strcmp(buf, "reset") == 0) {
             n[iw].anchor = -1;
-            V3EQV(cm, n[iw].hook);
+            V3EQV(frame->cm, n[iw].hook);
         }
     }
     return look_at_the_anchor(iw);
@@ -3655,7 +3655,7 @@ static bool proc_observer_goto(int iw, char *instr, char **outstr)
 {
     double s[3];
 
-    V3mM3 (AX_3D[iw].x, HI, s);
+    V3mM3 (AX_3D[iw].x, frame->HI, s);
     *outstr = cui_show_syntax;
     if (!instr)
         return FALSE;
@@ -3666,7 +3666,7 @@ static bool proc_observer_goto(int iw, char *instr, char **outstr)
     }
 
     sscanf(instr, "%lf %lf %lf", s, s+1, s+2);
-    V3mM3 (s, H, AX_3D[iw].x);
+    V3mM3 (s, frame->H, AX_3D[iw].x);
 
     *outstr = NULL;
     return TRUE;
@@ -3681,7 +3681,7 @@ static bool proc_xtal_origin_goto(int iw, char *instr, char **outstr)
         return FALSE;
     }
 
-    V3mM3(AX_3D[iw].x, HI, old_s);
+    V3mM3(AX_3D[iw].x, frame->HI, old_s);
     *outstr = cui_show_syntax;
     if (!instr || !*instr)
         return FALSE;
@@ -3695,7 +3695,7 @@ static bool proc_xtal_origin_goto(int iw, char *instr, char **outstr)
     sscanf(instr, "%lf %lf %lf", s, s+1, s+2);
     V3TRIM (s,s);
     if (V3EQ(old_s,s)) return FALSE;
-    V3mM3 (s, H, n[iw].xtal_origin);
+    V3mM3 (s, frame->H, n[iw].xtal_origin);
     atom_xtal_origin (n[iw].xtal_origin);
     if (n[iw].bond_mode) bond_xtal_origin_update(iw);
     else n[iw].bond_xtal_origin_need_update = TRUE;
@@ -3722,13 +3722,13 @@ static bool proc_find_atom(int iw, char *instr, char **outstr)
     if (!instr || !*instr)
         return FALSE;
     else if (strcmp(instr, CUI_ARG_REQUIRED) == 0) {
-        sprintf(question, "\nFind atom [0-%d]", np-1);
+        sprintf(question, "\nFind atom [0-%d]", frame->np-1);
         sprintf(buf, "%d", last_atom);
         instr = cui_stripspace(gui_readline_gets(iw, question, buf));
     }
 
     sscanf (instr, "%d", &i);
-    if ((i < 0) || (i >= np))
+    if ((i < 0) || (i >= frame->np))
         *outstr = "find_atom: illegal index";
     else {
         n[iw].anchor = i;
@@ -3937,13 +3937,13 @@ static bool proc_change_central_symm_neighbormax
 
     sscanf(instr, "%d", &new_central_symm_neighbormax);
     if (new_central_symm_neighbormax <= 0)
-        new_central_symm_neighbormax = coordination_crystal;
+        new_central_symm_neighbormax = frame->coordination_crystal;
     /* it must be an even number */
     new_central_symm_neighbormax = new_central_symm_neighbormax / 2 * 2;
     if ( new_central_symm_neighbormax == central_symm_neighbormax )
         return (FALSE);
     central_symm_neighbormax = new_central_symm_neighbormax;
-    evaluate_central_symm (geo+GEO_CENTRAL_SYMM);
+    evaluate_central_symm (frame->geo+GEO_CENTRAL_SYMM);
     n[iw].color_mode = COLOR_MODE_AUXILIARY;
     n[iw].auxiliary_idx = CONFIG_MAX_AUXILIARY + GEO_CENTRAL_SYMM;
     return color_encode_auxiliary(iw);
@@ -4770,7 +4770,7 @@ bool gui_treatevent(int iw)
                             iw, B, AX_win_x[iw], AX_win_y[iw], &p3dp_rank_grab);
                 else
 #endif
-                i = AX_3D_Balls_Zgrab(iw, B, AX_win_x[iw], AX_win_y[iw]);
+                i = AX_3D_Balls_Zgrab(iw, frame->B, AX_win_x[iw], AX_win_y[iw]);
                 if (i >= 0) {
 #ifdef ATOMEYE_LIB
 		  //pthread_mutex_unlock(&global_lock);      
@@ -4790,7 +4790,7 @@ bool gui_treatevent(int iw)
                             if (!p3dp_enabled ||
                                     p3dp_rank_grab == p3d_rank(p3dp_cell))
 #endif
-                            z = ct->Z[(int)tp[i]];
+                            z = frame->ct->Z[(int)frame->tp[i]];
 #ifdef USE_P3D
                             if (p3dp_enabled)
                                 p3d_bcast(p3dp_cell, &z, 1, MPI_INT,
@@ -4807,7 +4807,7 @@ bool gui_treatevent(int iw)
                             if (!p3dp_enabled ||
                                     p3dp_rank_grab == p3d_rank(p3dp_cell))
 #endif
-                            coord = coordination[i];
+                            coord = frame->coordination[i];
 #ifdef USE_P3D
                             if (p3dp_enabled)
                                 p3d_bcast(p3dp_cell, &coord, 1, MPI_INT,
@@ -4857,7 +4857,7 @@ bool gui_treatevent(int iw)
                             iw, C, AX_win_x[iw],AX_win_y[iw], &p3dp_rank_grab);
                     else
 #endif
-                    i = AX_3D_Cylinders_Zgrab(iw, C, AX_win_x[iw],AX_win_y[iw]);
+                    i = AX_3D_Cylinders_Zgrab(iw, frame->C, AX_win_x[iw],AX_win_y[iw]);
                     if (i >= 0)
                     {
                         if ( AXLOCK(iw) || AXMETA(iw) ) {
@@ -5671,8 +5671,8 @@ int atomeyelib_init(int argc, char *argv[], Atomeyelib_atoms *data)
 #endif
     /* more functionalities than you may need */
     guess_to_be_PBC = TRUE;
-    M3InV (H, HI, volume);
-    lengthscale = cbrt(volume);
+    M3InV (frame->H, frame->HI, frame->volume);
+    frame->lengthscale = cbrt(frame->volume);
 #ifdef USE_CUI
     config_build (i, NEIGHBORLIST_DEF_SMALL_CELL_ERR_HANDLER, NULL, FALSE,
                   (cui_enabled && !IS_MANAGER) ? NULL : stdout, &timing[2]);
@@ -5918,14 +5918,14 @@ int atomeyelib_load_atoms(int iw, Atomeyelib_atoms *atoms, char **outstr)
     
     if (n[iw].anchor >= 0) {
       /* the new configuration may not even have the atom */
-      V3EQV (B->BALL[n[iw].anchor].x, n[iw].hook);
+      V3EQV (frame->B->BALL[n[iw].anchor].x, n[iw].hook);
       n[iw].anchor = -1;
     }
     /* hook_s[] is what is kept invariant */
-    V3mM3 (n[iw].hook, HI, hook_s);
+    V3mM3 (n[iw].hook, frame->HI, hook_s);
 
-    old_np = np;
-    CLONE(symbol, SYMBOL_SIZE*np, char, old_symbol);
+    old_np = frame->np;
+    CLONE(frame->symbol, SYMBOL_SIZE*frame->np, char, old_symbol);
     if (Config_load_arrays(atoms->n_atom, atoms->lattice, NULL,
                            atoms->n_property, atoms->properties, errmsg,
                            NULL, Config_Aapp_to_Alib) != 0) {
@@ -5944,7 +5944,7 @@ int atomeyelib_load_atoms(int iw, Atomeyelib_atoms *atoms, char **outstr)
     config_build (CONFIG_CFG_LOADED, n[iw].small_cell_err_handler, NULL,
                   FALSE, NULL, NULL);
 #endif
-    V3mM3 (hook_s, H, tmp);
+    V3mM3 (hook_s, frame->H, tmp);
     V3SUB (tmp, n[iw].hook, dx);
     V3EQV (tmp, n[iw].hook);
     V3AdD (dx, AX_3D[iw].x);
@@ -5963,13 +5963,13 @@ int atomeyelib_load_atoms(int iw, Atomeyelib_atoms *atoms, char **outstr)
         else LeastSquareStrain_Append();
     }
 
-    incompatible_config = (np != old_np) ||
-        memcmp(symbol, old_symbol, SYMBOL_SIZE*MIN(np,old_np));
+    incompatible_config = (frame->np != old_np) ||
+        memcmp(frame->symbol, old_symbol, SYMBOL_SIZE*MIN(frame->np,old_np));
     Free(old_symbol);
 
     if (incompatible_config)
         Config_to_3D_Balls (n[iw].atom_r_ratio);
-    else for (i=0; i<np; i++) V3mM3 ( &(s[DIMENSION*i]), H, B->BALL[i].x );
+    else for (i=0; i<frame->np; i++) V3mM3 ( &(frame->s[DIMENSION*i]), frame->H, frame->B->BALL[i].x );
 
     atom_xtal_origin (n[iw].xtal_origin);
     /* rigid thresholds stay, unless they were never set */
@@ -6030,11 +6030,11 @@ void atomeyelib_wait(int iw) {
 void atomeyelib_get_visible(int *n_shown, int **idx) {
   int i;
   
-  *n_shown = B->n_shown;
-  *idx = malloc(sizeof(int)*B->n_shown);
+  *n_shown = frame->B->n_shown;
+  *idx = malloc(sizeof(int)*frame->B->n_shown);
 
-  for (i=0; i<B->n_shown; i++) {
-    (*idx)[i] = B->idx[i];
+  for (i=0; i<frame->B->n_shown; i++) {
+    (*idx)[i] = frame->B->idx[i];
   }
 }
 

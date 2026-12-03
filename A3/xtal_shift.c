@@ -10,13 +10,13 @@ void atom_xtal_origin (double xtal_origin[3])
 {
     register int i;
     double ds[3], new_s[3];
-    V3mM3 (xtal_origin, HI, ds);
+    V3mM3 (xtal_origin, frame->HI, ds);
     V3TRIM (ds, ds);
-    for (i=0; i<np; i++)
+    for (i=0; i<frame->np; i++)
     {
-        V3SUB ( &(s[DIMENSION*i]), ds, new_s );
+        V3SUB ( &(frame->s[DIMENSION*i]), ds, new_s );
         V3TriM ( new_s );
-        V3mM3 ( new_s, H, B->BALL[i].x );
+        V3mM3 ( new_s, frame->H, frame->B->BALL[i].x );
     }
     return;
 } /* end atom_xtal_origin() */
@@ -28,49 +28,49 @@ void bond_xtal_origin_update (int iw)
     int k;
     double *new_s, ds[3], tmp[3];
     if (temporary_disable_bond) return;
-    MALLOC( bond_xtal_origin_update, new_s, DIMENSION*np, double );
-    V3mM3 (n[iw].xtal_origin, HI, ds);
+    MALLOC( bond_xtal_origin_update, new_s, DIMENSION*frame->np, double );
+    V3mM3 (n[iw].xtal_origin, frame->HI, ds);
     V3TRIM (ds, ds);
-    for (i=0; i<np; i++)
+    for (i=0; i<frame->np; i++)
     {
-        V3SUB ( &(s[DIMENSION*i]), ds, &(new_s[DIMENSION*i]) );
+        V3SUB ( &(frame->s[DIMENSION*i]), ds, &(new_s[DIMENSION*i]) );
         V3TriM ( &(new_s[DIMENSION*i]) );
     }
     if (USER_BONDS)
-        for (k=0; k<C->n_cylinders; k++)
+        for (k=0; k<frame->C->n_cylinders; k++)
         {
-            i = CylinderAtoms[2*k];
-            j = CylinderAtoms[2*k+1];
+            i = frame->CylinderAtoms[2*k];
+            j = frame->CylinderAtoms[2*k+1];
             V3SUB (&(new_s[DIMENSION*j]), &(new_s[DIMENSION*i]), tmp);
             if ( V3NEED_IMAGE(tmp) )
             { /* g<0 means geometric invisibility */
-                C->CYLINDER[k].g = -fabs(C->CYLINDER[k].g);
-                C->CYLINDER[k].radius = -fabs(C->CYLINDER[k].radius);
+                frame->C->CYLINDER[k].g = -fabs(frame->C->CYLINDER[k].g);
+                frame->C->CYLINDER[k].radius = -fabs(frame->C->CYLINDER[k].radius);
             }
             else
             {
-                C->CYLINDER[k].g =  fabs(C->CYLINDER[k].g);
-                C->CYLINDER[k].radius =  fabs(C->CYLINDER[k].radius);
-                V3EQV (B->BALL[i].x, C->CYLINDER[k].x0);
+                frame->C->CYLINDER[k].g =  fabs(frame->C->CYLINDER[k].g);
+                frame->C->CYLINDER[k].radius =  fabs(frame->C->CYLINDER[k].radius);
+                V3EQV (frame->B->BALL[i].x, frame->C->CYLINDER[k].x0);
             }
         }
     else
-        for (i=0; i<np; i++)
-            for (j=N->idx[i]; j<N->idx[i+1]; j++)
+        for (i=0; i<frame->np; i++)
+            for (j=frame->N->idx[i]; j<frame->N->idx[i+1]; j++)
             {
-                V3SUB (&(new_s[DIMENSION*N->list[j]]),
+                V3SUB (&(new_s[DIMENSION*frame->N->list[j]]),
                        &(new_s[DIMENSION*i]), tmp);
                 if ( V3NEED_IMAGE(tmp) )
                 { /* g<0 means geometric invisibility */
-                    C->CYLINDER[j].g = -fabs(C->CYLINDER[j].g);
-                    C->CYLINDER[j].radius = -fabs(C->CYLINDER[j].radius);
+                    frame->C->CYLINDER[j].g = -fabs(frame->C->CYLINDER[j].g);
+                    frame->C->CYLINDER[j].radius = -fabs(frame->C->CYLINDER[j].radius);
                 }
                 else
                 {
-                    C->CYLINDER[j].g = BOND_G(i, N->list[j]);
-                    V3EQV (B->BALL[i].x, C->CYLINDER[j].x0);
-                    if (C->CYLINDER[j].r >= 0)
-                        C->CYLINDER[j].radius = n[iw].bond_radius;
+                    frame->C->CYLINDER[j].g = BOND_G(i, frame->N->list[j]);
+                    V3EQV (frame->B->BALL[i].x, frame->C->CYLINDER[j].x0);
+                    if (frame->C->CYLINDER[j].r >= 0)
+                        frame->C->CYLINDER[j].radius = n[iw].bond_radius;
                 }
             }
     free (new_s);
@@ -83,30 +83,30 @@ void arrow_xtal_origin_update(int iw)
   register int i,j;
   double ds[3], old_s[3], new_s[3], dr1[3], dr2[3], dr3[3];
 
-  if (arrows->n_lines == 0) return;
+  if (frame->arrows->n_lines == 0) return;
 
-  V3mM3 (n[iw].xtal_origin, HI, ds);
+  V3mM3 (n[iw].xtal_origin, frame->HI, ds);
   V3TRIM (ds, ds);
 
-  for (i=0; i<np; i++)
+  for (i=0; i<frame->np; i++)
   {
     // Save displacements of arrow tip from centre of atom
-    V3SUB( arrows->LINE[3*i].x1, arrows->LINE[3*i].x0, dr1);
-    V3SUB( arrows->LINE[3*i+1].x1, arrows->LINE[3*i].x0, dr2);
-    V3SUB( arrows->LINE[3*i+2].x1, arrows->LINE[3*i].x0, dr3);
+    V3SUB( frame->arrows->LINE[3*i].x1, frame->arrows->LINE[3*i].x0, dr1);
+    V3SUB( frame->arrows->LINE[3*i+1].x1, frame->arrows->LINE[3*i].x0, dr2);
+    V3SUB( frame->arrows->LINE[3*i+2].x1, frame->arrows->LINE[3*i].x0, dr3);
 
     // Place tail of arrow at new center of atom ball
-    V3SUB ( &(s[DIMENSION*i]), ds, new_s );
+    V3SUB ( &(frame->s[DIMENSION*i]), ds, new_s );
     V3TriM ( new_s );
-    V3mM3 ( new_s, H, arrows->LINE[3*i].x0 );
+    V3mM3 ( new_s, frame->H, frame->arrows->LINE[3*i].x0 );
 
     // 
-    V3ADD(arrows->LINE[3*i].x0, dr1, arrows->LINE[3*i].x1);
-    V3EQV(arrows->LINE[3*i].x1, arrows->LINE[3*i+1].x0);
-    V3EQV(arrows->LINE[3*i].x1, arrows->LINE[3*i+2].x0);
+    V3ADD(frame->arrows->LINE[3*i].x0, dr1, frame->arrows->LINE[3*i].x1);
+    V3EQV(frame->arrows->LINE[3*i].x1, frame->arrows->LINE[3*i+1].x0);
+    V3EQV(frame->arrows->LINE[3*i].x1, frame->arrows->LINE[3*i+2].x0);
 
-    V3ADD(arrows->LINE[3*i].x0, dr2, arrows->LINE[3*i+1].x1);
-    V3ADD(arrows->LINE[3*i].x0, dr3, arrows->LINE[3*i+2].x1);
+    V3ADD(frame->arrows->LINE[3*i].x0, dr2, frame->arrows->LINE[3*i+1].x1);
+    V3ADD(frame->arrows->LINE[3*i].x0, dr3, frame->arrows->LINE[3*i+2].x1);
   }
   n[iw].arrow_xtal_origin_need_update = FALSE;
   return;
@@ -121,7 +121,7 @@ bool xtal_shift (int iw, int i, double d)
         printf ("Crystal translation is only available under Xtal mode.\n");
         return(FALSE);
     }
-    d *= lengthscale * XTAL_SHIFT_GEAR;
+    d *= frame->lengthscale * XTAL_SHIFT_GEAR;
     V3ADDmuL (d, AX_3D[iw].V[i], n[iw].xtal_origin);
     atom_xtal_origin (n[iw].xtal_origin);
     if (n[iw].bond_mode) bond_xtal_origin_update (iw);
@@ -145,7 +145,7 @@ bool pointer_grab_xtal_shift (int iw, int to_x, int to_y)
     }
     if ((n[iw].lx == to_x) && (n[iw].ly == to_y)) return (FALSE);
     if (n[iw].anchor >= 0)
-        V3SUB (B->BALL[n[iw].anchor].x, AX_3D[iw].x, tmp);
+        V3SUB (frame->B->BALL[n[iw].anchor].x, AX_3D[iw].x, tmp);
     else V3SUB (n[iw].hook, AX_3D[iw].x, tmp);
     z = V3DOT (AX_3D[iw].V[2], tmp);
     tmp[0] = (n[iw].lx - to_x) / AX_3D[iw].k * z;
@@ -204,7 +204,7 @@ int Eyesight_Intersect_H_Box (int iw, int to_x, int to_y, double xx[3])
     k1 = (to_y + 0.5 - AX_3D[iw].wy) / AX_3D[iw].k;
     for (j=i=0; i<6; i++)
         if ( ((z[i]=Eyesight_Intersect_H_Surface
-               (H, i, AX_3D[iw].x, AX_3D[iw].V, k0, k1, s[i], x[i])) > 0) &&
+               (frame->H, i, AX_3D[iw].x, AX_3D[iw].V, k0, k1, s[i], x[i])) > 0) &&
              V3XIN(s[i],0,1) ) idx[j++] = i;
     if (j > 0)
     {
@@ -227,12 +227,12 @@ bool pointer_xtal_shift (int iw, int to_x, int to_y)
         return(FALSE);
     }
     if ((n[iw].lx == to_x) && (n[iw].ly == to_y)) return (FALSE);
-    V3mM3 (AX_3D[iw].x, HI, s);
+    V3mM3 (AX_3D[iw].x, frame->HI, s);
     if (V3XIN(s,0,1)) return(pointer_grab_xtal_shift(iw,to_x,to_y));
     i = Eyesight_Intersect_H_Box (iw, n[iw].lx, n[iw].ly, xx_last);
     if (i >= 0) n[iw].last_surface_id = i;
     else if (Eyesight_Intersect_H_Surface
-             (H, n[iw].last_surface_id, AX_3D[iw].x, AX_3D[iw].V,
+             (frame->H, n[iw].last_surface_id, AX_3D[iw].x, AX_3D[iw].V,
               (n[iw].lx + 0.5 - AX_3D[iw].wx) / AX_3D[iw].k,
               (n[iw].ly + 0.5 - AX_3D[iw].wy) / AX_3D[iw].k, s, xx_last) <= 0)
     {
@@ -243,7 +243,7 @@ bool pointer_xtal_shift (int iw, int to_x, int to_y)
     i = Eyesight_Intersect_H_Box (iw, to_x, to_y, xx_now);
     if (i >= 0) n[iw].last_surface_id = i;
     else if (Eyesight_Intersect_H_Surface
-             (H, n[iw].last_surface_id, AX_3D[iw].x, AX_3D[iw].V,
+             (frame->H, n[iw].last_surface_id, AX_3D[iw].x, AX_3D[iw].V,
               (to_x + 0.5 - AX_3D[iw].wx) / AX_3D[iw].k,
               (to_y + 0.5 - AX_3D[iw].wy) / AX_3D[iw].k, s, xx_now) <= 0)
     {
@@ -275,7 +275,7 @@ bool xtal_origin_goto (int iw)
         printf ("Crystal translation is only available under Xtal mode.\n");
         return(FALSE);
     }
-    V3mM3 (AX_3D[iw].x, HI, old_s);
+    V3mM3 (AX_3D[iw].x, frame->HI, old_s);
     xterm_get_focus(iw); clear_stdin_buffer();
     sprintf (danswer, "%g %g %g", old_s[0],old_s[1],old_s[2]);
     answer = readline_gets("\nCrystal origin s0,s1,s2",danswer);
@@ -283,7 +283,7 @@ bool xtal_origin_goto (int iw)
     xterm_release_focus(iw);
     V3TRIM (s,s);
     if (V3EQ(old_s,s)) return(FALSE);
-    V3mM3 (s, H, n[iw].xtal_origin);
+    V3mM3 (s, frame->H, n[iw].xtal_origin);
     atom_xtal_origin (n[iw].xtal_origin);
     if (n[iw].bond_mode) bond_xtal_origin_update (iw);
     else n[iw].bond_xtal_origin_need_update = TRUE;

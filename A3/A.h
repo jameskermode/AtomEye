@@ -114,26 +114,52 @@ typedef struct
 #define BOND_UPORTION   0.8
 #define BONDMIX(u,c0,f0,c1,f1) ( BOND_UPORTION * (u) + \
   (1.-BOND_UPORTION) * ( (f0)*(c0) + (f1)*(c1) ) / ((f0) + (f1)) )
-#define BOND_R(i,j) BONDMIX( BOND_U, B->BALL[i].r, \
-  SQUARE(B->BALL[i].radius), B->BALL[j].r, SQUARE(B->BALL[j].radius) )
-#define BOND_G(i,j) BONDMIX( BOND_U, B->BALL[i].g, \
-  SQUARE(B->BALL[i].radius), B->BALL[j].g, SQUARE(B->BALL[j].radius) )
-#define BOND_B(i,j) BONDMIX( BOND_U, B->BALL[i].b, \
-  SQUARE(B->BALL[i].radius), B->BALL[j].b, SQUARE(B->BALL[j].radius) )
-#define BONDCOLOR(i,j,k) AX_3D_AssignRGB( C->CYLINDER[k], \
+#define BOND_R(i,j) BONDMIX( BOND_U, frame->B->BALL[i].r, \
+  SQUARE(frame->B->BALL[i].radius), frame->B->BALL[j].r, SQUARE(frame->B->BALL[j].radius) )
+#define BOND_G(i,j) BONDMIX( BOND_U, frame->B->BALL[i].g, \
+  SQUARE(frame->B->BALL[i].radius), frame->B->BALL[j].g, SQUARE(frame->B->BALL[j].radius) )
+#define BOND_B(i,j) BONDMIX( BOND_U, frame->B->BALL[i].b, \
+  SQUARE(frame->B->BALL[i].radius), frame->B->BALL[j].b, SQUARE(frame->B->BALL[j].radius) )
+#define BONDCOLOR(i,j,k) AX_3D_AssignRGB( frame->C->CYLINDER[k], \
   BOND_R(i,j), BOND_G(i,j), BOND_B(i,j) )
 #define ATOM_RADIUS(Z) (MENDELEYEV[Z].charge_radius)
 /* #define ATOM_RADIUS(Z) (MENDELEYEV[Z].empirical_radius) */
 
 /* A.c: */
-Aapp_Declare_Config;
-extern double HI[3][3], volume, lengthscale, cm[3];
-extern Chemtab ct[1];
-extern Tp *tp;
-extern Neighborlist N[1];
-extern AX_3D_Balls B[1];
-extern AX_3D_Cylinders C[1];
-extern AX_3D_Lines arrows[1];
+/* A configuration and what is worked out from it: everything that */
+/* is replaced when another one is shown. "frame" is the one on     */
+/* show; a window's thread uses it holding the viewer's lock.       */
+typedef struct Frame
+{
+    /* from libAtoms: */
+    int np;                          /* number of atoms */
+    double H[DIMENSION][DIMENSION];  /* cell vectors, in rows */
+    char *symbol;                    /* chemical symbols */
+    double *mass;
+    double *s;                       /* reduced coordinates */
+    double *s1;                      /* and their time derivative */
+    double HI[3][3], volume, lengthscale, cm[3];
+    Chemtab ct[1];
+    Tp *tp;
+    Neighborlist N[1];
+    /* from libAX: */
+    AX_3D_Balls B[1];      /* invisibility flag: red < 0 */
+    AX_3D_Cylinders C[1];  /* invisibility flag: radius <= 0 */
+    AX_3D_Lines arrows[1];
+    int *CylinderAtoms;    /* bonds given by the file: see USER_BONDS */
+    /* geo.c: */
+    double *geo[MAX_GEO_MEASURES];
+    double avg_M[3][3], avg_shear_strain, avg_coordination;
+    short *coordination, coordination_crystal;
+    int coordination_hist[ATOM_COORDINATION_MAX+1];
+} Frame;
+extern Frame *frame;
+/* the configuration as the functions of libAtoms take it */
+#define Config_of(frame) &(frame)->np, (frame)->H, &(frame)->symbol, \
+  &(frame)->mass, &(frame)->s, &(frame)->s1, \
+  ULENGTH_IN_A, UMASS_IN_AMU, UTIME_IN_NS
+#undef  Config_Aapp_to_Alib
+#define Config_Aapp_to_Alib Config_of(frame)
 extern char fbasename[MAX_FILENAME_SIZE];
 extern char config_fname[MAX_FILENAME_SIZE];
 extern const double gearbox[10];
@@ -167,10 +193,9 @@ extern int temporary_disable_bond;
 /* the two atoms of bond k in CylinderAtoms[2*k], CylinderAtoms[2*k+1]. */
 #define BOND_MODE_AUTO 1
 #define BOND_MODE_USER 2
-extern int *CylinderAtoms;
 /* The bonds are shared by all windows, so whether they are the user's */
 /* is a property of the bonds, not of a window.                         */
-#define USER_BONDS (CylinderAtoms != NULL)
+#define USER_BONDS (frame->CylinderAtoms != NULL)
 /* after a configuration has been loaded: (re)make the bonds and apply */
 /* the colour patch file named after it, if there is one               */
 void Config_to_3D_Bonds_after_load (int iw);
@@ -222,11 +247,7 @@ typedef struct
     int should_evaluate;
     int has_evaluated;
 } GeoList;
-extern double *geo[MAX_GEO_MEASURES];
 extern GeoList geolist[MAX_GEO_MEASURES];
-extern double avg_M[3][3], avg_shear_strain, avg_coordination;
-extern short *coordination, coordination_crystal;
-extern int coordination_hist[ATOM_COORDINATION_MAX+1];
 extern int shear_strain_subtract_mean, central_symm_neighbormax;
 void evaluate_shear_strain (double **shear_strain);
 bool change_shear_strain_subtract_mean (int iw);
