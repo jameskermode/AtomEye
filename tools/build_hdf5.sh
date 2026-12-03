@@ -33,6 +33,8 @@ if [ "$sum" != "$HDF5_SHA256" ]; then
 fi
 tar -xzf "$work/hdf5.tar.gz" -C "$work"
 
+# (without 16-bit floating point numbers, which MinGW-w64 has the type
+# for but not the limits of, and no trajectory is written in)
 generator=
 if command -v ninja > /dev/null; then generator="-G Ninja"; fi
 cmake $generator -S "$work/hdf5-$HDF5_VERSION" -B "$work/build" \
@@ -44,7 +46,8 @@ cmake $generator -S "$work/hdf5-$HDF5_VERSION" -B "$work/build" \
     -DHDF5_BUILD_CPP_LIB=OFF -DHDF5_BUILD_FORTRAN=OFF -DHDF5_BUILD_JAVA=OFF \
     -DHDF5_ENABLE_Z_LIB_SUPPORT=ON -DHDF5_ENABLE_SZIP_SUPPORT=OFF \
     -DHDF5_ENABLE_PARALLEL=OFF -DHDF5_ENABLE_ROS3_VFD=OFF \
-    -DHDF5_ENABLE_HDFS=OFF -DHDF5_ENABLE_THREADSAFE=OFF > "$work/cmake.log" 2>&1 ||
+    -DHDF5_ENABLE_HDFS=OFF -DHDF5_ENABLE_THREADSAFE=OFF \
+    -DHDF5_ENABLE_NONSTANDARD_FEATURE_FLOAT16=OFF > "$work/cmake.log" 2>&1 ||
     { cat "$work/cmake.log"; exit 1; }
 cmake --build "$work/build" --parallel > "$work/build.log" 2>&1 ||
     { tail -n 60 "$work/build.log"; exit 1; }
