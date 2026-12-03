@@ -13,7 +13,7 @@ dynamic = ["version"]
 authors = [{ name = "Ju Li" }, { name = "Futoshi Shimizu" }, { name = "James Kermode" }]
 maintainers = [{ name = "James Kermode" }]
 license = "MIT"
-license-files = ["LICENSE", "extxyz/LICENSE", "extxyz/libcleri/LICENSE.md"]
+license-files = ["LICENSE", "LICENSES/HDF5.txt", "extxyz/LICENSE", "extxyz/libcleri/LICENSE.md"]
 keywords = ["atomistic", "visualisation", "molecular dynamics", "ASE", "extxyz"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -69,15 +69,19 @@ manylinux-aarch64-image = "manylinux_2_28"
 # the wheel uses the system's copies. Line editing is libedit (BSD), not
 # GNU readline, so that no GPL library is bundled.
 # GSL is left out too (it is GPL, and the viewer does not use it).
-config-settings = { setup-args = ["-Dwindow_system=x11", "-Dline_editor=libedit", "-Dgsl=disabled"] }
+# HDF5 (for NetCDF-4 trajectories) is built here and linked statically:
+# tools/build_hdf5.sh.
+config-settings = { setup-args = ["-Dwindow_system=x11", "-Dline_editor=libedit", "-Dgsl=disabled", "-Dhdf5=enabled"] }
+environment = { PKG_CONFIG_PATH = "/usr/local/lib/pkgconfig" }
 before-all = [
     "dnf -y install dnf-plugins-core",
     "dnf config-manager --set-enabled powertools || dnf config-manager --set-enabled crb || true",
-    "dnf -y install libX11-devel libXext-devel libXpm-devel libpng-devel libjpeg-turbo-devel libedit-devel lapack-devel blas-devel pcre2-devel",
+    "dnf -y install libX11-devel libXext-devel libXpm-devel libpng-devel libjpeg-turbo-devel libedit-devel lapack-devel blas-devel pcre2-devel zlib-devel",
+    "sh {project}/tools/build_hdf5.sh /usr/local",
 ]
 
 [tool.cibuildwheel.macos]
 # SDL3 on macOS: native windows, with SDL bundled into the wheel. Line
 # editing uses the libedit that is part of macOS.
-config-settings = { setup-args = ["-Dwindow_system=sdl3", "-Dline_editor=libedit", "-Dgsl=disabled"] }
-before-all = "brew install pkgconf libpng jpeg-turbo pcre2 sdl3"
+config-settings = { setup-args = ["-Dwindow_system=sdl3", "-Dline_editor=libedit", "-Dgsl=disabled", "-Dhdf5=enabled"] }
+before-all = "brew install pkgconf libpng jpeg-turbo pcre2 sdl3 && sh {project}/tools/build_hdf5.sh /tmp/atomeye-hdf5"

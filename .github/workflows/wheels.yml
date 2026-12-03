@@ -40,7 +40,8 @@ jobs:
           # wheel cannot claim to support anything older.
           echo "MACOSX_DEPLOYMENT_TARGET=$(sw_vers -productVersion | cut -d. -f1).0" >> "$GITHUB_ENV"
           # jpeg-turbo is keg-only in Homebrew
-          echo "PKG_CONFIG_PATH=$(brew --prefix)/opt/jpeg-turbo/lib/pkgconfig" >> "$GITHUB_ENV"
+          # (and the HDF5 that before-all builds: tools/build_hdf5.sh)
+          echo "PKG_CONFIG_PATH=$(brew --prefix)/opt/jpeg-turbo/lib/pkgconfig:/tmp/atomeye-hdf5/lib/pkgconfig" >> "$GITHUB_ENV"
       - name: Build and test wheels
         run: python -m cibuildwheel --output-dir wheelhouse
       - name: List wheel contents
@@ -122,6 +123,7 @@ jobs:
           install: >-
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-libgomp
+            mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-libpng
             mingw-w64-ucrt-x86_64-libjpeg-turbo
@@ -137,10 +139,13 @@ jobs:
           py=$(cygpath -u "$PYTHON_DIR")
           export PATH="$(dirname "$py"):$(dirname "$py")/Scripts:$PATH"
           "$py" -m pip install build wheel meson-python meson ninja numpy pyleri
+          # HDF5, for NetCDF-4 trajectories, is linked statically: no DLL
+          sh tools/build_hdf5.sh "$(cygpath -m /ucrt64)"
           "$py" -m build --wheel --no-isolation -o raw \
             -Csetup-args=-Dwindow_system=sdl3 -Csetup-args=-Dline_editor=none \
             -Csetup-args=-Dgsl=disabled -Csetup-args=-Dlapack=disabled \
-            -Csetup-args=-Dextxyz=enabled -Csetup-args=-Dpython_extension=false
+            -Csetup-args=-Dextxyz=enabled -Csetup-args=-Dpython_extension=false \
+            -Csetup-args=-Dhdf5=enabled
           ls -l raw
           # the DLLs of MSYS2 that the viewer needs go next to it, where
           # Windows looks first
@@ -320,8 +325,8 @@ jobs:
         env:
           CIBW_BUILD: "cp313-manylinux_*"
           CIBW_BEFORE_ALL_LINUX: "sh {project}/tools/manylinux_sdl3.sh"
-          CIBW_ENVIRONMENT_LINUX: "PKG_CONFIG_PATH=/usr/local/lib64/pkgconfig"
-          CIBW_CONFIG_SETTINGS_LINUX: "setup-args=-Dwindow_system=sdl3 setup-args=-Dline_editor=libedit setup-args=-Dgsl=disabled"
+          CIBW_ENVIRONMENT_LINUX: "PKG_CONFIG_PATH=/usr/local/lib64/pkgconfig:/usr/local/lib/pkgconfig"
+          CIBW_CONFIG_SETTINGS_LINUX: "setup-args=-Dwindow_system=sdl3 setup-args=-Dline_editor=libedit setup-args=-Dgsl=disabled setup-args=-Dhdf5=enabled"
         run: python -m cibuildwheel --output-dir wheelhouse
       - name: Standalone viewer bundle
         run: |

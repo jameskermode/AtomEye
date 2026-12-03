@@ -31,12 +31,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libpng-dev libjpeg-dev \
-            libgsl-dev liblapack-dev libblas-dev libpcre2-dev \
+            libgsl-dev liblapack-dev libblas-dev libpcre2-dev libhdf5-dev \
             xvfb ${{ matrix.packages }}
           pip install meson ninja pyleri numpy ase
       - name: Configure
         run: >
-          meson setup build -Dpython=enabled -Dextxyz=enabled
+          meson setup build -Dpython=enabled -Dextxyz=enabled -Dhdf5=enabled
           -Dwindow_system=${{ matrix.window_system }}
           -Dline_editor=${{ matrix.line_editor }}
       - name: Build
@@ -94,7 +94,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libpng-dev libjpeg-dev \
-            liblapack-dev libblas-dev libpcre2-dev libedit-dev gdb
+            liblapack-dev libblas-dev libpcre2-dev libedit-dev libhdf5-dev gdb
           pip install meson ninja pyleri
       - name: Address and undefined-behaviour sanitizers
         env:
@@ -170,6 +170,7 @@ jobs:
             mingw-w64-ucrt-x86_64-libgomp
             mingw-w64-ucrt-x86_64-meson
             mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-libpng
             mingw-w64-ucrt-x86_64-libjpeg-turbo
@@ -184,9 +185,14 @@ jobs:
         run: |
           pip install --break-system-packages pyleri
           pip install --break-system-packages --no-deps ase
+      # NetCDF-4 trajectories are read with HDF5, linked statically so that
+      # there is no DLL of it (or of what the MSYS2 package of it needs)
+      - name: Build HDF5
+        run: sh tools/build_hdf5.sh "$(cygpath -m /ucrt64)"
       - name: Configure
         run: >
           meson setup build -Dextxyz=enabled -Dlapack=disabled -Dgsl=disabled
+          -Dhdf5=enabled
           -Dwindow_system=${{ matrix.window_system }}
       - name: Build
         run: meson compile -C build
@@ -216,6 +222,10 @@ jobs:
           ls -l atomeye-windows
           cp tests/si.xyz atomeye-windows/example.xyz
           cp tools/windows/atomeye-register.cmd atomeye-windows/
+          # HDF5 is inside A.exe: its licence goes with it
+          mkdir atomeye-windows/licenses
+          cp LICENSE atomeye-windows/licenses/AtomEye.txt
+          cp LICENSES/HDF5.txt atomeye-windows/licenses/
           printf '%s\r\n' 'AtomEye viewer for Windows, built from https://github.com/jameskermode/AtomEye' \
             '' 'Unpack anywhere and, in a terminal in this folder, run:   A.exe example.xyz' \
             'Commands can be typed in the terminal; the mouse and keys work in the window.' \
@@ -282,11 +292,16 @@ jobs:
         run: |
           brew install pkgconf gsl libpng jpeg-turbo pcre2 ${{ matrix.packages }}
           pip install meson ninja pyleri numpy ase
+      # NetCDF-4 trajectories are read with HDF5, linked statically so that
+      # the application carries no library of it
+      - name: Build HDF5
+        run: sh tools/build_hdf5.sh "$HOME/hdf5"
       - name: Configure
         run: |
           # readline and jpeg-turbo are keg-only in Homebrew
-          export PKG_CONFIG_PATH="$(brew --prefix readline)/lib/pkgconfig:$(brew --prefix jpeg-turbo)/lib/pkgconfig"
+          export PKG_CONFIG_PATH="$(brew --prefix readline)/lib/pkgconfig:$(brew --prefix jpeg-turbo)/lib/pkgconfig:$HOME/hdf5/lib/pkgconfig"
           meson setup build -Dpython=enabled -Dextxyz=enabled \
+            -Dhdf5=enabled \
             -Dwindow_system=${{ matrix.window_system }} \
             -Dline_editor=${{ matrix.line_editor }}
       - name: Build

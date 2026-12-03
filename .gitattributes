@@ -3,6 +3,7 @@
 * text=auto eol=lf
 *.png binary
 *.jpg binary
+*.nc binary
 *.cmd text eol=crlf
 
 # Reference material collected while AtomEye was written, some of it by

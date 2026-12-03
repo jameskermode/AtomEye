@@ -18,7 +18,10 @@ dnf -y install libpng-devel libjpeg-turbo-devel libedit-devel \
     mesa-libEGL-devel mesa-libGL-devel \
     libX11-devel libXext-devel libXcursor-devel libXi-devel libXrandr-devel \
     libXfixes-devel libXrender-devel libXScrnSaver-devel libXtst-devel \
-    dbus-devel pango-devel cairo-devel
+    dbus-devel pango-devel cairo-devel zlib-devel
+
+# HDF5, for NetCDF-4 trajectories: static, so nothing of it to bundle
+sh "$(dirname "$0")/build_hdf5.sh" /usr/local
 
 # libdecor draws the title bar on desktops that leave window decorations
 # to the program (GNOME). SDL loads it at run time from the system if it

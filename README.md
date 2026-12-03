@@ -283,14 +283,14 @@ GSL, which the viewer itself does not need.
 On Debian or Ubuntu:
 
     sudo apt install build-essential pkg-config libpng-dev libjpeg-dev \
-        libedit-dev libpcre2-dev
+        libedit-dev libpcre2-dev libhdf5-dev
     sudo apt install libx11-dev libxext-dev libxpm-dev   # for x11
     sudo apt install libsdl3-dev                         # for sdl3
     pip install meson ninja pyleri
 
 On macOS with [Homebrew](https://brew.sh):
 
-    brew install pkgconf libpng jpeg-turbo pcre2
+    brew install pkgconf libpng jpeg-turbo pcre2 hdf5
     brew install sdl3                  # for sdl3: native windows
     brew install --cask xquartz        # for x11
     pip install meson ninja pyleri
@@ -299,7 +299,7 @@ On macOS with [Homebrew](https://brew.sh):
 On Windows, in an [MSYS2](https://www.msys2.org) UCRT64 shell (the result
 is a native program that does not need MSYS2 to run):
 
-    pacman -S mingw-w64-ucrt-x86_64-{gcc,meson,ninja,pkgconf,libpng,libjpeg-turbo,pcre2,sdl3,python,python-pip}
+    pacman -S mingw-w64-ucrt-x86_64-{gcc,meson,ninja,pkgconf,libpng,libjpeg-turbo,pcre2,hdf5,sdl3,python,python-pip}
     pip install --break-system-packages pyleri
 
 Then:
@@ -368,11 +368,17 @@ that are shown. What is read: `coordinates`, the cell from
 (symbols), and every other variable of numbers that has a value, or up
 to nine, for each atom, as an auxiliary property. The cell is laid down
 as ASE does it, the first edge along x and the second in the xy plane;
-a file without a cell gets the box around its atoms. No NetCDF library
-is needed, since the classic formats (CDF-1, CDF-2 and CDF-5) are read
-directly. A NetCDF-4 file, which is HDF5 inside, is not read and says
-so: ASE writes a classic file unless told otherwise, and `nccopy -k
-cdf5 in.nc out.nc` converts one. Not in the browser.
+a file without a cell gets the box around its atoms. Both kinds of
+NetCDF file are read. The classic formats (CDF-1, CDF-2 and CDF-5; what
+ASE writes unless told otherwise) are read directly, with no library.
+NetCDF-4 files (what QUIP writes, and LAMMPS and ASE when asked) are
+HDF5 inside, usually compressed, and are read with the HDF5 library,
+which the released binaries contain; a viewer you build yourself has
+it if HDF5 was found (`-Dhdf5=enabled` insists), and otherwise says of
+such a file that it cannot read it (`nccopy -k cdf5 in.nc out.nc`
+converts one). Through `ssh` a NetCDF-4 file too is fetched in pieces:
+what HDF5 needs to find its way, and the compressed block of each frame
+shown. Not in the browser.
 
 **Anything else that ASE reads** is shown by having ASE write it out
 again as Extended XYZ while you look:

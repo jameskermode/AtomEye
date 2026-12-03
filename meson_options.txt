@@ -13,6 +13,9 @@ option('gsl', type: 'feature', value: 'auto',
 option('extxyz', type: 'feature', value: 'auto',
   description: 'Extended XYZ support, built from the extxyz git submodule (needs PCRE2, and Python with pyleri at build time)')
 
+option('hdf5', type: 'feature', value: 'auto',
+  description: 'Read NetCDF-4 trajectories, which are HDF5 files, with the HDF5 library (classic NetCDF files need no library)')
+
 option('python', type: 'feature', value: 'disabled',
   description: 'Build and install the atomeye Python module (needs numpy)')
 
