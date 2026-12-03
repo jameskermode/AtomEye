@@ -8,7 +8,7 @@
 /* The file is copied to a temporary directory by the ssh or curl     */
 /* program of this computer and the copy is shown (of a large         */
 /* Extended XYZ file through ssh only the frames that are asked for   */
-/* are copied: see REMOTE_FRAMES below). Nothing is linked            */
+/* are copied: see REMOTE_PARTIAL below). Nothing is linked            */
 /* in for this: ssh is the user's own, with their ~/.ssh/config,      */
 /* keys, agent and jump hosts.                                        */
 /*                                                                    */
@@ -29,6 +29,12 @@ const char *Remote_origin (const char *name) { return (NULL); }
 
 #include <fcntl.h>
 #include <errno.h>
+/* a copy of which only what is asked for is here: see below */
+#ifdef HAVE_EXTXYZ
+#define REMOTE_PARTIAL
+#include <pthread.h>
+#include <zlib.h>
+#endif
 #ifdef _WIN32
 #include <process.h>
 #include <io.h>
@@ -39,25 +45,25 @@ const char *Remote_origin (const char *name) { return (NULL); }
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <signal.h>
-#include <pthread.h>
 extern char **environ;
-/* a large Extended XYZ file is fetched frame by frame: see below */
-#ifdef HAVE_EXTXYZ
-#define REMOTE_FRAMES
+/* a large trajectory is fetched frame by frame through ssh: see below */
+#ifdef REMOTE_PARTIAL
+#define REMOTE_SSH_FRAMES
 #endif
 #endif
 
 #define REMOTE_NONE 0
 #define REMOTE_URL  1
 #define REMOTE_SSH  2
+#define REMOTE_ZIP  3  /* a .zip here with a file for each frame */
 #define REMOTE_MAX  256
 #define REMOTE_PATH (MAX_FILENAME_SIZE + 64)
 
-#ifdef REMOTE_FRAMES
+#ifdef REMOTE_PARTIAL
 /* A file of which the frames are fetched as they are asked for */
 typedef struct
 {
-    pid_t pid;           /* the ssh that is asked, or 0 */
+    int pid;             /* the ssh that is asked, or 0 */
     int fd;              /* to it and from it */
     char buf[65536];     /* read from it and not yet used */
     int buf_n, buf_i;
@@ -65,10 +71,21 @@ typedef struct
     long long mtime;     /* its time there, as it says */
     long long stamp;     /* goes up when the file there has changed */
     long long *start;    /* where the frames known of start */
-    char *have;          /* is that frame here */
     int n, n_alloc;
+    /* what of it is here: the copy is those pieces one after another */
+    /* as they came, so that it takes the room of what was looked at  */
+    struct RemoteGot { long long from, len, at; } *got;
+    int n_got, n_got_alloc;
+    long long end;       /* how long the copy is */
     long long next;      /* where the search for more goes on */
     int complete;        /* the file there has been read to its end */
+    /* a .zip here, each frame a file in it: where that file's entry */
+    /* is, its size there and unpacked, how it is packed, its sum    */
+    int zip;
+    long long archive;   /* its size */
+    long long *z_at, *z_packed, *z_size;
+    int *z_method, *z_head;
+    unsigned long *z_crc;
 } RemoteFrames;
 #endif
 
@@ -77,7 +94,7 @@ static struct
     char *spec;   /* as given, without a frame */
     char *local;  /* the copy */
     int kind;
-#ifdef REMOTE_FRAMES
+#ifdef REMOTE_PARTIAL
     RemoteFrames *frames;  /* NULL: the copy is the whole file */
 #endif
 } remote_table[REMOTE_MAX];
@@ -235,7 +252,76 @@ static int remote_fetch (const char *spec, int kind, const char *local)
 } /* end remote_fetch() */
 
 
-#ifdef REMOTE_FRAMES
+#ifdef REMOTE_PARTIAL
+/**********************************************************************/
+/* Copies of which only what is asked for is here                      */
+/*                                                                     */
+/* Two kinds of trajectory are shown from a copy that holds only the   */
+/* frames that were looked at: a large file on another computer, whose */
+/* frames are fetched one by one through ssh, and a .zip archive of    */
+/* files of a frame each, which are unpacked one by one. The reader    */
+/* asks here, through the hooks Config_extxyz_partial*, where the      */
+/* frames of such a file are and for each before it reads it, and is   */
+/* told where in the copy that frame has been put: the pieces are      */
+/* there one after another in the order they came.                     */
+/**********************************************************************/
+
+/* one thread at a time asks, and changes what is known of the frames */
+static pthread_mutex_t remote_frames_lock = PTHREAD_MUTEX_INITIALIZER;
+
+#ifdef _WIN32
+#define REMOTE_FSEEK(fp,at) _fseeki64 (fp, (__int64)(at), SEEK_SET)
+#define REMOTE_FTELL(fp)    ((long long) _ftelli64 (fp))
+#define REMOTE_MKDIR(dir)   _mkdir (dir)
+#else
+#define REMOTE_FSEEK(fp,at) fseeko (fp, (off_t)(at), SEEK_SET)
+#define REMOTE_FTELL(fp)    ((long long) ftello (fp))
+#define REMOTE_MKDIR(dir)   mkdir (dir, 0700)
+#endif
+
+/* The copy, empty: nothing of the file is here (any more) */
+static int remote_copy_empty (RemoteFrames *r, const char *local)
+{
+    FILE *fp = fopen (local, "wb");
+    r->n_got = 0;
+    r->end = 0;
+    if (fp == NULL) return (FALSE);
+    fclose (fp);
+    return (TRUE);
+} /* end remote_copy_empty() */
+
+/* Where in the copy the len bytes of the file from "from" on are, */
+/* or -1 if they are not all here in one piece                     */
+static long long remote_copy_find (RemoteFrames *r, long long from,
+                                   long long len)
+{
+    int i;
+    for (i=0; i<r->n_got; i++)
+        if ( (r->got[i].from <= from) &&
+             (from + len <= r->got[i].from + r->got[i].len) )
+            return (r->got[i].at + (from - r->got[i].from));
+    return (-1);
+} /* end remote_copy_find() */
+
+/* len bytes of the file from "from" on have been put at the end of */
+/* the copy                                                         */
+static void remote_copy_grew (RemoteFrames *r, long long from, long long len)
+{
+    if (r->n_got == r->n_got_alloc)
+    {
+        r->n_got_alloc = 2*r->n_got_alloc + 64;
+        r->got = (struct RemoteGot *) realloc
+            (r->got, r->n_got_alloc*sizeof(struct RemoteGot));
+        if (r->got == NULL) pe ("remote_copy_grew: out of memory.\n");
+    }
+    r->got[r->n_got].from = from;
+    r->got[r->n_got].len = len;
+    r->got[r->n_got++].at = r->end;
+    r->end += len;
+    return;
+} /* end remote_copy_grew() */
+
+#ifdef REMOTE_SSH_FRAMES
 /**********************************************************************/
 /* A large trajectory on another computer, frame by frame              */
 /*                                                                     */
@@ -245,19 +331,12 @@ static int remote_fetch (const char *spec, int kind, const char *local)
 /* other end that answers three questions: how large the file is and   */
 /* when it was written, where its frames start (awk counts the lines,  */
 /* there, and sends only the numbers), and what the bytes of one frame */
-/* are. The copy here has the size of the file and is empty (a hole,   */
-/* taking no room) but for the frames that were fetched, each at its   */
-/* place, so that the reader finds them as in the file itself; it asks */
-/* here where the frames are and for each before reading it            */
-/* (Config_extxyz_partial*). ssh compresses what it carries.           */
+/* are. ssh compresses what it carries.                                 */
 /*                                                                     */
 /* The loop needs sh, wc, tail, head and awk at the other end. If the  */
 /* first question gets no proper answer, or the file is small, the     */
 /* whole file is copied as before.                                     */
 /**********************************************************************/
-
-/* one thread at a time asks, and changes what is known of the frames */
-static pthread_mutex_t remote_frames_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* what the shell there runs: $f is the file; a position is counted */
 /* from 1, as tail does                                              */
@@ -451,65 +530,68 @@ static int remote_frames_more (RemoteFrames *r, int max)
             r->n_alloc = 2*r->n_alloc + 64;
             r->start = (long long *) realloc
                 (r->start, r->n_alloc*sizeof(long long));
-            r->have = (char *) realloc (r->have, r->n_alloc);
-            if ((r->start == NULL) || (r->have == NULL))
+            if (r->start == NULL)
                 pe ("remote_frames_more: out of memory.\n");
         }
-        r->start[r->n] = start;
-        r->have[r->n++] = 0;
+        r->start[r->n++] = start;
     }
     return (FALSE);
 } /* end remote_frames_more() */
 
-/* The bytes of the file there from "from" up to "to", put at that */
-/* place in the copy: FALSE if they did not all come               */
+/* The bytes of the file there from "from" up to "to", added to the */
+/* copy, or put in mem[] if that is given: FALSE if they did not    */
+/* all come                                                         */
 static int remote_frames_get (RemoteFrames *r, const char *local,
-                              long long from, long long to)
+                              long long from, long long to,
+                              unsigned char *mem)
 {
     char line[64];
     long long left = to - from;
-    int fd, n, ok = TRUE;
-    ssize_t put;
+    FILE *fp = NULL;
+    int n, ok = TRUE;
     snprintf (line, sizeof(line), "g %lld %lld\n", from + 1, left);
     if (!remote_frames_say (r, line)) return (FALSE);
-    fd = open (local, O_WRONLY);
+    if (!mem)
+    {
+        fp = fopen (local, "r+b");
+        if ( (fp == NULL) || (REMOTE_FSEEK (fp, r->end) != 0) ) ok = FALSE;
+    }
     /* (all of it is taken even if it cannot be kept, so that the */
     /* next answer starts where an answer should)                 */
     while (left > 0)
     {
         if ((r->buf_i == r->buf_n) && !remote_frames_hear(r)) break;
         n = (int) MIN((long long)(r->buf_n - r->buf_i), left);
-        if (fd < 0) ok = FALSE;
-        else
-        {
-            put = pwrite (fd, r->buf + r->buf_i, n, (off_t)(to - left));
-            if (put != n) ok = FALSE;
-        }
+        if (mem) memcpy (mem + (to - from - left), r->buf + r->buf_i, n);
+        else if ( (fp == NULL) ||
+                  (fwrite (r->buf + r->buf_i, 1, n, fp) != (size_t) n) )
+            ok = FALSE;
         r->buf_i += n;
         left -= n;
     }
-    if (fd >= 0) close (fd);
-    return (ok && (left == 0));
+    if (fp && (fclose (fp) != 0)) ok = FALSE;
+    if (!ok || (left > 0)) return (FALSE);
+    if (!mem) remote_copy_grew (r, from, to - from);
+    return (TRUE);
 } /* end remote_frames_get() */
+#endif /* REMOTE_SSH_FRAMES */
 
 static void remote_frames_close (RemoteFrames *r)
 {
+#ifdef REMOTE_SSH_FRAMES
     remote_frames_hang_up (r);
+#endif
     free (r->start);
-    free (r->have);
+    free (r->got);
+    free (r->z_at);
+    free (r->z_packed);
+    free (r->z_size);
+    free (r->z_method);
+    free (r->z_head);
+    free (r->z_crc);
     free (r);
     return;
 } /* end remote_frames_close() */
-
-/* An empty copy of the size of the file there */
-static int remote_frames_empty (const char *local, long long size)
-{
-    int fd = open (local, O_WRONLY|O_CREAT|O_TRUNC, 0600), ok;
-    if (fd < 0) return (FALSE);
-    ok = (ftruncate (fd, (off_t) size) == 0);
-    close (fd);
-    return (ok);
-} /* end remote_frames_empty() */
 
 /* The file from which frames are fetched whose copy is fname, or NULL */
 static RemoteFrames *remote_frames_of (const char *fname, int *which)
@@ -523,6 +605,306 @@ static RemoteFrames *remote_frames_of (const char *fname, int *which)
         }
     return (NULL);
 } /* end remote_frames_of() */
+
+/**********************************************************************/
+/* A trajectory as a .zip of files of a frame each                     */
+/*                                                                     */
+/*   A run.zip          A run.zip:45          load_config run.zip:last */
+/*                                                                     */
+/* An archive says at its end where each of its files is, so any frame */
+/* can be had without reading the others, and each is compressed by    */
+/* itself: what a long Extended XYZ file cannot offer. The frames are  */
+/* the .xyz and .extxyz files in it, in the order of their names with  */
+/* numbers in them taken as numbers (md_9.xyz before md_10.xyz), and   */
+/* one frame is read of each. They are shown as the frames of a file   */
+/* fetched frame by frame are, above, each unpacked when it is asked   */
+/* for, through the same hooks. An archive on another computer is read */
+/* through the ssh that stays, a piece at a time: the end of it, where */
+/* its files are listed, and then each file as it is packed, which is  */
+/* unpacked here. Nothing is needed there that knows about archives.   */
+/**********************************************************************/
+
+#define ZIP_U16(p) ((unsigned)(p)[0] | ((unsigned)(p)[1] << 8))
+#define ZIP_U32(p) ((unsigned long)ZIP_U16(p) | ((unsigned long)ZIP_U16((p)+2) << 16))
+#define ZIP_U64(p) ((long long)ZIP_U32(p) | ((long long)ZIP_U32((p)+4) << 32))
+
+typedef struct
+{
+    char *name;
+    long long at, packed, size;
+    int head;  /* how long its own header may be */
+    int method;
+    unsigned long crc;
+} ZipEntry;
+
+/* by name, a run of digits counting as the number it is */
+static int remote_zip_order (const void *va, const void *vb)
+{
+    const unsigned char *a = (const unsigned char *) ((const ZipEntry *) va)->name;
+    const unsigned char *b = (const unsigned char *) ((const ZipEntry *) vb)->name;
+    const unsigned char *ea, *eb;
+    while (*a && *b)
+        if (isdigit(*a) && isdigit(*b))
+        {
+            while (*a == '0') a++;
+            while (*b == '0') b++;
+            for (ea=a; isdigit(*ea); ea++);
+            for (eb=b; isdigit(*eb); eb++);
+            if (ea-a != eb-b) return ((ea-a < eb-b) ? -1 : 1);
+            for (; a<ea; a++,b++) if (*a != *b) return ((*a < *b) ? -1 : 1);
+        }
+        else if (*a != *b) return ((*a < *b) ? -1 : 1);
+        else { a++; b++; }
+    if (*a || *b) return (*a ? 1 : -1);
+    return (strcmp (((const ZipEntry *) va)->name,
+                    ((const ZipEntry *) vb)->name));
+} /* end remote_zip_order() */
+
+/* n bytes of the archive from "at" on: of the file fp, or with fp */
+/* NULL of the file that r's ssh is connected to                  */
+static int remote_zip_read (FILE *fp, RemoteFrames *r, long long at,
+                            unsigned char *to, size_t n)
+{
+    if (fp)
+        return ( (REMOTE_FSEEK (fp, at) == 0) && (fread (to, 1, n, fp) == n) );
+#ifdef REMOTE_SSH_FRAMES
+    return (remote_frames_get (r, NULL, at, at + (long long) n, to));
+#else
+    return (FALSE);
+#endif
+} /* end remote_zip_read() */
+
+/* The frames of the archive zip, into r: how many, 0 if there are   */
+/* none, -1 if it cannot be read as an archive. With zip NULL it is  */
+/* the file that r's ssh is connected to, of r->archive bytes.       */
+static int remote_zip_list (RemoteFrames *r, const char *zip)
+{
+    FILE *fp = zip ? fopen (zip, "rb") : NULL;
+    unsigned char tail[65536+22], h[64], *x, *dir = NULL, *d, *e;
+    long long size, at, entries, dir_size, dir_at, total = 0;
+    ZipEntry *entry = NULL;
+    size_t got, len;
+    int i, n = 0, name_len, extra_len, note_len, result = -1;
+    const char *base;
+    if (zip && (fp == NULL)) return (-1);
+    if (!zip) size = r->archive;
+    else if (fseek (fp, 0, SEEK_END) != 0) goto done;
+    else size = REMOTE_FTELL (fp);
+    if (size < 22) goto done;
+    /* the record at the end, before which there may be a comment */
+    got = (size_t) MIN((long long) sizeof(tail), size);
+    if (!remote_zip_read (fp, r, size - got, tail, got)) goto done;
+    for (x=tail+got-22; x>=tail; x--)
+        if (ZIP_U32(x) == 0x06054b50UL) break;
+    if (x < tail) goto done;
+    entries = ZIP_U16(x+10);
+    dir_size = ZIP_U32(x+12);
+    dir_at = ZIP_U32(x+16);
+    if ( (entries == 0xFFFF) || (dir_size == 0xFFFFFFFFUL) ||
+         (dir_at == 0xFFFFFFFFUL) )
+    { /* a large archive: the numbers are in another record, 64 bits each */
+        at = size - got + (x - tail) - 20;
+        if ( (at < 0) || !remote_zip_read (fp, r, at, h, 20) ||
+             (ZIP_U32(h) != 0x07064b50UL) ) goto done;
+        at = ZIP_U64(h+8);
+        if ( !remote_zip_read (fp, r, at, h, 56) ||
+             (ZIP_U32(h) != 0x06064b50UL) ) goto done;
+        entries = ZIP_U64(h+32);
+        dir_size = ZIP_U64(h+40);
+        dir_at = ZIP_U64(h+48);
+    }
+    if ( (entries < 0) || (dir_size < 0) || (dir_at < 0) ||
+         (dir_at + dir_size > size) || (entries > dir_size/46) ) goto done;
+    dir = (unsigned char *) malloc ((size_t) dir_size + 1);
+    entry = (ZipEntry *) calloc ((size_t) entries + 1, sizeof(ZipEntry));
+    if ( (dir == NULL) || (entry == NULL) ||
+         !remote_zip_read (fp, r, dir_at, dir, (size_t) dir_size) ) goto done;
+    for (d=dir,i=0; i<entries; i++)
+    {
+        if ( (d + 46 > dir + dir_size) || (ZIP_U32(d) != 0x02014b50UL) )
+            goto done;
+        name_len = ZIP_U16(d+28);
+        extra_len = ZIP_U16(d+30);
+        note_len = ZIP_U16(d+32);
+        if (d + 46 + name_len + extra_len + note_len > dir + dir_size)
+            goto done;
+        entry[n].method = ZIP_U16(d+10);
+        entry[n].crc = ZIP_U32(d+16);
+        entry[n].packed = ZIP_U32(d+20);
+        entry[n].size = ZIP_U32(d+24);
+        entry[n].at = ZIP_U32(d+42);
+        /* (its own header has the name again, and may have other */
+        /* extras than are here)                                  */
+        entry[n].head = 30 + name_len + 1024;
+        /* (64 bits each for those that did not fit, in this order) */
+        for (e=d+46+name_len; e+4<=d+46+name_len+extra_len; e+=4+ZIP_U16(e+2))
+            if (ZIP_U16(e) == 0x0001)
+            {
+                unsigned char *v = e + 4, *end = e + 4 + ZIP_U16(e+2);
+                if (end > d+46+name_len+extra_len) break;
+                if ((entry[n].size == 0xFFFFFFFFL) && (v+8 <= end))
+                { entry[n].size = ZIP_U64(v); v += 8; }
+                if ((entry[n].packed == 0xFFFFFFFFL) && (v+8 <= end))
+                { entry[n].packed = ZIP_U64(v); v += 8; }
+                if ((entry[n].at == 0xFFFFFFFFL) && (v+8 <= end))
+                    entry[n].at = ZIP_U64(v);
+                break;
+            }
+        /* an Extended XYZ file, by its name; not what a Mac adds to */
+        /* an archive, nor an encrypted one                          */
+        len = (size_t) name_len;
+        base = (const char *) d + 46 + len;
+        while ( (base > (const char *) d + 46) && (base[-1] != '/') ) base--;
+        if ( ( ((len > 4) && !memcmp (d+46+len-4, ".xyz", 4)) ||
+               ((len > 7) && !memcmp (d+46+len-7, ".extxyz", 7)) ) &&
+             !(ZIP_U16(d+8) & 1) && (base[0] != '.') &&
+             ((len < 9) || memcmp (d+46, "__MACOSX/", 9)) &&
+             ((entry[n].method == 0) || (entry[n].method == 8)) &&
+             (entry[n].size > 0) )
+        {
+            entry[n].name = (char *) malloc (len + 1);
+            if (entry[n].name == NULL) goto done;
+            memcpy (entry[n].name, d+46, len);
+            entry[n].name[len] = EOS;
+            n++;
+        }
+        d += 46 + name_len + extra_len + note_len;
+    }
+    qsort (entry, n, sizeof(ZipEntry), remote_zip_order);
+    free (r->start);    free (r->z_at);    free (r->z_packed);
+    free (r->z_size);   free (r->z_method); free (r->z_crc);
+    free (r->z_head);
+    r->z_head = (int *) malloc ((n+1)*sizeof(int));
+    r->start = (long long *) malloc ((n+1)*sizeof(long long));
+    r->z_at = (long long *) malloc ((n+1)*sizeof(long long));
+    r->z_packed = (long long *) malloc ((n+1)*sizeof(long long));
+    r->z_size = (long long *) malloc ((n+1)*sizeof(long long));
+    r->z_method = (int *) malloc ((n+1)*sizeof(int));
+    r->z_crc = (unsigned long *) malloc ((n+1)*sizeof(unsigned long));
+    if ( !r->start || !r->z_at || !r->z_packed || !r->z_size || !r->z_head ||
+         !r->z_method || !r->z_crc )
+        pe ("remote_zip_list: out of memory.\n");
+    for (i=0; i<n; i++)
+    { /* (and a line's end after each, should its last line have none) */
+        r->start[i] = total;
+        total += entry[i].size + 1;
+        r->z_at[i] = entry[i].at;
+        r->z_packed[i] = entry[i].packed;
+        r->z_head[i] = entry[i].head;
+        r->z_size[i] = entry[i].size;
+        r->z_method[i] = entry[i].method;
+        r->z_crc[i] = entry[i].crc;
+    }
+    r->n = r->n_alloc = n;
+    r->size = r->next = total;
+    r->complete = 1;
+    r->zip = 1;
+    r->archive = size;
+    result = n;
+done:
+    if (entry) for (i=0; i<n; i++) free (entry[i].name);
+    free (entry);
+    free (dir);
+    if (fp) fclose (fp);
+    return (result);
+} /* end remote_zip_list() */
+
+/* Unpack frame i of the archive zip (NULL: the file that r's ssh is */
+/* connected to) onto the end of the copy: TRUE if it came out whole */
+static int remote_zip_unpack (RemoteFrames *r, int i, const char *zip,
+                              const char *local)
+{
+    FILE *fp = zip ? fopen (zip, "rb") : NULL, *copy = NULL;
+    unsigned char *in = NULL, *data, out[65536];
+    long long packed = r->z_packed[i], put = 0, take, skip;
+    unsigned long crc = crc32 (0L, Z_NULL, 0);
+    int method = r->z_method[i];
+    z_stream z;
+    size_t n;
+    int status = Z_OK, ok = FALSE, inflating = FALSE;
+    if (zip && (fp == NULL)) return (FALSE);
+    /* its header and what is packed, in one piece if the header is */
+    /* no longer than was thought: the archive is far away, perhaps */
+    take = MIN((long long) r->z_head[i] + packed,
+               r->archive - r->z_at[i]);
+    if ( (take < 30) ||
+         ((in = (unsigned char *) malloc ((size_t)(take + packed) + 1))
+          == NULL) ||
+         !remote_zip_read (fp, r, r->z_at[i], in, (size_t) take) ||
+         (ZIP_U32(in) != 0x04034b50UL) ) goto done;
+    skip = 30 + ZIP_U16(in+26) + ZIP_U16(in+28);
+    data = in + skip;
+    if (skip + packed > take)
+    { /* (a long header: the packed bytes by themselves) */
+        data = in + take;
+        if ( (r->z_at[i] + skip + packed > r->archive) ||
+             !remote_zip_read (fp, r, r->z_at[i] + skip, data,
+                               (size_t) packed) ) goto done;
+    }
+    if ( ((copy = fopen (local, "r+b")) == NULL) ||
+         (REMOTE_FSEEK (copy, r->end) != 0) ) goto done;
+    memset (&z, 0, sizeof(z));
+    if (method == 8)
+    { /* (the bare stream, with no header of zlib's) */
+        if (inflateInit2 (&z, -MAX_WBITS) != Z_OK) goto done;
+        inflating = TRUE;
+        z.next_in = data;
+        while (status == Z_OK)
+        {
+            z.avail_in = (uInt) MIN(packed - (z.next_in - data),
+                                    (long long) (1 << 30));
+            z.next_out = out;
+            z.avail_out = sizeof(out);
+            status = inflate (&z, Z_NO_FLUSH);
+            if ( (status != Z_OK) && (status != Z_STREAM_END) ) goto done;
+            n = sizeof(out) - z.avail_out;
+            if ( (n == 0) && (status == Z_OK) &&
+                 (z.next_in - data >= packed) ) goto done;
+            if ( (put + (long long) n > r->z_size[i]) ||
+                 (fwrite (out, 1, n, copy) != n) ) goto done;
+            crc = crc32 (crc, out, (uInt) n);
+            put += n;
+        }
+    }
+    else
+    { /* stored as it is */
+        if ( (packed != r->z_size[i]) ||
+             (fwrite (data, 1, (size_t) packed, copy) != (size_t) packed) )
+            goto done;
+        for (put=0; put<packed; put+=n)
+        {
+            n = (size_t) MIN(packed - put, (long long) (1 << 30));
+            crc = crc32 (crc, data + put, (uInt) n);
+        }
+    }
+    /* (and a line's end, should its last line have none) */
+    ok = (put == r->z_size[i]) && (crc == r->z_crc[i]) &&
+        (fputc ('\n', copy) != EOF);
+done:
+    if (inflating) inflateEnd (&z);
+    if (copy && (fclose (copy) != 0)) ok = FALSE;
+    if (fp) fclose (fp);
+    free (in);
+    if (ok) remote_copy_grew (r, r->start[i], r->z_size[i] + 1);
+    return (ok);
+} /* end remote_zip_unpack() */
+
+/* The size and time of the archive, as one number each */
+static int remote_zip_stat (const char *zip, long long *size, long long *mtime)
+{
+    struct stat st;
+    if (stat (zip, &st) != 0) return (FALSE);
+    *size = (long long) st.st_size;
+#if defined(__APPLE__)
+    *mtime = (long long) st.st_mtime * 1000000000LL + st.st_mtimespec.tv_nsec;
+#elif defined(_WIN32)
+    *mtime = (long long) st.st_mtime;
+#else
+    *mtime = (long long) st.st_mtime * 1000000000LL + st.st_mtim.tv_nsec;
+#endif
+    return (TRUE);
+} /* end remote_zip_stat() */
+
 
 /* Config_extxyz_partial */
 static int remote_frames_partial
@@ -551,8 +933,10 @@ static int remote_frames_index
     {
         for (i=0; (i<r->n) && (r->start[i] < from); i++);
         /* (a few more than are asked for: the next steps need them) */
+#ifdef REMOTE_SSH_FRAMES
         while ( (r->n - i < max) && !r->complete )
             if (!remote_frames_more (r, MAX(max - (r->n - i), 8))) break;
+#endif
         if ( (r->n - i >= max) || r->complete )
         {
             for (n=0; (n<max) && (i+n<r->n); n++) offset[n] = r->start[i+n];
@@ -564,33 +948,54 @@ static int remote_frames_index
     return (n);
 } /* end remote_frames_index() */
 
-/* Config_extxyz_partial_fetch */
-static int remote_frames_fetch (const char *fname, long long offset)
+/* Config_extxyz_partial_fetch: length 0 is for the frame that starts */
+/* at offset, as far as it goes                                       */
+static int remote_frames_fetch
+(const char *fname, long long offset, long long length, long long *at)
 {
     RemoteFrames *r;
-    long long end;
+    long long end = -1;
     int i, which, ok = FALSE;
     pthread_mutex_lock (&remote_frames_lock);
     if ((r = remote_frames_of (fname, &which)))
     {
-        for (i=0; (i<r->n) && (r->start[i] != offset); i++);
-        /* it ends where the next one starts, or the file ends */
-        if ( (i == r->n-1) && !r->complete ) remote_frames_more (r, 8);
-        if (i < r->n)
+        *at = remote_copy_find (r, offset, MAX(length, 1LL));
+        if (*at >= 0) ok = TRUE;
+        else if (r->zip)
         {
-            end = (i+1 < r->n) ? r->start[i+1] :
-                (r->complete ? r->size : -1);
-            ok = r->have[i] ||
-                ( (end > offset) &&
-                  remote_frames_get (r, remote_table[which].local,
-                                     offset, end) );
-            if (ok) r->have[i] = 1;
+            for (i=0; (i<r->n) && (r->start[i] != offset); i++);
+            ok = (i < r->n) &&
+                remote_zip_unpack (r, i, r->pid ? NULL :
+                                   remote_table[which].spec,
+                                   remote_table[which].local);
         }
+#ifdef REMOTE_SSH_FRAMES
+        else
+        {
+            if (length > 0) end = MIN(offset + length, r->size);
+            else
+            { /* it ends where the next one starts, or the file ends */
+                for (i=0; (i<r->n) && (r->start[i] != offset); i++);
+                if ( (i == r->n-1) && !r->complete )
+                    remote_frames_more (r, 8);
+                if (i < r->n)
+                    end = (i+1 < r->n) ? r->start[i+1] :
+                        (r->complete ? r->size : -1);
+            }
+            ok = (end > offset) &&
+                remote_frames_get (r, remote_table[which].local, offset, end,
+                                   NULL);
+        }
+#endif
+        if (ok && (*at < 0))
+            *at = remote_copy_find (r, offset, MAX(length, 1LL));
+        if (*at < 0) ok = FALSE;
     }
     pthread_mutex_unlock (&remote_frames_lock);
     return (ok);
 } /* end remote_frames_fetch() */
 
+#ifdef REMOTE_SSH_FRAMES
 /* Fetch the Extended XYZ file of entry i through an ssh that stays to */
 /* be asked for more. Returns 1 if its frames will be fetched as they  */
 /* are asked for, which is when it is of some size (4 MB, or           */
@@ -608,10 +1013,13 @@ static int remote_frames_begin (int i)
     long long size = 0, mtime = 0;
     RemoteFrames *r;
     size_t len = strlen(spec);
-    int status = 0, answered, whole;
+    char *renamed;
+    int status = 0, answered, whole, archive, frames;
     if (remote_table[i].kind != REMOTE_SSH) return (0);
+    archive = (len > 4) && !strcmp(spec+len-4, ".zip");
     if ( !((len > 4) && !strcmp(spec+len-4, ".xyz")) &&
-         !((len > 7) && !strcmp(spec+len-7, ".extxyz")) ) return (0);
+         !((len > 7) && !strcmp(spec+len-7, ".extxyz")) && !archive )
+        return (0);
     for (p=spec; *p; p++) if ((unsigned char)*p < 32) return (0);
     if (said && (sscanf(said, "%lf", &megabytes) != 1)) megabytes = 4;
     r = (RemoteFrames *) calloc (1, sizeof(RemoteFrames));
@@ -652,8 +1060,8 @@ static int remote_frames_begin (int i)
         return (-1);
     }
     whole = (megabytes < 0) || (size < megabytes * 1024 * 1024);
-    if ( !remote_frames_empty (local, size) ||
-         (whole && !remote_frames_get (r, local, 0, size)) )
+    if ( !remote_copy_empty (r, local) ||
+         (whole && !remote_frames_get (r, local, 0, size, NULL)) )
     {
         remote_frames_close (r);
         remove (local);
@@ -665,8 +1073,29 @@ static int remote_frames_begin (int i)
         remote_frames_close (r);
         return (2);
     }
-    r->size = size;
     r->mtime = mtime;
+    if (archive)
+    { /* its list is fetched, and the copy is of what is unpacked: */
+      /* an Extended XYZ file, which it is to be named as          */
+        r->archive = size;
+        frames = remote_zip_list (r, NULL);
+        renamed = (char *) malloc (strlen(local) + 5);
+        if ( (frames <= 0) || (renamed == NULL) )
+        {
+            remote_frames_close (r);
+            free (renamed);
+            remove (local);
+            printf ("\n** %s: **\n** %s **\n", spec,
+                    (frames < 0) ? "this cannot be read as a .zip archive." :
+                    "there are no .xyz or .extxyz files in it.");
+            return (-1);
+        }
+        sprintf (renamed, "%s.xyz", local);
+        rename (local, renamed);
+        free (remote_table[i].local);
+        remote_table[i].local = renamed;
+    }
+    else r->size = size;
     Config_extxyz_partial = &remote_frames_partial;
     Config_extxyz_partial_index = &remote_frames_index;
     Config_extxyz_partial_fetch = &remote_frames_fetch;
@@ -675,7 +1104,74 @@ static int remote_frames_begin (int i)
     pthread_mutex_unlock (&remote_frames_lock);
     return (1);
 } /* end remote_frames_begin() */
+#endif /* REMOTE_SSH_FRAMES */
 
+/* Entry i is an archive here: list its frames and make the empty copy. */
+/* TRUE if it has frames; if not, that has been said.                   */
+static int remote_zip_begin (int i)
+{
+    RemoteFrames *r = (RemoteFrames *) calloc (1, sizeof(RemoteFrames));
+    const char *zip = remote_table[i].spec;
+    long long size, mtime;
+    int n;
+    if (r == NULL) return (FALSE);
+    n = remote_zip_stat (zip, &size, &mtime) ? remote_zip_list (r, zip) : -1;
+    if ( (n <= 0) || !remote_copy_empty (r, remote_table[i].local) )
+    {
+        remote_frames_close (r);
+        printf ("\n** %s: **\n** %s **\n", zip,
+                (n < 0) ? "this cannot be read as a .zip archive." :
+                (n == 0) ? "there are no .xyz or .extxyz files in it." :
+                "the copy could not be made.");
+        return (FALSE);
+    }
+    /* (of the archive, by which a change to it is seen) */
+    r->mtime = mtime;
+    r->archive = size;
+    Config_extxyz_partial = &remote_frames_partial;
+    Config_extxyz_partial_index = &remote_frames_index;
+    Config_extxyz_partial_fetch = &remote_frames_fetch;
+    pthread_mutex_lock (&remote_frames_lock);
+    remote_table[i].frames = r;
+    pthread_mutex_unlock (&remote_frames_lock);
+    return (TRUE);
+} /* end remote_zip_begin() */
+
+/* Has the archive of entry i changed? 1 and it is listed again, 0 if */
+/* not, -1 if it is no longer an archive with frames in it.           */
+static int remote_zip_refresh (int i)
+{
+    RemoteFrames *r = remote_table[i].frames;
+    long long size, mtime;
+    int changed = -1;
+    int there = (r->pid != 0), known;
+    pthread_mutex_lock (&remote_frames_lock);
+#ifdef REMOTE_SSH_FRAMES
+    known = there ? (remote_frames_stat (r, &size, &mtime) && (size >= 0)) :
+        remote_zip_stat (remote_table[i].spec, &size, &mtime);
+#else
+    known = remote_zip_stat (remote_table[i].spec, &size, &mtime);
+#endif
+    if (known)
+    {
+        changed = (size != r->archive) || (mtime != r->mtime);
+        if (changed) r->archive = size;
+        if ( changed &&
+             (remote_zip_list (r, there ? NULL :
+                               remote_table[i].spec) > 0) &&
+             remote_copy_empty (r, remote_table[i].local) )
+        {
+            r->archive = size;
+            r->mtime = mtime;
+            r->stamp++;
+        }
+        else if (changed) changed = -1;
+    }
+    pthread_mutex_unlock (&remote_frames_lock);
+    return (changed);
+} /* end remote_zip_refresh() */
+
+#ifdef REMOTE_SSH_FRAMES
 /* Has the file there of entry i changed? 1 and all that was known of */
 /* it is forgotten, 0 if not, -1 if it could not be asked (once more  */
 /* with a new ssh, should the old one have gone).                     */
@@ -692,7 +1188,7 @@ static int remote_frames_refresh (int i)
     {
         changed = (size != r->size) || (mtime != r->mtime) || (size < 0);
         if (changed && (size >= 0) &&
-            remote_frames_empty (remote_table[i].local, size))
+            remote_copy_empty (r, remote_table[i].local))
         {
             r->size = size;
             r->mtime = mtime;
@@ -706,7 +1202,8 @@ static int remote_frames_refresh (int i)
     pthread_mutex_unlock (&remote_frames_lock);
     return (changed);
 } /* end remote_frames_refresh() */
-#endif /* REMOTE_FRAMES */
+#endif /* REMOTE_SSH_FRAMES */
+#endif /* REMOTE_PARTIAL */
 
 
 static void remote_cleanup (void)
@@ -716,7 +1213,7 @@ static void remote_cleanup (void)
     for (i=0; i<remote_count; i++)
     {
         char *slash;
-#ifdef REMOTE_FRAMES
+#ifdef REMOTE_PARTIAL
         if (remote_table[i].frames) remote_frames_close (remote_table[i].frames);
 #endif
         remove (remote_table[i].local);
@@ -769,6 +1266,11 @@ static int remote_directory (void)
 static char *remote_frame (char *name)
 {
     char *p = Config_extxyz_name_end(name) ? Config_extxyz_frame_separator(name) : NULL;
+    char *z, *last = NULL;
+    /* (traj.zip:5: the frames of an archive are asked for the same way) */
+    for (z=name; (z = strstr(z, ".zip")) != NULL; z += 4)
+        if ( (z[4] == EOS) || (z[4] == ':') ) last = z + 4;
+    if (last && (p == NULL)) return (last);
     return (p ? p : name + strlen(name));
 } /* end remote_frame() */
 
@@ -788,7 +1290,7 @@ static int remote_find (const char *spec_or_local)
 /* its place. Returns 0 if the name is of a file here, 1 if a copy    */
 /* was made or there was one already, -1 if it could not be fetched   */
 /* (which has been said).                                             */
-int Remote_localize (char *name, int size)
+static int remote_localize_fetch (char *name, int size)
 {
     char spec[REMOTE_PATH], frame[64], local[REMOTE_PATH], base[256];
     char *f, *b, *q;
@@ -844,13 +1346,25 @@ int Remote_localize (char *name, int size)
     remote_table[remote_count].kind = kind;
     printf ("Fetching %s ...\n", spec);
     remote_count++;
-#ifdef REMOTE_FRAMES
+#ifdef REMOTE_PARTIAL
     remote_table[remote_count-1].frames = NULL;
+#endif
+#ifdef REMOTE_SSH_FRAMES
     how = remote_frames_begin (remote_count-1);
     if (how == 1)
-        printf ("(%.1f MB there: its frames are fetched as they are "
-                "asked for)\n",
-                remote_table[remote_count-1].frames->size / 1048576.);
+    {
+        RemoteFrames *r = remote_table[remote_count-1].frames;
+        if (r->zip)
+            printf ("(an archive of %d frames, %.1f MB there: each is "
+                    "fetched when it is asked for)\n", r->n,
+                    r->archive / 1048576.);
+        else
+            printf ("(%.1f MB there: its frames are fetched as they are "
+                    "asked for)\n", r->size / 1048576.);
+        snprintf (name, size, "%s%s", remote_table[remote_count-1].local,
+                  frame);
+        return (1);
+    }
 #endif
     if ( (how < 0) || ((how == 0) && !remote_fetch(spec, kind, local)) )
     {
@@ -863,6 +1377,85 @@ int Remote_localize (char *name, int size)
     }
     snprintf (name, size, "%s%s", local, frame);
     return (1);
+} /* end remote_localize_fetch() */
+
+#ifdef REMOTE_PARTIAL
+/* If name is a .zip archive here (with or without a frame after it), */
+/* put in its place the name of the copy its frames are unpacked      */
+/* into, with the frame: 1, 0 if it is no such name, -1 if it has no  */
+/* frames (which has been said).                                      */
+static int remote_localize_zip (char *name, int size)
+{
+    char spec[REMOTE_PATH], frame[64], local[REMOTE_PATH], base[256];
+    const char *b;
+    char *f, *q;
+    struct stat st;
+    size_t len;
+    int i;
+    if (strlen(name) >= sizeof(spec)) return (0);
+    strcpy (spec, name);
+    f = remote_frame(spec);
+    snprintf (frame, sizeof(frame), "%s", f);
+    *f = EOS;
+    len = strlen(spec);
+    if ( (len < 5) || strcmp (spec+len-4, ".zip") ) return (0);
+    for (i=0; i<remote_count; i++)
+        if ( (remote_table[i].kind == REMOTE_ZIP) &&
+             !strcmp (remote_table[i].spec, spec) )
+        {
+            snprintf (name, size, "%s%s", remote_table[i].local, frame);
+            return (1);
+        }
+    if ( (stat (spec, &st) != 0) || !(st.st_mode & S_IFREG) ) return (0);
+    if (remote_count == REMOTE_MAX)
+    {
+        printf ("\n** too many files from elsewhere in one session. **\n");
+        return (-1);
+    }
+    if (!remote_directory()) return (-1);
+    for (b=spec+strlen(spec); (b > spec) && !strchr("/\\", b[-1]); b--);
+    snprintf (base, sizeof(base), "%s", b);
+    for (q=base; *q; q++)
+        if ( !isalnum((unsigned char)*q) && (strchr("._-+=,", *q) == NULL) )
+            *q = '_';
+    snprintf (local, sizeof(local), "%s/%d", remote_dir, remote_count);
+    REMOTE_MKDIR (local);
+    /* (the name of an Extended XYZ file, which the copy is) */
+    snprintf (local, sizeof(local), "%s/%d/%s.xyz", remote_dir, remote_count,
+              base);
+    if ((int)(strlen(local) + strlen(frame)) >= size)
+    {
+        printf ("\n** %s: **\n** the name is too long. **\n", spec);
+        return (-1);
+    }
+    remote_table[remote_count].spec = strdup(spec);
+    remote_table[remote_count].local = strdup(local);
+    remote_table[remote_count].kind = REMOTE_ZIP;
+    remote_table[remote_count].frames = NULL;
+    remote_count++;
+    if (!remote_zip_begin (remote_count-1))
+    {
+        remote_count--;
+        free (remote_table[remote_count].spec);
+        free (remote_table[remote_count].local);
+        snprintf (local, sizeof(local), "%s/%d", remote_dir, remote_count);
+        rmdir (local);
+        return (-1);
+    }
+    printf ("%s: %d frames\n", spec, remote_table[remote_count-1].frames->n);
+    snprintf (name, size, "%s%s", local, frame);
+    return (1);
+} /* end remote_localize_zip() */
+#endif
+
+int Remote_localize (char *name, int size)
+{
+    int fetched = remote_localize_fetch (name, size);
+#ifdef REMOTE_PARTIAL
+    int unpacked = (fetched < 0) ? 0 : remote_localize_zip (name, size);
+    if (unpacked != 0) return (unpacked);
+#endif
+    return (fetched);
 } /* end Remote_localize() */
 
 
@@ -897,7 +1490,11 @@ int Remote_refresh (const char *name)
     strcpy (local, name);
     *remote_frame(local) = EOS;
     if ((i = remote_find(local)) < 0) return (0);
-#ifdef REMOTE_FRAMES
+#ifdef REMOTE_PARTIAL
+    if (remote_table[i].frames && remote_table[i].frames->zip)
+        return (remote_zip_refresh (i));
+#endif
+#ifdef REMOTE_SSH_FRAMES
     if (remote_table[i].frames) return (remote_frames_refresh (i));
 #endif
     snprintf (fresh, sizeof(fresh), "%s.new", remote_table[i].local);

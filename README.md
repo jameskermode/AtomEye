@@ -355,6 +355,29 @@ file name:
 running simulation since it was opened become available. NetCDF
 trajectories are no longer read; convert them, for example with ASE.
 
+A trajectory may also be **a file for each frame**, with numbers in the
+names (`md_0001.xyz`, `md_0002.xyz`, ...): the same keys and commands
+then step from file to file, as they do for CFG and PDB files. That is
+what happens when the file on show has one frame and there are others
+named like it; a file of several frames is stepped through by its
+frames whatever it is called.
+
+Such files can be kept in **one `.zip` archive**, which is then opened
+like a trajectory (`A run.zip`, `load_config run.zip:45`,
+`run.zip:last`). Its frames are the `.xyz` and `.extxyz` files in it, in
+the order of their names with numbers read as numbers (`md_9.xyz`
+before `md_10.xyz`), and one frame is read of each. Unlike one long
+Extended XYZ file, an archive says where each of its files is, so any
+frame is reached at once without the file having to be read through
+first, and each is compressed. Only the frames looked at are unpacked,
+into a temporary copy. An archive on another computer
+(`A cluster:run.zip`) is read through `ssh` in the same way: its list,
+then each file as it is packed when you come to it, so that what is
+sent is compressed and nothing has to be installed there. Not in the
+browser.
+
+    zip -r run.zip run/        # or: python -m zipfile -c run.zip run/
+
 While a frame is looked at, the frames that further steps of the same
 size would show are read and made ready in the background, and frames
 that have been shown are kept, so that stepping on, and back again,

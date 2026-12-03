@@ -3163,9 +3163,31 @@ error:
 }
 
 
+/* Is the file on show an Extended XYZ file whose frames are stepped   */
+/* through? Not if it has one frame and is one of a numbered sequence */
+/* of files (md_0001.xyz, md_0002.xyz, ...): those are stepped        */
+/* through as files of any other kind are. Its name without the frame */
+/* is left in name[MAX_FILENAME_SIZE] in either case.                 */
+static bool config_steps_frames(char *name)
+{
+    glob_t globbuf;
+    char *p;
+    int files;
+    strcpy(name, config_fname);
+    if (!Config_extxyz_name_end(name)) return FALSE;
+    if ((p = Config_extxyz_frame_separator(name))) *p = 0;
+    /* (a copy of a file elsewhere, or what is in an archive) */
+    if (Remote_origin(name)) return TRUE;
+    if (!Config_extxyz_one_frame(name)) return TRUE;
+    files = numerically_sorted_glob(name, &globbuf);
+    if (files > 0) globfree(&globbuf);
+    return files <= 1;
+}
+
 static bool proc_load_config_advance(int iw, char *instr, char **outstr)
 {
   char *p;
+  char stepped[MAX_FILENAME_SIZE];
 
 #ifdef ATOMEYE_LIB
   /* release lock during call back so new events can be queued */
@@ -3178,7 +3200,9 @@ static bool proc_load_config_advance(int iw, char *instr, char **outstr)
     /* a copy of a file elsewhere is fetched again */
     if (instr && strstr(instr, "reload"))
         Remote_refresh(config_fname);
-    if (Config_extxyz_name_end(config_fname)) {
+    if ((instr && strstr(instr, "reload")) ? 
+        (Config_extxyz_name_end(config_fname) != NULL) :
+        config_steps_frames(stepped)) {
       // Remove trailing frame number from current filename 
       // and append instruction "forward", "backward", "first" or "last"
       strcpy (buf, config_fname);
@@ -3191,7 +3215,9 @@ static bool proc_load_config_advance(int iw, char *instr, char **outstr)
     } else {
       if (instr) {
         int how_much;
-        strncpy (buf, config_fname, sizeof(buf));
+        /* (one of a sequence of Extended XYZ files: without its frame) */
+        strncpy (buf, Config_extxyz_name_end(config_fname) ?
+                 stepped : config_fname, sizeof(buf));
         if (sscanf(instr, " %d", &how_much) == 1)
             Numerically_sorted_glob_advance(buf, how_much);
         else if (strstr(instr, "forward")) 
@@ -3242,9 +3268,7 @@ static char *watch_frame(char *name)
 static bool watch_stat(char *name, long long *size, long long *mtime)
 {
     struct stat st;
-    strcpy(name, config_fname);
-    if (Config_extxyz_name_end(name)) *watch_frame(name) = 0;
-    else Numerically_sorted_glob_last(name);
+    if (!config_steps_frames(name)) Numerically_sorted_glob_last(name);
     if (stat(name, &st) != 0) return FALSE;
     *size = (long long) st.st_size;
     *mtime = (long long) st.st_mtime;
@@ -4659,15 +4683,10 @@ static bool cui_treatevent_files(int iw)
     if (watch_changed(iw)) {
         outstr = NULL;
         printf("\nwatch: there is something new\n");
-        if (Config_extxyz_name_end(config_fname)) {
-            strcpy(name, config_fname);
-            *watch_frame(name) = 0;
+        if (config_steps_frames(name))
             strcat(name, ":last");
-        }
-        else {
-            strcpy(name, config_fname);
+        else
             Numerically_sorted_glob_last(name);
-        }
         result = proc_load_config(iw, name, &outstr) || result;
         watch_seen(iw);
     }

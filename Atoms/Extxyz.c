@@ -169,9 +169,12 @@ int (*Config_extxyz_partial)
 int (*Config_extxyz_partial_index)
 (const char *fname, long long from, int max, long long *offset,
  long long *next, int *complete) = NULL;
-/* Have the frame that starts at offset here: 0 if it cannot be got. */
-/* Any thread may ask.                                               */
-int (*Config_extxyz_partial_fetch) (const char *fname, long long offset) = NULL;
+/* Have the frame that starts at offset here, or with length > 0     */
+/* just so many bytes from offset on: 0 if they cannot be got; *at   */
+/* is where in fname they are, which is not where they are in the    */
+/* file it is a copy of. Any thread may ask.                         */
+int (*Config_extxyz_partial_fetch)
+(const char *fname, long long offset, long long length, long long *at) = NULL;
 #define EXTXYZ_PARTIAL(fname) \
     (Config_extxyz_partial && Config_extxyz_partial (fname, NULL, NULL))
 
@@ -372,6 +375,19 @@ static long long extxyz_frame_offset (char *fname, int k)
 } /* end extxyz_frame_offset() */
 
 
+/* Is fname (with no frame after it) a file of one frame and no more? */
+/* Such a file may be one of a numbered sequence of files, which is   */
+/* then stepped through as its frames would be.                       */
+int Config_extxyz_one_frame (char *fname)
+{
+    struct stat st;
+    if (stat(fname, &st) != 0) return (0);
+    extxyz_index_check (fname);
+    return ( (extxyz_frame_offset (fname, 0) >= 0) &&
+             (extxyz_frame_offset (fname, 1) < 0) );
+} /* end Config_extxyz_one_frame() */
+
+
 /* Number of columns of a per-atom array (scalars are stored as vectors) */
 #define EXTXYZ_NCOLS(e) (((e)->nrows == 0) ? 1 : (e)->ncols)
 
@@ -444,7 +460,7 @@ void Config_extxyz_load_at
     if (extxyz_grammar == NULL)
         extxyz_grammar = compile_extxyz_kv_grammar();
     if ( EXTXYZ_PARTIAL(fname) &&
-         !Config_extxyz_partial_fetch (fname, offset) )
+         !Config_extxyz_partial_fetch (fname, offset, 0, &offset) )
         pe ("Config_load_extxyz: the frame of \"%s\" could not be "
             "fetched.\n", fname);
     fp = extxyz_fopen(fname, "rb");
