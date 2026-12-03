@@ -69,7 +69,7 @@ double M3maxrowradius (double H[3][3])
 /* by (H[0][], H[1][], H[2][]) in the row i direction.      */
 double M3rowthickness (double H[3][3], int i)
 {
-    static double normal[3];
+    double normal[3];
     if (i==0)
         V3Normalize(V3cross(&H[1][0],&H[2][0],normal));
     else if (i==1)
@@ -89,7 +89,7 @@ double M3rowthickness (double H[3][3], int i)
 /* formed by (H[0][], H[1][], H[2][]), in thickness[].       */
 double *M3rowthicknesses (double H[3][3], double thickness[3])
 {
-    static double normal[3];
+    double normal[3];
     V3Normalize(V3cross(&H[1][0],&H[2][0],normal));
     thickness[0] = fabs(V3DOT(normal,&H[0][0]));
     V3Normalize(V3cross(&H[2][0],&H[0][0],normal));

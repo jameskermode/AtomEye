@@ -2356,7 +2356,8 @@ int main (int argc, char *argv[])
 
 /* possible auxiliary properties stored in CONFIG file: */
 static ConfigAuxiliary CONFIG_aux_own = {0};
-ConfigAuxiliary *CONFIG_aux = &CONFIG_aux_own;
+ConfigAuxiliary *CONFIG_aux_shared = &CONFIG_aux_own;
+__thread ConfigAuxiliary *CONFIG_aux_mine = NULL;
 
 /* Free all auxiliary properties */
 void Config_free_auxiliary()

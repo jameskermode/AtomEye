@@ -714,6 +714,10 @@ void redirect_stderr_to (FILE *fp);
 
 /* perror() driver using strf() */
 void pe (char *format, ...);
+/* A thread that must not end the program points this at where pe() */
+/* is to jump to when called on it, which then prints nothing.      */
+#include <setjmp.h>
+extern __thread jmp_buf *pe_catch;
 
 /* print to stderr stream */
 void pr (char *format, ...);

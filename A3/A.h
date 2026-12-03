@@ -188,6 +188,7 @@ void viewer_thread_exit (void);
 void select_fbasename (char *raw);
 
 /* load.c: */
+int frame_read (char *fname, int small_cell_err_handler);
 void config_build (int format, int small_cell_err_handler, FILE *species,
                    bool newline, FILE *nl_info, double *nl_seconds);
 
@@ -261,7 +262,15 @@ bool change_central_symm_neighbormax (int iw);
 void geo_clear_has_evaluated_flags();
 void geo_set_should_evaluate_flag (int i);
 void evaluate_geo_measures();
-void evaluate_geo_measures();
+/* which measures a load works out, and how */
+typedef struct
+{
+    int should_evaluate[MAX_GEO_MEASURES];
+    int shear_strain_subtract_mean, central_symm_neighbormax;
+} GeoSettings;
+void geo_settings (GeoSettings *g);
+void frame_geo_measures (Frame *frame, GeoSettings *g);
+void geo_measures_loaded (GeoSettings *g);
 
 /* utils.c: */
 AX_3D_Lines *plane_wireframe
@@ -315,7 +324,7 @@ bool xtal_origin_zero (int iw);
 void print_coordination_histogram();
 void print_shear_strain_summary();
 bool geo_require (int iw, int k);
-void evaluate_coordination();
+void evaluate_coordination (Frame *frame);
 bool print_atom (int iw, int i);
 bool find_atom (int iw);
 bool print_bond (int iw, int k);

@@ -3074,7 +3074,7 @@ static bool proc_load_config(int iw, char *instr, char **outstr)
 
     old_np = frame->np;
     CLONE(frame->symbol, SYMBOL_SIZE*frame->np, char, old_symbol);
-    i = CONFIG_LOAD(config_fname, Config_Aapp_to_Alib);
+    i = frame_read (config_fname, n[iw].small_cell_err_handler);
 
 #ifndef ATOMEYE_LIB
     config_build (i, n[iw].small_cell_err_handler, stdout, TRUE, stdout, NULL);
@@ -5666,7 +5666,7 @@ int atomeyelib_init(int argc, char *argv[], Atomeyelib_atoms *data)
       }
       i = CONFIG_CFG_LOADED;
     } else 
-      i = CONFIG_LOAD (config_fname, Config_Aapp_to_Alib);
+      i = frame_read (config_fname, NEIGHBORLIST_DEF_SMALL_CELL_ERR_HANDLER);
 #ifdef USE_CUI
     if (cui_enabled && IS_MANAGER) timing[1] = cui_wtime() - timing[0];
 #endif

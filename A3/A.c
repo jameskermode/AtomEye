@@ -1194,7 +1194,11 @@ int main (int argc, char *argv[])
 #ifdef USE_CUI
     if (cui_enabled && IS_MANAGER) timing[0] = cui_wtime();
 #endif
-    i = CONFIG_LOAD (config_fname, Config_Aapp_to_Alib);
+#ifdef USE_CUI
+    i = frame_read (config_fname, cui_small_cell_err_handler);
+#else
+    i = frame_read (config_fname, NEIGHBORLIST_DEF_SMALL_CELL_ERR_HANDLER);
+#endif
 #ifdef USE_CUI
     if (cui_enabled && IS_MANAGER) timing[1] = cui_wtime() - timing[0];
 #endif

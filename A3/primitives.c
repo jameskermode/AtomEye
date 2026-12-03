@@ -228,7 +228,8 @@ void reload_config (int iw, bool term_input_filename)
 
     old_np = frame->np;
     CLONE(frame->symbol, SYMBOL_SIZE*frame->np, char, old_symbol);
-    i = CONFIG_LOAD (config_fname, Config_Aapp_to_Alib);
+    i = frame_read (config_fname,
+                    NEIGHBORLIST_SMALL_CELL_ERR_HANDLER_MULTIPLY);
     config_build (i, NEIGHBORLIST_SMALL_CELL_ERR_HANDLER_MULTIPLY, stdout,
                   TRUE, stdout, NULL);
     V3mM3 (hook_s, frame->H, tmp);

@@ -119,6 +119,65 @@ capture_png e.png
 load_config_advance 2
 capture_png f.png
 """),
+    # stepping, where the next frame is built before it is asked for with
+    # the settings of the moment: a setting changed in between means that
+    # frame is not the one to show
+    "ahead": ([], {"t.xyz": bcc(4, frames=12)}, "t.xyz", """
+resize 240 180
+shear_strain_coloring
+load_config_forward
+load_config_forward
+capture_png a.png
+central_symmetry_coloring
+load_config_forward
+capture_png b.png
+load_config_forward
+print_atom_info 5
+capture_png c.png
+toggle_bond_mode
+rcut_patch start Fe Fe
+rcut_patch 0.5
+rcut_patch finish
+load_config_forward
+capture_png d.png
+load_config_forward
+capture_png e.png
+load_config_backward
+load_config_backward
+capture_png f.png
+change_shear_strain_subtract_mean
+load_config_backward
+load_config_backward
+shear_strain_coloring
+capture_png g.png
+aux_property_coloring w
+load_config_forward
+load_config_forward
+capture_png h.png
+load_config t.xyz:9
+load_config_forward
+load_config_forward
+load_config_forward
+capture_png i.png
+"""),
+    # the same with a cell so small that it is repeated, or not checked
+    "ahead_small": ([], {"t.xyz": bcc(1, frames=8)}, "t.xyz", """
+resize 240 180
+toggle_bond_mode
+load_config_forward
+load_config_forward
+capture_png a.png
+toggle_small_cell_mode
+capture_png b.png
+load_config_forward
+load_config_forward
+capture_png c.png
+toggle_small_cell_mode
+load_config_backward
+load_config_backward
+aux_property_coloring w
+capture_png d.png
+"""),
     "other_file": (["si.xyz", "fe.cfg", "water.pdb"], {}, "si.xyz", """
 resize 240 180
 load_config fe.cfg
