@@ -32,7 +32,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libpng-dev libjpeg-dev \
             libgsl-dev liblapack-dev libblas-dev libpcre2-dev libhdf5-dev \
-            xvfb ${{ matrix.packages }}
+            xvfb x11-utils ${{ matrix.packages }}
           pip install meson ninja pyleri numpy ase
       - name: Configure
         run: >
@@ -61,6 +61,8 @@ jobs:
         run: |
           if [ "${{ matrix.window_system }}" = sdl3 ]; then xvfb-run -a tests/window.sh build/A; fi
           xvfb-run -a python tests/test_process_window.py
+          # a cloned window that is closed goes at once (xwininfo counts them)
+          if [ "${{ matrix.window_system }}" = x11 ]; then xvfb-run -a tests/clone_close.sh build/A; fi
       - name: Install with pip and test the installed package
         if: matrix.cc == 'gcc'
         timeout-minutes: 10
