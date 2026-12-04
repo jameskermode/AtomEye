@@ -30,7 +30,8 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libpng-dev libjpeg-dev libpcre2-dev
+          # (ffmpeg: for views sent as video, see atomeye.viewport)
+          sudo apt-get install -y pkg-config libpng-dev libjpeg-dev libpcre2-dev ffmpeg
           pip install meson ninja pyleri pillow playwright build pytest \
             anywidget numpy ase twine
       - name: Install the Emscripten SDK
@@ -100,6 +101,12 @@ jobs:
         run: python wasm/test_viewer_page.py site
       - name: Test the application page, as on a tablet
         run: python wasm/test_app.py site/app app.png
+      - name: Test views drawn by the viewer and sent as pictures and as video
+        env:
+          PYTHONPATH: Python
+        run: |
+          ATOMEYE_BINARY="$PWD/build-native/A" python tests/test_viewport.py . | tee viewport.out
+          grep -q 'video (H.264) tested' viewport.out
       - name: Test atomeye-serve, which serves the application with files of one's own
         # (with the viewer here, also views drawn by it and shown as pictures)
         env:

@@ -125,6 +125,53 @@ try:
     status, body = ask("GET", "/data/si.xyz")
     assert status == 200 and body == open(os.path.join(root, "si.xyz"), "rb").read()
 
+    # asked for as video: H.264 if this computer's ffmpeg can make it,
+    # with a still that loses nothing when the view rests; JPEG if not
+    view = viewport.Client(base, "si.xyz", 320, 240, format="h264")
+    got = until(view, "F png")
+    kinds = [line.split()[0] for line, _ in got if line[0] in "FVC"]
+    if viewport.encoder():
+        assert kinds[:2] == ["C", "V"] and "F" not in kinds[:-1], kinds
+        described = [line for line, _ in got if line.startswith("C ")][0].split()
+        assert described[1].startswith("avc1.") and described[2:4] == ["320", "240"]
+        first = [(line, body) for line, body in got if line.startswith("V ")][0]
+        assert first[0].split()[5] == "1" and len(first[1]) == int(first[0].split()[4])
+        view.send("event mouse 1 100 100 1 1 0", "event mouse 0 140 110 1 1 0",
+                  "event mouse 2 140 110 1 0 0")
+        moved = [line for line, _ in until(view, "F png") if line.startswith("V ")]
+        assert len(moved) == 1 and moved[0].split()[5] == "0", moved
+        # another size: described again, from a frame that needs none before
+        view.send("resize 200 150")
+        again = [line.split() for line, _ in until(view, "V ") if line[0] in "VC"]
+        assert again[0][0] == "C" and again[0][2:4] == ["200", "150"], again
+        assert again[1][5] == "1", again
+        print("video (H.264) tested")
+    else:
+        assert kinds[0] == "F" and "V" not in kinds, kinds
+        print("no ffmpeg with an H.264 encoder here: JPEG instead, as it should be")
+    view.close()
+
+    if viewport.encoder():
+        # frames nobody reads are dropped together, and what comes next
+        # starts with one that needs none before it
+        session = viewport.Session(os.path.join(root, "si.xyz"), 160, 120, format="h264")
+        deadline = time.time() + 30
+        while not any(l.startswith("V ") for l, _ in session.read(1)):
+            assert time.time() < deadline
+        session.send(*["rotate 1 0.02"] * (3 * viewport.VIDEO_WAITING))
+        time.sleep(3)
+        waiting = session.read(1)
+        session.send("rotate 1 0.02")
+        while not any(l.startswith("V ") for l, _ in waiting[-1:]):
+            assert time.time() < deadline
+            waiting += session.read(1)
+        video = [l.split() for l, _ in waiting if l[0] in "VC"]
+        assert len(video) <= viewport.VIDEO_WAITING + 4, len(video)
+        assert video[0][0] == "C", video[0]
+        for one, next_one in zip(video, video[1:]):
+            assert one[0] != "C" or next_one[5] == "1", (one, next_one)
+        session.close()
+
     # whoever was looking goes away: the viewer is ended
     view = viewport.Client(base, "si.xyz", 160, 120)
     until(view, "F ")

@@ -956,8 +956,17 @@ export async function createRemoteViewer(options = {}) {
   let help = null, context = null;
   let frames = 0, index = options.frame || 0;
 
+  // Video (H.264, each picture as the difference from the last: a
+  // tenth of the bytes) where this browser can decode it; the server
+  // sends JPEG instead if it has no encoder.
   const wanted = { file, width, height };
   if (options.format) wanted.format = options.format;
+  else if (typeof VideoDecoder !== "undefined") {
+    try {
+      const can = await VideoDecoder.isConfigSupported({ codec: "avc1.42E01F" });
+      if (can && can.supported) wanted.format = "h264";
+    } catch (e) { /* JPEG then */ }
+  }
   const opened = await fetch(`${base}/view`, { method: "POST", body: JSON.stringify(wanted) });
   if (!opened.ok)
     throw new Error((await opened.text()).trim() ||
@@ -1029,29 +1038,70 @@ export async function createRemoteViewer(options = {}) {
     } catch (e) {
       return;
     }
-    if (mine > drawn && !destroyed) {
-      drawn = mine;
-      width = bitmap.width;
-      height = bitmap.height;
-      if (canvas) {
-        if (canvas.width !== width || canvas.height !== height) {
-          canvas.width = width;
-          canvas.height = height;
-        }
-        if (!context) context = canvas.getContext("2d");
-        context.drawImage(bitmap, 0, 0);
-      }
-      viewer.pictures++;
-      viewer.sharp = format === "png";
-      started = true;
-      first();
-    }
+    show(mine, bitmap, bitmap.width, bitmap.height, format === "png");
     if (bitmap.close) bitmap.close();
+  }
+
+  // Video: frames are decoded in the order they come, and share the
+  // count of the pictures so that a still that came later is not drawn
+  // over by a frame that was decoded later.
+  let decoder = null, needKey = true, videoSize = [0, 0];
+  function show(mine, source, w, h, sharp) {
+    if (mine <= drawn || destroyed) return;
+    drawn = mine;
+    width = w;
+    height = h;
+    if (canvas) {
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      if (!context) context = canvas.getContext("2d");
+      context.drawImage(source, 0, 0);
+    }
+    viewer.pictures++;
+    viewer.sharp = sharp;
+    started = true;
+    first();
+  }
+  function video(parts, bytes) {
+    if (parts[0] === "C") {
+      if (decoder && decoder.state !== "closed") decoder.close();
+      decoder = new VideoDecoder({
+        output: (frame) => {
+          show(frame.timestamp, frame, videoSize[0], videoSize[1], false);
+          frame.close();
+        },
+        error: (e) => {
+          onPrint(`video could not be decoded (${(e && e.message) || e})`);
+          decoder = null;
+        },
+      });
+      decoder.configure({ codec: parts[1], description: bytes, optimizeForLatency: true });
+      needKey = true;
+      return;
+    }
+    const key = parts[5] === "1";
+    if (!decoder || decoder.state !== "configured" || (needKey && !key)) return;
+    needKey = false;
+    videoSize = [parseInt(parts[2], 10), parseInt(parts[3], 10)];
+    viewer.video++;
+    decoder.decode(new EncodedVideoChunk(
+      { type: key ? "key" : "delta", timestamp: ++serial, data: bytes }));
   }
 
   function record(line, bytes) {
     const kind = line[0], text = line.slice(2);
-    if (kind === "F") {
+    if (kind === "V" || kind === "C") {
+      viewer.received += bytes.length;
+      if (kind === "V") answered();
+      try {
+        video(line.split(" "), bytes);
+      } catch (e) {
+        onPrint(`video could not be decoded (${(e && e.message) || e})`);
+        decoder = null;
+      }
+    } else if (kind === "F") {
       viewer.received += bytes.length;
       answered();
       picture(line.split(" ")[1], bytes);
@@ -1095,7 +1145,7 @@ export async function createRemoteViewer(options = {}) {
           if (end < 0) break;
           const line = decoder.decode(held.subarray(0, end));
           let size = 0;
-          if (line.startsWith("F ")) {
+          if (/^[FVC] /.test(line)) {
             size = parseInt(line.split(" ")[4], 10) || 0;
             if (held.length < end + 1 + size) break;
           }
@@ -1119,6 +1169,8 @@ export async function createRemoteViewer(options = {}) {
     pictures: 0,
     received: 0,
     sharp: false,
+    // how many of them came as frames of video
+    video: 0,
     get ready() { return Promise.resolve(); },
     load() { return HERE; },
     append() { return HERE; },
@@ -1168,6 +1220,7 @@ export async function createRemoteViewer(options = {}) {
         fetch(address, { method: "DELETE", keepalive: true }).catch(() => undefined);
       over = true;
       abort.abort();
+      if (decoder && decoder.state !== "closed") decoder.close();
     },
   };
 

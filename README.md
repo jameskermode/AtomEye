@@ -287,8 +287,12 @@ browser. A view is asked for with
 `POST …/view` (`{"file": "run1/traj.xyz", "width": 800, "height": 600}`),
 read as a stream of pictures from `GET …/view/<id>` and driven by
 commands sent to `POST …/view/<id>`; `atomeye.viewport.Client` does this
-from Python. Pictures are JPEG while the view moves and a PNG that loses
-nothing once it has been still for a third of a second. Not on Windows.
+from Python. While the view moves the pictures are H.264 video if that computer has
+`ffmpeg` with an encoder (`libx264` or `libopenh264`; it is run as a
+program, nothing is linked) and the browser can decode it, about 10 kB a
+picture at 800x600; JPEG otherwise, about six times that. Once the view
+has been still for a third of a second a PNG that loses nothing follows.
+Not on Windows.
 
 iPadOS stops a tunnel soon after its ssh application goes to the
 background, so run the ssh command on a computer that is always on and

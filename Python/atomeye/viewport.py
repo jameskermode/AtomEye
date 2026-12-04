@@ -11,10 +11,19 @@ to sending the configuration and drawing it at the other end.
 and :class:`Client` is the other end of that in Python. Only the standard
 library is used.
 
+Asked for "h264", the pictures of a view that is moving are video: each
+is encoded as the difference from the last by the ``ffmpeg`` of this
+computer, run as a program, if it has one with an H.264 encoder (a tenth
+of the bytes of JPEG, measured on a turning crystal); JPEG otherwise.
+
 What is handed on is a sequence of records, each a line of text and, for
 a picture, its bytes after it::
 
     F <format> <width> <height> <bytes>   a picture (jpg or png)
+    C <codec> <width> <height> <bytes>    video follows: how to decode it
+                                          (the avcC of H.264)
+    V h264 <width> <height> <bytes> <key> a frame of video, 1 if it needs
+                                          none before it
     N                                     an event changed nothing
     P <question>\\t<default>               a key needs an argument: answer
                                           with the command "answer ..."
@@ -36,6 +45,106 @@ import urllib.parse
 STILL_AFTER = 0.35
 # a session nobody reads from is ended after this long
 UNREAD_FOR = 30.0
+# more frames of video than this waiting to be read are dropped together
+VIDEO_WAITING = 8
+
+
+_encoder = []
+
+
+def encoder():
+    """The arguments that make this computer's ffmpeg encode H.264 with
+    no delay, [program, ...], or None if it cannot. ATOMEYE_FFMPEG names
+    the program ("none" for none)."""
+    if not _encoder:
+        found = None
+        program = os.environ.get("ATOMEYE_FFMPEG") or shutil.which("ffmpeg")
+        if program and program != "none":
+            try:
+                listed = subprocess.run(
+                    [program, "-hide_banner", "-encoders"], stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    timeout=20).stdout.decode("utf-8", "replace")
+            except (OSError, subprocess.SubprocessError):
+                listed = ""
+            if " libx264 " in listed:
+                found = [program, "-c:v", "libx264", "-preset", "veryfast",
+                         "-tune", "zerolatency", "-crf", "26"]
+            elif " libopenh264 " in listed:
+                found = [program, "-c:v", "libopenh264", "-b:v", "2M"]
+        _encoder.append(found)
+    return _encoder[0]
+
+
+class Encoder:
+    """ffmpeg turning raw pictures of one size into H.264, a frame out
+    for each one in. emit(encoder, line, bytes) is given the records."""
+
+    def __init__(self, width, height, emit):
+        self.size = (width, height)
+        self._emit = emit
+        how = encoder()
+        self._proc = subprocess.Popen(
+            [how[0], "-hide_banner", "-loglevel", "error",
+             "-f", "rawvideo", "-pixel_format", "rgb24",
+             "-video_size", "%dx%d" % (width, height), "-framerate", "30",
+             "-i", "pipe:0", *how[1:],
+             # (the codec halves the colour's resolution: even sizes)
+             "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p",
+             # FLV says where each frame ends, which bare H.264 does not
+             "-flush_packets", "1", "-f", "flv", "pipe:1"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, bufsize=0)
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        source = self._proc.stdout
+
+        def take(count):
+            data = b""
+            while len(data) < count:
+                more = source.read(count - len(data))
+                if not more:
+                    raise EOFError
+                data += more
+            return data
+        try:
+            take(13)
+            while True:
+                tag = take(11)
+                body = take(int.from_bytes(tag[1:4], "big"))
+                take(4)
+                # video, AVC: its description, or a frame
+                if tag[0] != 9 or len(body) < 5 or body[0] & 15 != 7:
+                    continue
+                data = body[5:]
+                if body[1] == 0 and len(data) > 3:
+                    self._emit(self, "C avc1.%02x%02x%02x %d %d %d"
+                               % (data[1], data[2], data[3], *self.size, len(data)), data)
+                elif body[1] == 1:
+                    self._emit(self, "V h264 %d %d %d %d"
+                               % (*self.size, len(data), body[0] >> 4 == 1), data)
+        except (EOFError, OSError, ValueError):
+            pass
+
+    def feed(self, raw):
+        try:
+            self._proc.stdin.write(raw)
+            return True
+        except OSError:
+            return False
+
+    def close(self):
+        for pipe in (self._proc.stdin, self._proc.stdout):
+            try:
+                pipe.close()
+            except OSError:
+                pass
+        try:
+            self._proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            self._proc.kill()
+            self._proc.wait()
 
 
 def available():
@@ -64,8 +173,14 @@ class Session:
     """
 
     def __init__(self, path, width=800, height=600, format="jpg=80", binary=None):
-        self.format = format
-        self.lossy = not format.startswith(("png", "raw"))
+        # video if it was asked for and can be made here
+        self._video = format == "h264" and encoder() is not None
+        self._encoder = None
+        self._stale = False
+        if format == "h264":
+            format = "raw" if self._video else "jpg=80"
+        self.format = "h264" if self._video else format
+        self.lossy = self._video or not format.startswith(("png", "raw"))
         where = tempfile.mkdtemp(prefix="atomeye-view-")
         if any(c.isspace() for c in where):
             # (the name is an argument of a command: no spaces)
@@ -122,8 +237,47 @@ class Session:
                     self._records.remove(old)
                 self._changed = time.monotonic()
                 self._sharp = not line.startswith("F jpg")
+            elif line.startswith("V "):
+                self._changed = time.monotonic()
+                self._sharp = False
+                # frames of video cannot be left out one by one: when
+                # too many are waiting, all go, and the encoder starts
+                # again with a frame that needs none before it
+                waiting = [r for r in self._records if r[0][:2] in ("V ", "C ")]
+                if len(waiting) > VIDEO_WAITING:
+                    for old in waiting:
+                        self._records.remove(old)
+                    self._stale = True
+                    return
             self._records.append((line, body))
             self._lock.notify_all()
+
+    def _encoded(self, encoder, line, body):
+        """A record from an encoder: passed on unless it is of frames
+        that were dropped, or of an encoder that has been replaced."""
+        with self._lock:
+            if encoder is not self._encoder or self._stale:
+                return
+        self._add(line, body)
+
+    def _encode(self, line, body):
+        """A raw picture from the viewer, as video."""
+        size = tuple(int(x) for x in line.split()[2:4])
+        old = None
+        with self._lock:
+            if self._encoder and (self._stale or self._encoder.size != size):
+                old, self._encoder = self._encoder, None
+            self._stale = False
+            if self._encoder is None:
+                self._encoder = Encoder(size[0], size[1], self._encoded)
+            encoder = self._encoder
+        if old:
+            old.close()
+        if not encoder.feed(body):
+            with self._lock:
+                if self._encoder is encoder:
+                    self._encoder = None
+            encoder.close()
 
     def _read_pictures(self):
         source = self._pictures
@@ -139,7 +293,10 @@ class Session:
                     body = source.read(size)
                     if len(body) < size:
                         break
-                self._add(line, body)
+                if self._video and line.startswith("F raw "):
+                    self._encode(line, body)
+                else:
+                    self._add(line, body)
         except (OSError, ValueError, IndexError):
             pass
 
@@ -208,6 +365,8 @@ class Session:
             os.close(self._keep)
         except OSError:
             pass
+        if self._encoder:
+            self._encoder.close()
         shutil.rmtree(self._where, ignore_errors=True)
 
 
@@ -298,7 +457,7 @@ class Client:
                 # (sent to keep a quiet connection open)
                 continue
             body = b""
-            if line.startswith("F "):
+            if line[:2] in ("F ", "V ", "C "):
                 size = int(line.split()[4])
                 body = self._response.read(size)
             yield line, body

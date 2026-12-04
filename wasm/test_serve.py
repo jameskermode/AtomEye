@@ -119,6 +119,9 @@ try:
                 pg.wait_for_timeout(800)
                 turned = pg.evaluate(HASH)
                 check("dragging turns it, and it comes to rest sharp", turned != still and pg.evaluate("viewer.sharp"))
+                from atomeye import viewport
+                frames = pg.evaluate("viewer.video")
+                check("as video when the server has ffmpeg to encode it (%s here), as JPEG when not" % ("it has" if viewport.encoder() else "none"), (frames >= 5) if viewport.encoder() else (frames == 0))
                 pg.click("#next")
                 pg.wait_for_function("document.getElementById('count').textContent === '2/2'", timeout=20000)
                 pg.wait_for_function("window.viewer.sharp", timeout=20000)
