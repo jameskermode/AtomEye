@@ -119,4 +119,35 @@ else:
     handle.viewer.close()
     print('ASE plugin not installed: tested view_atomeye() directly')
 
+# the `atomeye` command converts "ase:file" with the Python it runs under,
+# which has ASE, and not with whatever "python3" the PATH has
+import shutil
+import subprocess
+if os.name != 'nt':
+    where = tempfile.mkdtemp()
+    with open(os.path.join(where, 'python3'), 'w') as f:
+        f.write('#!/bin/sh\nexit 1\n')
+    os.chmod(os.path.join(where, 'python3'), 0o755)
+    from ase.io import write
+    write(os.path.join(where, 'POSCAR'), at, format='vasp')
+    with open(os.path.join(where, 'tool.script'), 'w') as f:
+        f.write('resize 200 150\ncapture_png tool.png\nquit\n')
+    env = dict(os.environ, PATH=where + os.pathsep + os.environ['PATH'],
+               ATOMEYE_BINARY=os.path.abspath(atomeye.find_binary()),
+               PYTHONPATH=os.path.dirname(os.path.dirname(
+                   os.path.abspath(atomeye.__file__))))
+    env.pop('ATOMEYE_PYTHON', None)
+    done = subprocess.run(
+        [sys.executable, '-c', 'import atomeye; atomeye.main()', '-nowindow',
+         '-f=tool.script', 'ase:POSCAR'], cwd=where, env=env,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, universal_newlines=True)
+    assert done.returncode == 0, done.stdout
+    assert os.path.exists(os.path.join(where, 'tool.png')), done.stdout
+    env = {'ATOMEYE_PYTHON': 'mine'}
+    atomeye._own_python(env)
+    assert env['ATOMEYE_PYTHON'] == 'mine'
+    shutil.rmtree(where)
+    print('the command uses its own Python for ASE')
+
 print('atomeye process test passed')
