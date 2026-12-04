@@ -147,6 +147,15 @@ class Encoder:
             self._proc.wait()
 
 
+def through_ase(name):
+    """("ase:" or "ase+<format>:", the rest) of a name that asks for a
+    file to be read with ASE, as the viewer takes it; ("", name) of any
+    other."""
+    import re
+    asked = re.match(r"ase(\+[A-Za-z0-9_.-]+)?:", name)
+    return (asked.group(0), name[asked.end():]) if asked else ("", name)
+
+
 def available():
     """None if sessions can be run here, or why not."""
     if not hasattr(os, "mkfifo"):
@@ -172,7 +181,10 @@ class Session:
     view and not a queue of old ones.
     """
 
-    def __init__(self, path, width=800, height=600, format="jpg=80", binary=None):
+    def __init__(self, path, width=800, height=600, format="jpg=80", binary=None,
+                 reader=""):
+        """reader is "ase:" or "ase+<format>:" for a file that ASE is to
+        read (see through_ase()), and is put before its name."""
         # video if it was asked for and can be made here
         self._video = format == "h264" and encoder() is not None
         self._encoder = None
@@ -199,8 +211,9 @@ class Session:
         self._keep = os.open(pipe, os.O_WRONLY)
         path = os.path.abspath(path)
         self._proc = subprocess.Popen(
-            [binary or _binary(), "-nowindow", os.path.basename(path)],
-            cwd=os.path.dirname(path), stdin=subprocess.PIPE,
+            [binary or _binary(), "-nowindow", reader + os.path.basename(path)],
+            cwd=os.path.dirname(path), env=self._environment(),
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             # (nothing kept back to be written when the viewer has gone)
             bufsize=0)
@@ -212,6 +225,18 @@ class Session:
         self.send("resize %d %d" % (width, height), "stream %s %s" % (pipe, format))
         for work in (self._read_pictures, self._read_output, self._watch):
             threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def _environment():
+        """The viewer converts what ASE reads with the Python it is told
+        of: this one, if it has ASE and none was named."""
+        env = dict(os.environ)
+        try:
+            from . import _own_python
+            _own_python(env)
+        except ImportError:
+            pass
+        return env
 
     # -- to the viewer
 

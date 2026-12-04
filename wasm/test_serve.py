@@ -146,6 +146,16 @@ try:
                 pg.set_input_files("#file", os.path.join(tests, "fe.cfg"))
                 pg.wait_for_function("window.viewer && !window.viewer.remote && document.title === 'fe.cfg - AtomEye'", timeout=60000)
                 check("a file opened from this device is drawn here again", "view=" not in pg.url and not errors)
+                try:
+                    import ase.build, ase.io
+                except ImportError:
+                    print("no ASE here: a view of what it reads is not tried")
+                else:
+                    ase.io.write(os.path.join(root, "run 1", "POSCAR"), ase.build.bulk("Cu", cubic=True) * (2, 2, 2), format="vasp")
+                    pg.goto(base + "/files")
+                    pg.click("li:has-text('POSCAR') >> a.view")
+                    pg.wait_for_function("window.viewer && window.viewer.remote && window.viewer.sharp", timeout=60000)
+                    check("a file that ASE reads, drawn where it is", pg.title() == "POSCAR - AtomEye" and "view=ase%3Arun+1%2FPOSCAR" in pg.url and not errors)
                 pg.goto(base + "/?view=nothere.xyz")
                 pg.wait_for_function("window.viewer && document.title !== 'AtomEye'", timeout=60000)
                 check("a view that cannot be had says so", "no such file" in pg.evaluate("document.getElementById('toast').textContent"))

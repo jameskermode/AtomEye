@@ -495,11 +495,12 @@ async function openView(file, frame = 0) {
   }
   if (viewer) viewer.destroy();
   viewer = window.viewer = remote;
-  items = [{ name: baseName(file) }];
+  const shown = baseName(file.replace(/^ase(\+[A-Za-z0-9_.-]+)?:/, ""));
+  items = [{ name: shown }];
   counted();
   hushed();
   setSource(file, "view");
-  document.title = `${baseName(file)} - AtomEye`;
+  document.title = `${shown} - AtomEye`;
 }
 async function openUrl(url, frame = 0) {
   url = fileAddress(url.trim());
@@ -589,7 +590,7 @@ async function start() {
       await openView(params.get("view"), frame);
     } catch (e) {
       problem = `${e.message}. Fetching the file to draw it here instead.`;
-      params.set("url", "data/" + params.get("view").replace(/^data\//, ""));
+      params.set("url", "data/" + params.get("view").replace(/^ase(\+[A-Za-z0-9_.-]+)?:/, "").replace(/^data\//, ""));
       params.delete("view");
     }
   }

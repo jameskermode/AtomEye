@@ -427,9 +427,10 @@ def run(path, how=None, stdin=None, stdout=None):
     how = how_to_show(how)
     depth = colours()
     frame = 0
-    name = path
-    if not os.path.exists(path) and ":" in path:
-        name, _, number = path.rpartition(":")
+    # ("ase:file" and "ase+format:file" are read with ASE, as by the viewer)
+    reader, name = viewport.through_ase(path)
+    if not os.path.exists(name) and ":" in name:
+        name, _, number = name.rpartition(":")
         frame = int(number) if number.isdigit() else 0
     if not os.path.isfile(name):
         print("atomeye --tty: %s: no such file" % name, file=sys.stderr)
@@ -467,12 +468,13 @@ def run(path, how=None, stdin=None, stdout=None):
         touched = time.monotonic()
         session = viewport.Session(
             name, width, height,
-            format={"blocks": "raw", "kitty": "raw", "iterm": "jpg=85"}[how])
+            format={"blocks": "raw", "kitty": "raw", "iterm": "jpg=85"}[how],
+            reader=reader)
         # (the names of the commands, for Tab at the command prompt)
         session.send("commands")
         bonds, names = None, []
         if frame:
-            session.send("load_config %s:%d" % (os.path.basename(name), frame))
+            session.send("load_config %s%s:%d" % (reader, os.path.basename(name), frame))
         shown, held, last_line = None, b"", None
         pending_escape = 0.0
 
@@ -724,7 +726,7 @@ def run(path, how=None, stdin=None, stdout=None):
 
 
 def main(arguments):
-    """``atomeye --tty[=blocks|kitty|iterm] file[:frame]``"""
+    """``atomeye --tty[=blocks|kitty|iterm] [ase:]file[:frame]``"""
     how = None
     if arguments and arguments[0].startswith("--tty="):
         how = arguments[0][6:]

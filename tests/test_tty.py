@@ -27,6 +27,11 @@ except ImportError:
 from atomeye import terminal
 
 source = os.path.abspath(sys.argv[1])
+# (the viewer is also run from another directory further down)
+for name in ("PYTHONPATH", "ATOMEYE_BINARY"):
+    if os.environ.get(name):
+        os.environ[name] = os.pathsep.join(os.path.abspath(p)
+                                           for p in os.environ[name].split(os.pathsep))
 SI = os.path.join(source, "tests", "si.xyz")
 
 # -- what the terminal sends, read
@@ -102,14 +107,14 @@ assert terminal.how_to_show(None, {"LC_TERMINAL": "iTerm2", "TMUX": "x"}) == "bl
 assert terminal.how_to_show("kitty", {"TMUX": "x"}) == "kitty"
 
 
-def session(how, columns=60, rows=20):
+def session(how, columns=60, rows=20, path=SI + ":1"):
     pid, fd = pty.fork()
     if pid == 0:
         os.environ.update(TERM="xterm-256color", COLORTERM="truecolor")
         for name in ("TMUX", "STY", "KITTY_WINDOW_ID", "TERM_PROGRAM", "LC_TERMINAL"):
             os.environ.pop(name, None)
         os.execv(sys.executable, [sys.executable, "-c", "import atomeye; atomeye.main()",
-                                  "--tty" + ("=" + how if how else ""), SI + ":1"])
+                                  "--tty" + ("=" + how if how else ""), path])
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
 
     def until(pattern, seconds=30):
@@ -243,5 +248,26 @@ until(BLOCK)
 os.write(fd, b"\x03")
 until(rb"\x1b\[\?1049l")
 assert os.waitpid(pid, 0)[1] == 0
+
+# a file that ASE reads, asked for as the viewer is asked: "ase:file"
+try:
+    import ase.build
+    import ase.io
+except ImportError:
+    print("no ASE here: ase:file not tried")
+else:
+    import tempfile
+    where = tempfile.mkdtemp()
+    ase.io.write(os.path.join(where, "POSCAR"), ase.build.bulk("Cu", cubic=True) * (2, 2, 2),
+                 format="vasp")
+    here = os.getcwd()
+    os.chdir(where)
+    pid, fd, until = session("blocks", path="ase:./POSCAR")
+    first = until(BLOCK)
+    assert len(set(re.findall(rb"\x1b\[38;2;[0-9;]*m", first))) > 20, "a picture of it"
+    os.write(fd, b"q")
+    until(rb"\x1b\[\?1049l")
+    assert os.waitpid(pid, 0)[1] == 0
+    os.chdir(here)
 
 print("tty test passed")
