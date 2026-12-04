@@ -279,7 +279,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             for key in ("width", "height"):
                 if isinstance(ask.get(key), int) and 16 <= ask[key] <= 4096:
                     options[key] = ask[key]
-            if ask.get("format") in ("png", "jpg") or (
+            if ask.get("format") in ("png", "jpg", "h264") or (
                     str(ask.get("format", "")).startswith("jpg=")
                     and ask["format"][4:].isdigit()):
                 options["format"] = ask["format"]
