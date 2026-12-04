@@ -25,7 +25,11 @@ New in 3.3:
   moved by key, it is drawn from the atoms that can be seen from
   somewhere, and whole again at rest: a step with a million atoms takes
   16 ms in place of 175 ms. `draft off` has every picture whole.
-- **Tab completes commands** in the console of the browser application.
+- **Tab completes commands** in the console of the browser application,
+  which the backtick opens and closes.
+- **Fixed**: a cloned window closed with `q` stayed on the screen until
+  the last window was closed (X11); a configuration whose cell is too
+  small for its atoms never finished loading, and now says so.
 - **`stream` and `event`**, the commands under both: the offscreen
   viewer writes each picture it draws to a pipe and takes mouse and key
   events as commands.
