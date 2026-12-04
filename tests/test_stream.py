@@ -80,9 +80,20 @@ def png_rgb(data):
 def run(script, name):
     with open(name + ".script", "w", newline="\n") as f:
         f.write(script)
-    done = subprocess.run([viewer, "-nowindow", "-f=" + name + ".script", SI],
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, universal_newlines=True)
+    try:
+        done = subprocess.run([viewer, "-nowindow", "-f=" + name + ".script", SI],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, universal_newlines=True,
+                              timeout=120)
+    except subprocess.TimeoutExpired as stuck:
+        # (say where: the last of what it printed, and what it streamed)
+        said = stuck.stdout or ""
+        if isinstance(said, bytes):
+            said = said.decode("utf-8", "replace")
+        print("case %s did not end; it had printed:\n%s" % (name, said[-1500:]))
+        for made in sorted(os.listdir(".")):
+            print("   %s %d bytes" % (made, os.path.getsize(made)))
+        raise
     assert done.returncode == 0, done.stdout
     return done.stdout
 
