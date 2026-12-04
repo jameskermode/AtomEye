@@ -179,6 +179,8 @@ extern struct Mendeleyev Dmitri[MENDELEYEV_MAX+1];
 extern pthread_mutex_t global_lock;
 
 void paint_scene (int iw);
+extern int draft_on[AX_MAXWIN], draft_moving[AX_MAXWIN], draft_keep[AX_MAXWIN],
+    draft_shown[AX_MAXWIN];
 bool treatevent (int iw);
 void thread_start(void *icopy);
 /* the lock a window's thread holds except while it waits (A.c) */

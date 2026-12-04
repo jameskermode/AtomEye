@@ -63,6 +63,15 @@ assert changed.startswith("\x1b[2;1H") and "\x1b[48;2;0;0;%dm" % (160 // fine **
 assert changed.count("\u2580") == 2
 assert "48;5;" in terminal.blocks(bytes(picture), 2, 2, depth=8)[0]
 
+# -- a command completed
+names = ["load_config", "load_config_first", "load_script", "rotate", "resize"]
+assert terminal.complete("rot", names) == ("rotate ", [])
+assert terminal.complete("load_c", names) == ("load_config", ["load_config", "load_config_first"])
+assert terminal.complete("r", names) == ("r", ["resize", "rotate"])
+assert terminal.complete("x", names) == ("x", [])
+assert terminal.complete("rotate 1", names) == ("rotate 1", [])
+assert terminal.as_typed(terminal.parse(b"Load_c 1?\t\x1b[A\r")[0]) == b"Load_c 1?\t\r"
+
 # -- which way a terminal is drawn in
 assert terminal.how_to_show(None, {"TERM": "xterm-256color"}) == "blocks"
 assert terminal.how_to_show(None, {"TERM": "xterm-kitty"}) == "kitty"
@@ -154,6 +163,20 @@ for how in (None, "kitty", "iterm"):
         until(rb"command: $")
         os.write(fd, b"nonsense\r")
         until(rb"unknown command")
+        # Tab completes the name of a command, and shows those it could
+        # be when that is more than one
+        os.write(fd, b"`")
+        until(rb"command: $")
+        os.write(fd, b"toggle_par\t")
+        until(rb"command: toggle_parallel_projection $")
+        os.write(fd, b"\x1b")
+        until(rb"\x1b\[20;1H")
+        # (typed in one go with the backtick, as when pasted)
+        os.write(fd, b"`load_c\t")
+        listed = until(rb"command: load_config$")
+        assert b"load_config_forward" in listed and b"load_config_last" in listed, listed[-400:]
+        os.write(fd, b"\x1b")
+        until(BLOCK)
         # given up with Esc, nothing is sent
         os.write(fd, b"`")
         until(rb"command: $")

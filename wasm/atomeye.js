@@ -399,6 +399,20 @@ export const DEFAULT_STARTUP = `change_atom_r_ratio -2
 toggle_bond_mode
 `;
 
+// What a command being typed becomes when Tab is pressed, and the names
+// it could still be if that is more than one: [text, [names]].
+export function completeCommand(typed, names) {
+  if (/\s/.test(typed.trimStart())) return [typed, []];
+  const word = typed.trim();
+  const fits = names.filter((n) => n.startsWith(word)).sort();
+  if (!fits.length) return [typed, []];
+  if (fits.length === 1) return [fits[0] + " ", []];
+  let common = fits[0];
+  for (const n of fits)
+    while (!n.startsWith(common)) common = common.slice(0, -1);
+  return [common, fits];
+}
+
 // The mouse, touches, the wheel and the keyboard on a canvas, handed on
 // as the events of a window: input.mouse(kind, x, y, button, buttons,
 // modifiers, ms), input.wheel(x, y, direction, modifiers, ms) and
@@ -597,8 +611,14 @@ export async function createViewer(options = {}) {
   // another one is started, with the last configuration that was shown.
   let core = null, runCommand = null;
   let printed = [], good = null, restarting = null;
+  let names = null;
   const print = (line) => {
     if (/^program exited \(with status/.test(line)) return;
+    if (/^commands:/.test(line)) {
+      // (asked for by the "commands" getter, not to be shown)
+      names = line.split(/\s+/).slice(1).filter(Boolean);
+      return;
+    }
     printed.push(line);
     if (printed.length > 40) printed.shift();
     onPrint(line);
@@ -819,6 +839,17 @@ export async function createViewer(options = {}) {
       } catch (e) {
         return stopped(e);
       }
+    },
+
+    // The names of the viewer's commands, for completing one that is
+    // being typed (see completeCommand()).
+    get commands() {
+      if (!names && started) {
+        try {
+          runCommand("commands");
+        } catch (e) { /* none, then */ }
+      }
+      return names || [];
     },
 
     // Press a key, by the name it has in the cheat sheet: "B", "PgUp",
@@ -1046,6 +1077,7 @@ export async function createRemoteViewer(options = {}) {
   // count of the pictures so that a still that came later is not drawn
   // over by a frame that was decoded later.
   let decoder = null, needKey = true, videoSize = [0, 0];
+  let remoteNames = [];
   function show(mine, source, w, h, sharp) {
     if (mine <= drawn || destroyed) return;
     drawn = mine;
@@ -1106,6 +1138,8 @@ export async function createRemoteViewer(options = {}) {
       answered();
       picture(line.split(" ")[1], bytes);
     } else if (kind === "N") answered();
+    else if (kind === "O" && /^commands:/.test(text))
+      remoteNames = text.split(/\s+/).slice(1).filter(Boolean);
     else if (kind === "O") {
       const which = /\bframe (\d+) of (\d+)/.exec(text);
       if (which) {
@@ -1175,6 +1209,7 @@ export async function createRemoteViewer(options = {}) {
     load() { return HERE; },
     append() { return HERE; },
     get frames() { return frames; },
+    get commands() { return remoteNames; },
     frame(number) {
       if (over) return "the view has ended";
       index = number;
@@ -1243,6 +1278,7 @@ export async function createRemoteViewer(options = {}) {
   const startup = typeof options.startup === "string" ? options.startup : DEFAULT_STARTUP;
   const first_lines = startup.split("\n").map((l) => l.trim()).filter(Boolean);
   if (index) first_lines.push(`load_config ${name}:${index}`);
+  first_lines.push("commands");
   if (first_lines.length) send(...first_lines);
   await shown;
   if (over && !started) throw new Error(`${name}: the viewer could not show it`);

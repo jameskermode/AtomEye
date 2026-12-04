@@ -2905,6 +2905,13 @@ static bool proc_capture(int iw, char *instr, char **outstr)
     extern void (*cui_CaptureResize)(int, int, struct CS *);
     extern void (*cui_CaptureRecover)(int, struct CS *);
 
+    /* (not the draft of a view that is being dragged) */
+    if (draft_shown[iw]) {
+        paint_scene(iw);
+        help_paint(iw);
+        AX_dump(iw);
+    }
+
     *outstr = cui_show_syntax;
     danswer[0] = 0;
     buf[0] = '.';
@@ -3800,6 +3807,27 @@ static bool proc_find_atom(int iw, char *instr, char **outstr)
 }
 
 
+/* draft on|off: whether, while the view of a large configuration is */
+/* dragged, pictures are drawn from the atoms known to be seen only  */
+/* (on to begin with); see paint_scene()                             */
+static bool proc_draft(int iw, char *instr, char **outstr)
+{
+    char word[CUI_LINEMAX] = "";
+    *outstr = cui_show_syntax;
+    if (!instr || sscanf(instr, " %s", word) < 1) return FALSE;
+    if (strcmp(word, "on") == 0) draft_on[iw] = 1;
+    else if (strcmp(word, "off") == 0) draft_on[iw] = 0;
+    else return FALSE;
+    *outstr = NULL;
+    return TRUE;
+}
+
+
+/* commands [beginning]: the names of the commands, of those that */
+/* begin so, on one line: for whoever completes what is typed     */
+static bool proc_commands(int iw, char *instr, char **outstr);
+
+
 /* stream <file> [raw|jpg|jpg=<quality>|png]: every redraw from now on */
 /* is written to the file (a pipe, usually) in that format; see        */
 /* stream.c. "stream now [format]" writes the picture as it is once    */
@@ -4497,6 +4525,8 @@ static struct aec atomeye_commands[] = {
     {AEC_NP(change_wireframe_mode), NULL, NULL},
     {AEC_NP(capture), CUI_ARG_REQUIRED, "image_format [file_name]"},
     {"capture_png", proc_capture, "png " CUI_ARG_REQUIRED, "[file_name]"},
+    {"draft", proc_draft, CUI_ARG_REQUIRED, "on|off"},
+    {"commands", proc_commands, CUI_ARG_REQUIRED, "[beginning]"},
     {"stream", proc_stream, CUI_ARG_REQUIRED,
         "file [raw|jpg|jpg=quality|png] | now [format] | off"},
     {"event", proc_event, CUI_ARG_REQUIRED,
@@ -5086,10 +5116,17 @@ bool gui_treatevent(int iw)
                 n[iw].last_button_press_time = AXBTNTIME(iw);
                 return (FALSE);
             }
+        case ButtonRelease:
+            /* what was shown last was a draft: now the whole picture, */
+            /* and what is known to be seen is still so                */
+            if (!draft_shown[iw]) return (FALSE);
+            draft_keep[iw] = 1;
+            return (TRUE);
         case MotionNotify:
 #ifdef USE_P3D
             p3dp_bcast_int2(&AX_win_x[iw], &AX_win_y[iw]);
 #endif
+            draft_moving[iw] = 1;  /* (the picture that follows may be a draft) */
             if (AXMOTIONBTN2(iw) || AXMOTIONBTN3(iw))
                 return( pointer_advance(iw, AX_win_x[iw], AX_win_y[iw]) );
             else if (AXMOTIONBTN1(iw))
@@ -5229,6 +5266,23 @@ int cui_config_load_A3(Alib_Declare_Config)
     return CONFIG_CFG_LOADED;
 }
 
+
+
+static bool proc_commands(int iw, char *instr, char **outstr)
+{
+    char begins[CUI_LINEMAX] = "";
+    int i;
+    *outstr = NULL;
+    if (instr && strcmp(instr, CUI_ARG_REQUIRED) != 0)
+        sscanf(instr, " %s", begins);
+    printf("commands:");
+    for (i = 0; atomeye_commands[i].name; i++)
+        if (strncmp(atomeye_commands[i].name, begins, strlen(begins)) == 0)
+            printf(" %s", atomeye_commands[i].name);
+    printf("\n");
+    fflush(stdout);
+    return FALSE;
+}
 
 
 static char *command_generator(const char *text, int state)

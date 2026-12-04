@@ -115,9 +115,87 @@ void viewer_thread_exit (void)
 } /* end viewer_thread_exit() */
 
 /* Render scene to shared memory pixmap */
+/* A draft while the view is dragged: of a large configuration nearly */
+/* all atoms are behind others, yet each takes its time in every      */
+/* picture (of a million in a cube, a hundredth can be seen). So a    */
+/* picture that follows a movement of the pointer is drawn from the   */
+/* atoms known to be seen from somewhere only: those of the whole     */
+/* pictures since the last change that was not such a movement, and   */
+/* those seen from five other sides, looked at once when a drag       */
+/* begins. A whole picture is drawn again every so often while the    */
+/* dragging goes on, and when the button is let go (gui_treatevent()  */
+/* of cui.c). "draft off" has every picture whole.                    */
+#define DRAFT_MIN_BALLS 100000
+int draft_on[AX_MAXWIN] = {[0 ... AX_MAXWIN-1] = 1};
+int draft_moving[AX_MAXWIN], draft_keep[AX_MAXWIN], draft_shown[AX_MAXWIN];
+static struct
+{
+    AX_3D_Balls *B;
+    int n_balls, count, seeded, *list;
+    unsigned char *known;
+    double at, took;
+} draft_seen[AX_MAXWIN];
+
+/* nothing is known to be seen any more */
+static void draft_forget (int iw, AX_3D_Balls *B)
+{
+    if (draft_seen[iw].n_balls != B->n_balls)
+    {
+        draft_seen[iw].list = (int *) realloc
+            (draft_seen[iw].list, B->n_balls * sizeof(int));
+        draft_seen[iw].known = (unsigned char *) realloc
+            (draft_seen[iw].known, B->n_balls);
+    }
+    memset (draft_seen[iw].known, 0, B->n_balls);
+    draft_seen[iw].B = B;
+    draft_seen[iw].n_balls = B->n_balls;
+    draft_seen[iw].count = draft_seen[iw].seeded = 0;
+    return;
+} /* end draft_forget() */
+
+/* those of which something has just got into the z-buffer are */
+static void draft_add (int iw, AX_3D_Balls *B)
+{
+    int k, i;
+    for (k=0; k<B->n_shown; k++)
+        if (!draft_seen[iw].known[i = B->idx[k]])
+        {
+            draft_seen[iw].known[i] = 1;
+            draft_seen[iw].list[draft_seen[iw].count++] = i;
+        }
+    return;
+} /* end draft_add() */
+
+/* What is seen from another side, without drawing it: from the two */
+/* sides, above, below and behind in turn, one with each picture of */
+/* a drag until all five have been looked from, so that no picture  */
+/* waits for more than one.                                         */
+#define DRAFT_SIDES 5
+static void draft_look_around (int iw, AX_3D_Balls *B)
+{
+    static const struct { int axis; double angle; } side[DRAFT_SIDES] =
+        { {1,PI/2}, {1,-PI/2}, {0,PI/2}, {0,-PI/2}, {1,PI} };
+    double x[3], V[3][3];
+    V3EQV (AX_3D[iw].x, x);
+    M3EQV (AX_3D[iw].V, V);
+    axis_rotate (iw, side[draft_seen[iw].seeded].axis,
+                 side[draft_seen[iw].seeded].angle);
+    AX_clearzmap (iw);
+    AX_3D_Balls_Zdet (iw, B);
+    AX_3D_Balls_Zpaper (iw, B);
+    draft_add (iw, B);
+    V3EQV (x, AX_3D[iw].x);
+    M3EQV (V, AX_3D[iw].V);
+    AX_clearzmap (iw);
+    draft_seen[iw].seeded++;
+    return;
+} /* end draft_look_around() */
+
 void paint_scene (int iw)
 {
   int i,j;
+    int rough = 0, drafting = 0;
+    double began = 0;
     AX_Carrier bgcarrier;
     AX_Float HH[3][3],cr,cg,cb,ff,fr,fg,fb;
     AX_3D_Define_PW(L);  /* wireframe */
@@ -129,10 +207,32 @@ void paint_scene (int iw)
     AX_bg (iw, bgcarrier);
     AX_clearzmap (iw);
     if (n[iw].bond_mode) bonds_ensure (iw);
-    AX_3D_Balls_Zdet (iw, frame->B);
+#ifdef USE_CUI
+    if (draft_on[iw] && (frame->B->n_balls >= DRAFT_MIN_BALLS))
+    {
+        drafting = 1;
+        if (!(draft_moving[iw] || draft_keep[iw]) ||
+            (draft_seen[iw].B != frame->B) ||
+            (draft_seen[iw].n_balls != frame->B->n_balls))
+            draft_forget (iw, frame->B);
+        if (draft_moving[iw] && (draft_seen[iw].seeded < DRAFT_SIDES))
+            draft_look_around (iw, frame->B);
+        began = cui_wtime();
+        /* (a whole picture now and then: at most a fifth of the time) */
+        rough = draft_moving[iw] && draft_seen[iw].count &&
+            (began - draft_seen[iw].at < MAX(0.25, 4*draft_seen[iw].took));
+    }
+#endif
+    draft_moving[iw] = draft_keep[iw] = 0;
+    draft_shown[iw] = rough;
+    if (rough)
+        AX_3D_Balls_Zdet_of (iw, frame->B, draft_seen[iw].list,
+                             draft_seen[iw].count);
+    else AX_3D_Balls_Zdet (iw, frame->B);
     /* the atoms go into the z-buffer first, so that the bonds behind */
     /* them can be told from it and left out early                    */
     AX_3D_Balls_Zpaper (iw, frame->B);
+    if (drafting && !rough) draft_add (iw, frame->B);
     if (n[iw].bond_mode) AX_3D_Cylinders_Zdet (iw, frame->C);
     if (n[iw].bond_mode) AX_3D_Cylinders_Zpaper (iw, frame->C);
     AX_3D_Balls_ZBprint (iw, frame->B);
@@ -202,6 +302,13 @@ void paint_scene (int iw)
     }
 #ifdef USE_P3D
     p3dp_zmap_reduce(iw);
+#endif
+#ifdef USE_CUI
+    if (drafting && !rough)
+    {
+        draft_seen[iw].at = cui_wtime();
+        draft_seen[iw].took = draft_seen[iw].at - began;
+    }
 #endif
     return;
 } /* end paint_scene() */

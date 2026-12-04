@@ -170,4 +170,37 @@ assert lines == [raw, "P Input new window width height\t320 240",
                  "P Input new window width height\t200 150", "N"], lines
 assert "syntax: event" in out, out
 
+# the names of the commands, for whoever completes one being typed
+printed = run("commands load_c\ncommands\ncommands zzz\n", "g")
+listed = [line for line in printed.split("\n") if line.startswith("commands:")]
+assert listed[0].split() == ["commands:", "load_config", "load_config_forward",
+                             "load_config_backward", "load_config_first",
+                             "load_config_last"], listed[0]
+assert {"stream", "event", "draft", "commands", "rotate"} <= set(listed[1].split())
+assert listed[2] == "commands:"
+
+# Of a large configuration a dragged view is drawn from the atoms known
+# to be seen only, and whole again when the button is let go: that
+# picture is the one drawn with "draft off", byte for byte.
+cells = 37                               # 101,306 atoms: drafts from 100,000
+with open("big.xyz", "w", newline="\n") as f:
+    f.write('%d\nLattice="%g 0 0 0 %g 0 0 0 %g" Properties=species:S:1:pos:R:3\n'
+            % (2 * cells ** 3, 2.87 * cells, 2.87 * cells, 2.87 * cells))
+    for i in range(cells):
+        for j in range(cells):
+            f.write("".join("Fe %.3f %.3f %.3f\nFe %.3f %.3f %.3f\n"
+                            % (2.87 * i, 2.87 * j, 2.87 * k, 2.87 * (i + .5),
+                               2.87 * (j + .5), 2.87 * (k + .5)) for k in range(cells)))
+drag = "".join("event mouse 0 %d %d 1 1 0\n" % (100 + 4 * i, 100 + i) for i in range(1, 13))
+SI = "big.xyz"
+for name, first in (("on", ""), ("off", "draft off\n")):
+    run("resize 320 240\n" + first + "stream %s.bin raw\nevent mouse 1 100 100 1 1 0\n" % name
+        + drag + "event mouse 2 148 112 1 0 0\nquit\n", name)
+on, off = records("on.bin"), records("off.bin")
+kinds = lambda got: "".join(line[0] for line, _ in got)
+assert kinds(off) == "FN" + "F" * 12 + "N", kinds(off)
+assert kinds(on) == "FN" + "F" * 12 + "F", kinds(on)
+assert on[-1][1] == off[-2][1], "let go, the picture is the whole one"
+assert on[2][1] != on[0][1]
+
 print("stream test passed")

@@ -141,6 +141,8 @@ try:
                 pg.fill("#command", "nonsense"); pg.click("#command-form button")
                 pg.wait_for_function("document.getElementById('log').textContent.includes('unknown command')", timeout=10000)
                 check("what a command says comes to the console", True)
+                pg.fill("#command", "toggle_par"); pg.press("#command", "Tab")
+                check("Tab completes a command there too", pg.input_value("#command") == "toggle_parallel_projection ")
                 pg.set_input_files("#file", os.path.join(tests, "fe.cfg"))
                 pg.wait_for_function("window.viewer && !window.viewer.remote && document.title === 'fe.cfg - AtomEye'", timeout=60000)
                 check("a file opened from this device is drawn here again", "view=" not in pg.url and not errors)

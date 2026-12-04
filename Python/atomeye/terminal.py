@@ -21,7 +21,8 @@ click or a right click on an atom says what it is; the keys are
 AtomEye's (F1 lists them in a window, not here). q or Ctrl-C leaves.
 
 ` (the backtick) asks for a command on the last line, as at AtomEye's
-prompt: "load_config other.xyz", "rotate 1 0.2". Esc gives it up.
+prompt: "load_config other.xyz", "rotate 1 0.2". Tab completes its
+name, or shows the names it could be; Esc gives it up.
 
 What the viewer says in answer (an atom's properties, a distance, an
 error) is shown over the foot of the picture, as many lines as it is,
@@ -55,10 +56,45 @@ KEYS = {
 # the characters a US keyboard gives with Shift, and the key they are on
 SHIFTED = dict(zip('~!@#$%^&*()_+{}|:"<>?', "`1234567890-=[]\\;',./"))
 SHIFT, CONTROL, ALT = 1, 2, 4
-# small atoms, and bonds if there are not too many atoms for them to be
-# drawn at the speed of a hand: they take several times as long as atoms
-STARTUP = ("change_atom_r_ratio -2",)
-BONDS_UP_TO = 20000
+# Small atoms and bonds, so that a structure can be made out in a
+# picture this small, if there are not too many atoms: bonds take
+# several times as long to draw as atoms, and of a large configuration
+# small atoms show a haze of those behind (and twenty times as many are
+# then in sight, which is what the drafts of a drag are drawn from).
+STARTUP = ("change_atom_r_ratio -2", "toggle_bond_mode")
+STARTUP_UP_TO = 20000
+
+
+def as_typed(events):
+    """The characters of keys that were read as events, for a line that
+    is being typed: what came in one piece with the key that began it."""
+    unshifted = {v: k for k, v in SHIFTED.items()}
+    named = {"Tab": "\t", "Return": "\r", "space": " ", "BackSpace": "\x7f",
+             "Escape": "\x1b"}
+    out = ""
+    for event in events:
+        if event[0] != "key" or event[2] & ~SHIFT:
+            continue
+        if event[1] in named:
+            out += named[event[1]]
+        elif isinstance(event[1], int):
+            c = chr(event[1])
+            out += c if not event[2] else unshifted.get(c, c.upper())
+    return out.encode()
+
+
+def complete(typed, names):
+    """What a command being typed becomes when Tab is pressed, and the
+    names it could still be if that is more than one."""
+    if " " in typed.lstrip():
+        return typed, []
+    word = typed.strip()
+    fits = sorted(n for n in names if n.startswith(word))
+    if not fits:
+        return typed, []
+    if len(fits) == 1:
+        return fits[0] + " ", []
+    return os.path.commonprefix(fits), fits
 
 
 def how_to_show(asked=None, environ=os.environ):
@@ -353,11 +389,9 @@ def run(path, how=None, stdin=None, stdout=None):
         session = viewport.Session(
             name, width, height,
             format={"blocks": "raw", "kitty": "png", "iterm": "jpg=85"}[how])
-        # (as in the browser: small atoms and, once the number of atoms
-        # is known, bonds: a structure can then be made out in a picture
-        # this small)
-        session.send(*STARTUP)
-        bonds = None
+        # (the names of the commands, for Tab at the command prompt)
+        session.send("commands")
+        bonds, names = None, []
         if frame:
             session.send("load_config %s:%d" % (os.path.basename(name), frame))
         shown, held, last_line = None, b"", None
@@ -370,21 +404,36 @@ def run(path, how=None, stdin=None, stdout=None):
                 terminal.write("%s[%d;1H%s[0m%s[K%s" % (ESC, rows + 1, ESC, ESC, text))
                 last_line = text
 
-        def ask(question, offered):
+        def ask(question, offered, ahead=b""):
             """A line typed at the foot of the screen: the answer to a
-            question, or with no question a command"""
+            question, or with no question a command; "ahead" is what
+            of it has been read already"""
             nonlocal last_line
             typed = ""
+            offered_names = [False]
             while True:
                 last_line = None
                 say(("%s [%s]: %s" % (question, offered, typed)) if question
                     else "command: " + typed)
-                c = os.read(terminal.fd, 1)
+                if ahead:
+                    c, ahead = ahead[:1], ahead[1:]
+                else:
+                    c = os.read(terminal.fd, 1)
                 if c in (b"\r", b"\n", b""):
                     return typed or offered
                 if c in (b"\x03", b"\x1b"):
                     return offered
-                if c in (b"\x7f", b"\x08"):
+                if c == b"\t" and not question:
+                    # (the names it could be, over the foot of the picture)
+                    typed, fits = complete(typed, names)
+                    if fits:
+                        wide = max(len(n) for n in fits) + 2
+                        across = max(1, (columns - 2) // wide)
+                        table = ["".join(n.ljust(wide) for n in fits[i:i + across])
+                                 for i in range(0, len(fits), across)]
+                        terminal.write(panel(table[:max(1, rows - 2)], columns, rows))
+                        offered_names[0] = True
+                elif c in (b"\x7f", b"\x08"):
                     typed = typed[:-1]
                 elif 32 <= c[0] < 127:
                     typed += c.decode()
@@ -419,13 +468,16 @@ def run(path, how=None, stdin=None, stdout=None):
 
         def heard(text):
             """A line the viewer printed"""
-            nonlocal burst, burst_at, settled, said, bonds
+            nonlocal burst, burst_at, settled, said, bonds, names
+            if text.startswith("commands:"):
+                names = text.split()[1:]
+                return
             if bonds is None and "atom-atom list:" in text:
                 count = re.search(r"atom-atom list: (\d+) entries", text)
                 if count:
-                    bonds = int(count.group(1)) <= BONDS_UP_TO
+                    bonds = int(count.group(1)) <= STARTUP_UP_TO
                     if bonds:
-                        session.send("toggle_bond_mode")
+                        session.send(*STARTUP)
             now = time.monotonic()
             if now - burst_at > 0.4:
                 burst = []
@@ -484,14 +536,18 @@ def run(path, how=None, stdin=None, stdout=None):
                 over, burst = [], []
                 shown_all()
                 paint()
-            for event in events:
+            for number, event in enumerate(events):
                 ms = int(time.monotonic() * 1000)
                 if event[0] == "quit":
                     running = False
                 elif event == ("key", 96, 0):
-                    typed = ask("", "")
+                    # (what was typed straight after it is of the command)
+                    typed = ask("", "", as_typed(events[number + 1:]))
+                    del events[number + 1:]
                     last_line = None
                     say(said)
+                    shown_all()     # (names may have been written over it)
+                    paint()
                     if typed.strip():
                         lines.append(typed.strip())
                 elif event[0] == "key":

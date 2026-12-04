@@ -1987,6 +1987,7 @@ void AX_3D_Balls_Free (AX_3D_Balls *B);
 
 /* Calculate coordinates in viewport frame and determine visibility */
 void AX_3D_Balls_Zdet (int iw, AX_3D_Balls *B);
+void AX_3D_Balls_Zdet_of (int iw, AX_3D_Balls *B, const int *list, int count);
 
 /* register the balls in z-buffer */
 void AX_3D_Balls_Zpaper (int iw, AX_3D_Balls *B);
