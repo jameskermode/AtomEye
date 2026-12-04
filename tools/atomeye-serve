@@ -112,6 +112,17 @@ def listing(root, prefix, views=False):
             % (html.escape(root), prefix, "".join(rows)))
 
 
+def app_shows_views(directory):
+    """Whether the application there knows "?view=<file>": a copy fetched
+    before it did shows its example whatever file is asked for."""
+    try:
+        with open(os.path.join(directory, "atomeye.js"), encoding="utf-8",
+                  errors="replace") as f:
+            return "createRemoteViewer" in f.read()
+    except OSError:
+        return False
+
+
 def human(size):
     for unit in ("bytes", "kB", "MB", "GB"):
         if size < 1000 or unit == "GB":
@@ -341,6 +352,24 @@ def main():
     views = None
     if viewport is not None and viewport.available() is None:
         views = viewport.Sessions()
+    if views is not None and not app_shows_views(app):
+        # the server can draw views, the application kept here cannot
+        # show them yet
+        if args.app:
+            print("The application in %s is from before views drawn here could be "
+                  "shown (\"as pictures\"): they are not offered." % app)
+            views = None
+        else:
+            print("The copy of the application in %s is from before views drawn "
+                  "here could be shown." % app)
+            try:
+                fetch_app(app, True)
+            except SystemExit as failed:
+                print(failed)
+            if not app_shows_views(app):
+                print("Views drawn here (\"as pictures\") are not offered: "
+                      "--update fetches the application again.")
+                views = None
     handler = functools.partial(Handler, app=app, root=path, prefix=prefix,
                                 quiet=args.quiet, views=views)
     server = None

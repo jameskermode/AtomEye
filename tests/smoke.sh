@@ -72,4 +72,22 @@ printf 'resize 200 150\ntoggle_bond_mode\nadvance 0.6\nrotate 0 0.21\nrotate 1 0
 "$A" -nowindow -f=inside.script bcc.xyz < /dev/null > inside.log 2>&1 || { cat inside.log; exit 1; }
 grep -q 'got 8192 atoms' inside.log
 test -s inside.png
+
+# A cell too small for its atoms (a third of its height here): they come
+# to lie on top of each other, with several times the neighbours that
+# were allowed for. Listing those used to take a time that went as the
+# square of the number of atoms, so the viewer never came up (the test
+# then fails by running out of time). It says what is wrong now, and
+# ends.
+awk 'BEGIN { n = 24; a = 2.87; print 2*n*n*n
+    printf "Lattice=\"%g 0 0 0 %g 0 0 0 %g\" Properties=species:S:1:pos:R:3\n", n*a, n*a, n*a/3
+    for (i = 0; i < n; i++) for (j = 0; j < n; j++) for (k = 0; k < n; k++) {
+        printf "Fe %g %g %g\n", i*a + 0.3*sin(k), j*a + 0.3*cos(k), k*a
+        printf "Fe %g %g %g\n", (i+.5)*a + 0.3*cos(k), (j+.5)*a + 0.3*sin(k), (k+.5)*a } }' > dense.xyz
+printf 'resize 200 150\ncapture_png dense.png\nquit\n' > dense.script
+if "$A" -nowindow -f=dense.script dense.xyz < /dev/null > dense.log 2>&1; then
+    echo "a configuration with atoms on top of each other was shown"; exit 1
+fi
+grep -q 'Is the cell of this configuration right' dense.log || { cat dense.log; exit 1; }
+grep -q 'more neighbours than expected' dense.log || { cat dense.log; exit 1; }
 echo "smoke test passed"
