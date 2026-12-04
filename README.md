@@ -273,7 +273,13 @@ With the Python package installed there (`pip install atomeye`), the
 same server is `atomeye --serve ~/runs`, and it can also draw a
 configuration itself and send the picture instead of the file: what to
 use when the file is large and the line is slow, since a picture costs
-the same whatever the number of atoms. A view is asked for with
+the same whatever the number of atoms. The list then has a second link
+beside each file, **as pictures** (`…/?view=run1/traj.xyz`). The
+application looks and works the same: dragging, touch gestures, the
+wheel, every key, the frame slider and the console act on the viewer at
+the other end, and a key that asks a question asks it in the browser.
+Opening a file from the device or a URL goes back to drawing in the
+browser. A view is asked for with
 `POST …/view` (`{"file": "run1/traj.xyz", "width": 800, "height": 600}`),
 read as a stream of pictures from `GET …/view/<id>` and driven by
 commands sent to `POST …/view/<id>`; `atomeye.viewport.Client` does this

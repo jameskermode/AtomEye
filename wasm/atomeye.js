@@ -399,6 +399,164 @@ export const DEFAULT_STARTUP = `change_atom_r_ratio -2
 toggle_bond_mode
 `;
 
+// The mouse, touches, the wheel and the keyboard on a canvas, handed on
+// as the events of a window: input.mouse(kind, x, y, button, buttons,
+// modifiers, ms), input.wheel(x, y, direction, modifiers, ms) and
+// input.key(keysym, modifiers, ms) with the arguments of
+// atomeye_wasm_mouse() and the others (AX/AXwasm.c), which are also
+// those of the viewer's "event" command; input.started() says whether
+// there is a viewer to take them, and input.help() shows the cheat
+// sheet. Returns a function that takes the listeners off again.
+function connectInput(canvas, input) {
+  const listeners = [];
+  const listen = (target, type, handler, opts) => {
+    target.addEventListener(type, handler, opts);
+    listeners.push([target, type, handler]);
+  };
+  const position = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return [
+      Math.round(((e.clientX - r.left) * canvas.width) / (r.width || 1)),
+      Math.round(((e.clientY - r.top) * canvas.height) / (r.height || 1)),
+    ];
+  };
+  const capture = (e) => {
+    canvas.focus({ preventScroll: true });
+    try {
+      if (canvas.setPointerCapture && e.pointerId !== undefined)
+        canvas.setPointerCapture(e.pointerId);
+    } catch (err) { /* the pointer has already gone */ }
+  };
+  // DOM buttons 0, 1, 2 are left, middle, right: X buttons 1, 2, 3
+  const mouse = (kind) => (e) => {
+    if (!input.started()) return;
+    const [x, y] = position(e);
+    input.mouse(
+      kind, x, y, e.button + 1, e.buttons, modifiers(e), e.timeStamp);
+    if (kind === 1) capture(e);
+    e.preventDefault();
+  };
+
+  // Touch screens. One finger is the left button: drag to rotate. Two
+  // fingers: pinch moves the viewpoint in and out like the wheel, and
+  // dragging both translates like Ctrl-drag. Holding a finger still is
+  // a right-click: information about the atom under it.
+  const CTRL = 2, LONG_PRESS_MS = 600, SLOP = 8, PINCH_STEP = 1.06;
+  const touches = new Map();  // pointerId -> [x, y]
+  let gesture = null, press = null;
+  const cancelPress = () => {
+    if (press) clearTimeout(press.timer);
+    press = null;
+  };
+  const centre = () => {
+    const [a, b] = [...touches.values()];
+    return [Math.round((a[0] + b[0]) / 2), Math.round((a[1] + b[1]) / 2),
+            Math.hypot(a[0] - b[0], a[1] - b[1]) || 1];
+  };
+  const touch = (kind) => (e) => {
+    if (!input.started()) return;
+    const [x, y] = position(e), t = e.timeStamp, m = modifiers(e);
+    e.preventDefault();
+    if (kind === 1) {
+      capture(e);
+      touches.set(e.pointerId, [x, y]);
+      if (touches.size === 1) {
+        input.mouse(1, x, y, 1, 1, m, t);
+        press = {
+          x, y,
+          timer: setTimeout(() => {
+            // let go of the left button, then click the right one
+            input.mouse(2, x, y, 1, 0, 0, t + LONG_PRESS_MS);
+            input.mouse(1, x, y, 3, 2, 0, t + LONG_PRESS_MS + 1);
+            input.mouse(2, x, y, 3, 0, 0, t + LONG_PRESS_MS + 2);
+            press = null;
+            touches.delete(e.pointerId);
+          }, LONG_PRESS_MS),
+        };
+      } else if (touches.size === 2) {
+        cancelPress();
+        // the first finger stops rotating; both now translate
+        const first = [...touches.values()][0];
+        input.mouse(2, first[0], first[1], 1, 0, 0, t);
+        const [cx, cy, distance] = centre();
+        input.mouse(1, cx, cy, 1, 1, CTRL, t);
+        gesture = { distance };
+      }
+    } else if (kind === 0) {
+      if (!touches.has(e.pointerId)) return;
+      touches.set(e.pointerId, [x, y]);
+      if (gesture && touches.size === 2) {
+        const [cx, cy, distance] = centre();
+        input.mouse(0, cx, cy, 1, 1, CTRL, t);
+        while (distance > gesture.distance * PINCH_STEP) {
+          input.wheel(cx, cy, 1, 0, t);
+          gesture.distance *= PINCH_STEP;
+        }
+        while (distance < gesture.distance / PINCH_STEP) {
+          input.wheel(cx, cy, -1, 0, t);
+          gesture.distance /= PINCH_STEP;
+        }
+      } else if (!gesture && touches.size === 1) {
+        const scale = canvas.width / (canvas.getBoundingClientRect().width || canvas.width);
+        if (press && Math.hypot(x - press.x, y - press.y) > SLOP * scale) cancelPress();
+        input.mouse(0, x, y, 1, 1, m, t);
+      }
+    } else {
+      if (!touches.has(e.pointerId)) return;
+      cancelPress();
+      if (gesture) {
+        if (touches.size === 2) {
+          const [cx, cy] = centre();
+          input.mouse(2, cx, cy, 1, 0, CTRL, t);
+        }
+        touches.delete(e.pointerId);
+        // lifting the other finger does nothing more
+        if (touches.size === 0) gesture = null;
+      } else {
+        touches.delete(e.pointerId);
+        input.mouse(2, x, y, 1, 0, m, t);
+      }
+    }
+  };
+  const pointer = (kind) => {
+    const byMouse = mouse(kind), byTouch = touch(kind);
+    return (e) => (e.pointerType === "touch" ? byTouch(e) : byMouse(e));
+  };
+  canvas.tabIndex = canvas.tabIndex < 0 ? 0 : canvas.tabIndex;
+  canvas.style.touchAction = "none";
+  listen(canvas, "pointerdown", pointer(1));
+  listen(canvas, "pointermove", pointer(0));
+  listen(canvas, "pointerup", pointer(2));
+  listen(canvas, "pointercancel", pointer(2));
+  listen(canvas, "contextmenu", (e) => e.preventDefault());
+  listen(canvas, "wheel", (e) => {
+    if (!input.started() || !e.deltaY) return;
+    const [x, y] = position(e);
+    input.wheel(x, y, e.deltaY < 0 ? 1 : -1, modifiers(e),
+                             e.timeStamp);
+    e.preventDefault();
+  }, { passive: false });
+  listen(canvas, "keydown", (e) => {
+    if ((e.key === "?" || e.key === "F1") &&
+        !e.ctrlKey && !e.altKey && !e.metaKey) {
+      input.help();
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    const sym = keysym(e.code);
+    // leave the browser its own shortcuts (Cmd-R and the like)
+    if (!input.started() || !sym || e.metaKey) return;
+    input.key(sym, modifiers(e), e.timeStamp);
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  return () => {
+    for (const [target, type, handler] of listeners)
+      target.removeEventListener(type, handler);
+  };
+}
+
 // Options:
 //   canvas    where to draw; without one nothing is shown, but everything
 //             else works (pixels(), command(), ...), e.g. under Node
@@ -432,7 +590,7 @@ export async function createViewer(options = {}) {
   let started = false, destroyed = false, serial = 0, current = null;
   let shown = -1, raf = 0, context = null, image = null;
   let help = null;
-  const listeners = [];
+  let disconnect = () => undefined;
 
   // The viewer itself. Like the desktop program, it gives up (exits) on
   // what it cannot cope with, a file it cannot read above all; then
@@ -733,155 +891,18 @@ export async function createViewer(options = {}) {
       viewer.hideHelp();
       destroyed = true;
       if (raf) cancelAnimationFrame(raf);
-      for (const [target, type, handler] of listeners)
-        target.removeEventListener(type, handler);
+      disconnect();
     },
   };
 
-  if (canvas) {
-    const listen = (target, type, handler, opts) => {
-      target.addEventListener(type, handler, opts);
-      listeners.push([target, type, handler]);
-    };
-    const position = (e) => {
-      const r = canvas.getBoundingClientRect();
-      return [
-        Math.round(((e.clientX - r.left) * canvas.width) / (r.width || 1)),
-        Math.round(((e.clientY - r.top) * canvas.height) / (r.height || 1)),
-      ];
-    };
-    const capture = (e) => {
-      canvas.focus({ preventScroll: true });
-      try {
-        if (canvas.setPointerCapture && e.pointerId !== undefined)
-          canvas.setPointerCapture(e.pointerId);
-      } catch (err) { /* the pointer has already gone */ }
-    };
-    // DOM buttons 0, 1, 2 are left, middle, right: X buttons 1, 2, 3
-    const mouse = (kind) => (e) => {
-      if (!started) return;
-      const [x, y] = position(e);
-      core._atomeye_wasm_mouse(
-        kind, x, y, e.button + 1, e.buttons, modifiers(e), e.timeStamp);
-      if (kind === 1) capture(e);
-      e.preventDefault();
-    };
-
-    // Touch screens. One finger is the left button: drag to rotate. Two
-    // fingers: pinch moves the viewpoint in and out like the wheel, and
-    // dragging both translates like Ctrl-drag. Holding a finger still is
-    // a right-click: information about the atom under it.
-    const CTRL = 2, LONG_PRESS_MS = 600, SLOP = 8, PINCH_STEP = 1.06;
-    const touches = new Map();  // pointerId -> [x, y]
-    let gesture = null, press = null;
-    const cancelPress = () => {
-      if (press) clearTimeout(press.timer);
-      press = null;
-    };
-    const centre = () => {
-      const [a, b] = [...touches.values()];
-      return [Math.round((a[0] + b[0]) / 2), Math.round((a[1] + b[1]) / 2),
-              Math.hypot(a[0] - b[0], a[1] - b[1]) || 1];
-    };
-    const touch = (kind) => (e) => {
-      if (!started) return;
-      const [x, y] = position(e), t = e.timeStamp, m = modifiers(e);
-      e.preventDefault();
-      if (kind === 1) {
-        capture(e);
-        touches.set(e.pointerId, [x, y]);
-        if (touches.size === 1) {
-          core._atomeye_wasm_mouse(1, x, y, 1, 1, m, t);
-          press = {
-            x, y,
-            timer: setTimeout(() => {
-              // let go of the left button, then click the right one
-              core._atomeye_wasm_mouse(2, x, y, 1, 0, 0, t + LONG_PRESS_MS);
-              core._atomeye_wasm_mouse(1, x, y, 3, 2, 0, t + LONG_PRESS_MS + 1);
-              core._atomeye_wasm_mouse(2, x, y, 3, 0, 0, t + LONG_PRESS_MS + 2);
-              press = null;
-              touches.delete(e.pointerId);
-            }, LONG_PRESS_MS),
-          };
-        } else if (touches.size === 2) {
-          cancelPress();
-          // the first finger stops rotating; both now translate
-          const first = [...touches.values()][0];
-          core._atomeye_wasm_mouse(2, first[0], first[1], 1, 0, 0, t);
-          const [cx, cy, distance] = centre();
-          core._atomeye_wasm_mouse(1, cx, cy, 1, 1, CTRL, t);
-          gesture = { distance };
-        }
-      } else if (kind === 0) {
-        if (!touches.has(e.pointerId)) return;
-        touches.set(e.pointerId, [x, y]);
-        if (gesture && touches.size === 2) {
-          const [cx, cy, distance] = centre();
-          core._atomeye_wasm_mouse(0, cx, cy, 1, 1, CTRL, t);
-          while (distance > gesture.distance * PINCH_STEP) {
-            core._atomeye_wasm_wheel(cx, cy, 1, 0, t);
-            gesture.distance *= PINCH_STEP;
-          }
-          while (distance < gesture.distance / PINCH_STEP) {
-            core._atomeye_wasm_wheel(cx, cy, -1, 0, t);
-            gesture.distance /= PINCH_STEP;
-          }
-        } else if (!gesture && touches.size === 1) {
-          const scale = canvas.width / (canvas.getBoundingClientRect().width || canvas.width);
-          if (press && Math.hypot(x - press.x, y - press.y) > SLOP * scale) cancelPress();
-          core._atomeye_wasm_mouse(0, x, y, 1, 1, m, t);
-        }
-      } else {
-        if (!touches.has(e.pointerId)) return;
-        cancelPress();
-        if (gesture) {
-          if (touches.size === 2) {
-            const [cx, cy] = centre();
-            core._atomeye_wasm_mouse(2, cx, cy, 1, 0, CTRL, t);
-          }
-          touches.delete(e.pointerId);
-          // lifting the other finger does nothing more
-          if (touches.size === 0) gesture = null;
-        } else {
-          touches.delete(e.pointerId);
-          core._atomeye_wasm_mouse(2, x, y, 1, 0, m, t);
-        }
-      }
-    };
-    const pointer = (kind) => {
-      const byMouse = mouse(kind), byTouch = touch(kind);
-      return (e) => (e.pointerType === "touch" ? byTouch(e) : byMouse(e));
-    };
-    canvas.tabIndex = canvas.tabIndex < 0 ? 0 : canvas.tabIndex;
-    canvas.style.touchAction = "none";
-    listen(canvas, "pointerdown", pointer(1));
-    listen(canvas, "pointermove", pointer(0));
-    listen(canvas, "pointerup", pointer(2));
-    listen(canvas, "pointercancel", pointer(2));
-    listen(canvas, "contextmenu", (e) => e.preventDefault());
-    listen(canvas, "wheel", (e) => {
-      if (!started || !e.deltaY) return;
-      const [x, y] = position(e);
-      core._atomeye_wasm_wheel(x, y, e.deltaY < 0 ? 1 : -1, modifiers(e),
-                               e.timeStamp);
-      e.preventDefault();
-    }, { passive: false });
-    listen(canvas, "keydown", (e) => {
-      if ((e.key === "?" || e.key === "F1") &&
-          !e.ctrlKey && !e.altKey && !e.metaKey) {
-        viewer.showHelp();
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
-      const sym = keysym(e.code);
-      // leave the browser its own shortcuts (Cmd-R and the like)
-      if (!started || !sym || e.metaKey) return;
-      core._atomeye_wasm_key(sym, modifiers(e), e.timeStamp);
-      e.preventDefault();
-      e.stopPropagation();
+  if (canvas)
+    disconnect = connectInput(canvas, {
+      started: () => started,
+      help: () => viewer.showHelp(),
+      mouse: (...a) => core._atomeye_wasm_mouse(...a),
+      wheel: (...a) => core._atomeye_wasm_wheel(...a),
+      key: (...a) => core._atomeye_wasm_key(...a),
     });
-  }
 
   const animate = options.animate !== undefined ? options.animate : !!canvas;
   if (animate && typeof requestAnimationFrame !== "undefined") {
@@ -898,5 +919,279 @@ export async function createViewer(options = {}) {
                                 options.name || "config.xyz");
     if (message) throw new Error(message);
   }
+  return viewer;
+}
+
+// A viewer that runs on the computer that has the file and is shown
+// here as pictures: "atomeye --serve" there draws the view and sends a
+// picture for each change (JPEG while it moves, a PNG that loses
+// nothing once it has come to rest), and the mouse, touches and keys on
+// the canvas go back as events. What crosses the network costs the same
+// whatever the number of atoms, so this is for a large file at the far
+// end of a slow line; the file itself is not sent.
+//
+//   const viewer = await createRemoteViewer({
+//     canvas, base: ".", file: "run1/traj.xyz", frame: 0,
+//     width: 800, height: 600 });
+//
+// base is the address atomeye-serve gave, with its random word. The
+// object returned has the methods of createViewer()'s that make sense
+// for it (frame, command, key, resize, showHelp, destroy, frames,
+// width, height) and "remote" set; commands are sent and not waited
+// for, so command() returns "" and what the viewer says comes through
+// onPrint. onFrames(count, index) is called when the viewer says which
+// frame of how many it has read, and onStop(message) when it has ended.
+export async function createRemoteViewer(options = {}) {
+  const canvas = options.canvas || null;
+  const onPrint = options.onPrint || ((line) => console.log(line));
+  const base = (options.base || ".").replace(/\/+$/, "");
+  const file = String(options.file || "").replace(/^data\//, "");
+  const name = file.split("/").pop();
+  const ask = options.prompt ||
+    ((question, answer) =>
+      typeof window !== "undefined" && window.prompt
+        ? window.prompt(question, answer) : answer);
+  let width = options.width || 600, height = options.height || 450;
+  let started = false, destroyed = false, over = false;
+  let help = null, context = null;
+  let frames = 0, index = options.frame || 0;
+
+  const wanted = { file, width, height };
+  if (options.format) wanted.format = options.format;
+  const opened = await fetch(`${base}/view`, { method: "POST", body: JSON.stringify(wanted) });
+  if (!opened.ok)
+    throw new Error((await opened.text()).trim() ||
+      (opened.status === 405 || opened.status === 501
+        ? "this server does not draw views (it needs the atomeye Python package)"
+        : `the server said ${opened.status}`));
+  const address = `${base}/view/${(await opened.json()).id}`;
+
+  function ended(message) {
+    if (over) return;
+    over = true;
+    started = false;
+    if (!destroyed && options.onStop) options.onStop(message);
+  }
+
+  // Commands go in the order they were given, one request at a time.
+  // While dragging, a new position is not sent until the viewer has
+  // answered the last one (with a picture, or to say nothing changed):
+  // only the latest matters, and the view keeps up with the hand on any
+  // line instead of falling behind it.
+  let queue = [], posting = false, move = null, awaiting = 0;
+  const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  async function flush() {
+    if (posting || !queue.length || over) return;
+    posting = true;
+    const body = queue.join("\n");
+    queue = [];
+    try {
+      const response = await fetch(address, { method: "POST", body });
+      if (response.status === 404) ended("the view has ended");
+    } catch (e) { /* the stream of pictures says so too */ }
+    posting = false;
+    flush();
+  }
+  function send(...lines) {
+    if (move) {
+      queue.push(move);
+      move = null;
+    }
+    queue.push(...lines);
+    flush();
+  }
+  function sendMove(line) {
+    if (awaiting && clock() - awaiting < 1000) move = line;
+    else {
+      awaiting = clock();
+      queue.push(line);
+      flush();
+    }
+  }
+  function answered() {
+    awaiting = 0;
+    if (move) {
+      const line = move;
+      move = null;
+      sendMove(line);
+    }
+  }
+
+  // Pictures are decoded as they come and drawn in the order they came.
+  let serial = 0, drawn = 0, first = null;
+  const shown = new Promise((resolve) => { first = resolve; });
+  async function picture(format, bytes) {
+    const mine = ++serial;
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(new Blob([bytes],
+        { type: format === "png" ? "image/png" : "image/jpeg" }));
+    } catch (e) {
+      return;
+    }
+    if (mine > drawn && !destroyed) {
+      drawn = mine;
+      width = bitmap.width;
+      height = bitmap.height;
+      if (canvas) {
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width;
+          canvas.height = height;
+        }
+        if (!context) context = canvas.getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+      }
+      viewer.pictures++;
+      viewer.sharp = format === "png";
+      started = true;
+      first();
+    }
+    if (bitmap.close) bitmap.close();
+  }
+
+  function record(line, bytes) {
+    const kind = line[0], text = line.slice(2);
+    if (kind === "F") {
+      viewer.received += bytes.length;
+      answered();
+      picture(line.split(" ")[1], bytes);
+    } else if (kind === "N") answered();
+    else if (kind === "O") {
+      const which = /\bframe (\d+) of (\d+)/.exec(text);
+      if (which) {
+        index = parseInt(which[1], 10);
+        frames = parseInt(which[2], 10);
+        if (options.onFrames) options.onFrames(frames, index);
+      }
+      onPrint(text);
+    } else if (kind === "P") {
+      const [question, offered] = text.split("\t");
+      const reply = ask(question, offered || "");
+      send(`answer ${reply === null || reply === undefined ? "" : reply}`);
+    } else if (kind === "X") {
+      ended(text || "the viewer has ended");
+      first();
+    }
+  }
+
+  const abort = new AbortController();
+  const stream = await fetch(address, { signal: abort.signal });
+  if (!stream.ok || !stream.body) throw new Error(`the server said ${stream.status}`);
+  (async () => {
+    const reader = stream.body.getReader();
+    const decoder = new TextDecoder();
+    let held = new Uint8Array(0);
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (value && value.length) {
+          const all = new Uint8Array(held.length + value.length);
+          all.set(held);
+          all.set(value, held.length);
+          held = all;
+        }
+        for (;;) {
+          const end = held.indexOf(10);
+          if (end < 0) break;
+          const line = decoder.decode(held.subarray(0, end));
+          let size = 0;
+          if (line.startsWith("F ")) {
+            size = parseInt(line.split(" ")[4], 10) || 0;
+            if (held.length < end + 1 + size) break;
+          }
+          const bytes = held.slice(end + 1, end + 1 + size);
+          held = held.subarray(end + 1 + size);
+          // (an empty line only keeps the connection from going quiet)
+          if (line) record(line, bytes);
+        }
+        if (done) break;
+      }
+    } catch (e) { /* cut off, or destroyed */ }
+    ended("the connection to the viewer was lost");
+    first();
+  })();
+
+  const HERE = "this view is drawn on the computer that has the file";
+  const viewer = {
+    remote: true,
+    // how many pictures have been drawn, the bytes they came as, and
+    // whether the one on show is the still that loses nothing
+    pictures: 0,
+    received: 0,
+    sharp: false,
+    get ready() { return Promise.resolve(); },
+    load() { return HERE; },
+    append() { return HERE; },
+    get frames() { return frames; },
+    frame(number) {
+      if (over) return "the view has ended";
+      index = number;
+      send(`load_config ${name}:${number}`);
+      return "";
+    },
+    command(line) {
+      if (over) return "the view has ended";
+      send(line);
+      return "";
+    },
+    key(keyName) {
+      const parsed = !over && parseKey(keyName);
+      if (!parsed) return false;
+      send(`event key ${parsed[0]} ${parsed[1]} ${Math.round(clock())}`);
+      return true;
+    },
+    step() { return false; },
+    resize(w, h) {
+      if (!over) send(`resize ${w} ${h}`);
+    },
+    get width() { return width; },
+    get height() { return height; },
+    showHelp() {
+      if (!canvas || help) return;
+      help = createHelp(canvas, () => viewer.hideHelp(), (key) => {
+        viewer.hideHelp();
+        if (viewer.key(key) && options.onKey) options.onKey(key);
+      });
+    },
+    hideHelp() {
+      if (!help) return;
+      help.remove();
+      help = null;
+      if (canvas) canvas.focus({ preventScroll: true });
+    },
+    get helpShown() { return !!help; },
+    destroy() {
+      viewer.hideHelp();
+      destroyed = true;
+      disconnect();
+      if (!over)
+        fetch(address, { method: "DELETE", keepalive: true }).catch(() => undefined);
+      over = true;
+      abort.abort();
+    },
+  };
+
+  let disconnect = () => undefined;
+  if (canvas)
+    disconnect = connectInput(canvas, {
+      started: () => started && !over,
+      help: () => viewer.showHelp(),
+      mouse: (kind, x, y, button, buttons, mods, ms) => {
+        const line = `event mouse ${kind} ${x} ${y} ${button} ${buttons} ${mods} ${Math.round(ms)}`;
+        if (kind === 0) {
+          if (buttons) sendMove(line);
+        } else send(line);
+      },
+      wheel: (x, y, direction, mods, ms) =>
+        send(`event wheel ${x} ${y} ${direction} ${mods} ${Math.round(ms)}`),
+      key: (sym, mods, ms) => send(`event key ${sym} ${mods} ${Math.round(ms)}`),
+    });
+
+  const startup = typeof options.startup === "string" ? options.startup : DEFAULT_STARTUP;
+  const first_lines = startup.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (index) first_lines.push(`load_config ${name}:${index}`);
+  if (first_lines.length) send(...first_lines);
+  await shown;
+  if (over && !started) throw new Error(`${name}: the viewer could not show it`);
   return viewer;
 }
