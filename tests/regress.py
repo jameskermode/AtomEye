@@ -564,7 +564,7 @@ event mouse 0 100 100 1 1 0
 event mouse 2 100 100 1 0 0
 capture_png b.png
 draft on
-commands load_
+commands
 """),
 }
 

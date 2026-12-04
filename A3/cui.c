@@ -3848,8 +3848,8 @@ static bool proc_draft(int iw, char *instr, char **outstr)
 }
 
 
-/* commands [beginning]: the names of the commands, of those that */
-/* begin so, on one line: for whoever completes what is typed     */
+/* commands: the names of the commands on one line, for whoever */
+/* completes one that is being typed                            */
 static bool proc_commands(int iw, char *instr, char **outstr);
 
 
@@ -4551,7 +4551,7 @@ static struct aec atomeye_commands[] = {
     {AEC_NP(capture), CUI_ARG_REQUIRED, "image_format [file_name]"},
     {"capture_png", proc_capture, "png " CUI_ARG_REQUIRED, "[file_name]"},
     {"draft", proc_draft, CUI_ARG_REQUIRED, "on|off"},
-    {"commands", proc_commands, CUI_ARG_REQUIRED, "[beginning]"},
+    {"commands", proc_commands, NULL, NULL},
     {"stream", proc_stream, CUI_ARG_REQUIRED,
         "file [raw|jpg|jpg=quality|png] | now [format] | off"},
     {"event", proc_event, CUI_ARG_REQUIRED,
@@ -5299,15 +5299,11 @@ int cui_config_load_A3(Alib_Declare_Config)
 
 static bool proc_commands(int iw, char *instr, char **outstr)
 {
-    char begins[CUI_LINEMAX] = "";
     int i;
     *outstr = NULL;
-    if (instr && strcmp(instr, CUI_ARG_REQUIRED) != 0)
-        sscanf(instr, " %s", begins);
     printf("commands:");
     for (i = 0; atomeye_commands[i].name; i++)
-        if (strncmp(atomeye_commands[i].name, begins, strlen(begins)) == 0)
-            printf(" %s", atomeye_commands[i].name);
+        printf(" %s", atomeye_commands[i].name);
     printf("\n");
     fflush(stdout);
     return FALSE;
