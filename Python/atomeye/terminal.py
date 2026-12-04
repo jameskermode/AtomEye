@@ -1,0 +1,448 @@
+"""The viewer in a text terminal: ``atomeye --tty file``.
+
+For a quick look where there is a terminal and nothing else, an ssh
+session above all: the viewer draws offscreen (atomeye.viewport) and the
+picture is shown in the terminal, with the mouse and the keyboard of the
+terminal going back to it as events.
+
+How the picture is shown (``--tty=<how>``; chosen by itself otherwise):
+
+``blocks``  each character cell is two pixels, the upper half block in
+            two colours. Works in any terminal with colours, and through
+            tmux and screen.
+``kitty``   the picture itself, by the kitty graphics protocol (kitty,
+            Ghostty, WezTerm, Konsole).
+``iterm``   the picture itself, as an iTerm2 inline image (iTerm2,
+            WezTerm, VS Code's terminal).
+
+Drag with the left button to turn the view, with the right to move in
+and out, Ctrl-drag to shift it; the wheel moves in and out; a double
+click on an atom says what it is; the keys are AtomEye's (F1 lists them
+in a window, not here). q or Ctrl-C leaves.
+"""
+import base64
+import os
+import select
+import shutil
+import signal
+import struct
+import sys
+import time
+
+from . import viewport
+
+ESC = "\x1b"
+# what the terminal sends for the keys that are not characters, as the
+# names of X key symbols
+KEYS = {
+    "[A": "Up", "[B": "Down", "[C": "Right", "[D": "Left",
+    "[H": "Home", "[F": "End", "OH": "Home", "OF": "End",
+    "[1~": "Home", "[2~": "Insert", "[3~": "Delete", "[4~": "End",
+    "[5~": "Prior", "[6~": "Next", "[7~": "Home", "[8~": "End",
+    "OP": "F1", "OQ": "F2", "OR": "F3", "OS": "F4",
+    "[11~": "F1", "[12~": "F2", "[13~": "F3", "[14~": "F4", "[15~": "F5",
+    "[17~": "F6", "[18~": "F7", "[19~": "F8", "[20~": "F9", "[21~": "F10",
+    "[23~": "F11", "[24~": "F12", "[Z": "Tab",
+}
+# the characters a US keyboard gives with Shift, and the key they are on
+SHIFTED = dict(zip('~!@#$%^&*()_+{}|:"<>?', "`1234567890-=[]\\;',./"))
+SHIFT, CONTROL, ALT = 1, 2, 4
+STARTUP = ("change_atom_r_ratio -2", "toggle_bond_mode")
+
+
+def how_to_show(asked=None, environ=os.environ):
+    """blocks, kitty or iterm: what was asked for, or what this terminal
+    is known to do."""
+    if asked:
+        if asked not in ("blocks", "kitty", "iterm"):
+            raise SystemExit("--tty=%s: blocks, kitty or iterm" % asked)
+        return asked
+    # (tmux and screen pass pictures on only if set up to: blocks there)
+    if environ.get("TMUX") or environ.get("STY"):
+        return "blocks"
+    program = environ.get("TERM_PROGRAM", "")
+    if environ.get("KITTY_WINDOW_ID") or environ.get("TERM") == "xterm-kitty" \
+            or program in ("ghostty", "WezTerm"):
+        return "kitty"
+    # (LC_TERMINAL is what iTerm2 sets so as to be known through ssh)
+    if program == "iTerm.app" or environ.get("LC_TERMINAL") == "iTerm2":
+        return "iterm"
+    return "blocks"
+
+
+def colours(environ=os.environ):
+    """24 if the terminal shows any colour, 8 for the 256 of xterm."""
+    if environ.get("COLORTERM", "").lower() in ("truecolor", "24bit"):
+        return 24
+    return 8 if "256" in environ.get("TERM", "") else 24
+
+
+def _code(r, g, b, depth):
+    if depth == 24:
+        return "2;%d;%d;%d" % (r, g, b)
+    if r == g == b:
+        # (the ramp of greys is finer than the cube's diagonal)
+        return "5;%d" % (16 if r < 8 else 231 if r > 248 else 232 + (r - 8) * 24 // 240)
+    return "5;%d" % (16 + 36 * (r * 6 // 256) + 6 * (g * 6 // 256) + b * 6 // 256)
+
+
+# a half block is the mean of this many pixels each way: lines a pixel
+# wide (the cell, the bonds) come out thin and grey, not thick and black
+FINE = 4
+
+
+def blocks(raw, columns, rows, depth=24, before=None, fine=FINE):
+    """The text that draws a raw picture (R, G, B a pixel) of
+    fine * columns x 2 * fine * rows pixels as half blocks, each the mean
+    of the pixels it covers, and the list of its lines; lines that are
+    in "before" unchanged are left as they are on the screen."""
+    lines = []
+    stride, span, area = 3 * fine * columns, 3 * fine, fine * fine
+    for row in range(rows):
+        out, last = [], None
+        for column in range(columns):
+            cell = []
+            for half in (0, 1):
+                at = stride * fine * (2 * row + half) + span * column
+                r = g = b = 0
+                for _ in range(fine):
+                    piece = raw[at:at + span]
+                    r += sum(piece[0::3])
+                    g += sum(piece[1::3])
+                    b += sum(piece[2::3])
+                    at += stride
+                cell.append((r // area, g // area, b // area))
+            if cell != last:
+                out.append("%s[38;%s;48;%sm" % (ESC, _code(*cell[0], depth),
+                                                _code(*cell[1], depth)))
+                last = cell
+            out.append("\u2580")
+        lines.append("".join(out))
+    text = []
+    for row, line in enumerate(lines):
+        if before is None or row >= len(before) or before[row] != line:
+            text.append("%s[%d;1H%s%s[0m" % (ESC, row + 1, line, ESC))
+    return "".join(text), lines
+
+
+def kitty(png, columns, rows):
+    """The text that shows a PNG over columns x rows cells by the kitty
+    graphics protocol, in place of the one shown before."""
+    data = base64.b64encode(png).decode()
+    pieces = [data[i:i + 4096] for i in range(0, len(data), 4096)] or [""]
+    out = ["%s[H" % ESC]
+    for i, piece in enumerate(pieces):
+        control = "a=T,f=100,i=1,p=1,q=2,C=1,c=%d,r=%d," % (columns, rows) if i == 0 else ""
+        out.append("%s_G%sm=%d;%s%s\\" % (ESC, control, i < len(pieces) - 1, piece, ESC))
+    return "".join(out)
+
+
+def iterm(picture, columns, rows):
+    """The text that shows a PNG or JPEG over columns x rows cells as an
+    iTerm2 inline image."""
+    return "%s[H%s]1337;File=inline=1;size=%d;width=%d;height=%d;preserveAspectRatio=0:%s\a" % (
+        ESC, ESC, len(picture), columns, rows, base64.b64encode(picture).decode())
+
+
+def parse(data):
+    """What the terminal sent, as [(kind, ...)] and the bytes left over
+    (the start of something not all here yet):
+
+    ("key", name or number of the key symbol, modifiers)
+    ("mouse", kind, column, row, button, buttons, modifiers)   from 1
+    ("wheel", column, row, direction, modifiers)
+    ("quit",)
+    """
+    out, at = [], 0
+    while at < len(data):
+        c = data[at]
+        if c == 3:
+            out.append(("quit",))
+            at += 1
+        elif c == 27 and data[at + 1:at + 3] == b"[<":
+            # the mouse, as xterm's SGR mode reports it
+            end = at + 3
+            while end < len(data) and data[end] not in b"Mm":
+                end += 1
+            if end == len(data):
+                break
+            try:
+                b, x, y = (int(v) for v in data[at + 3:end].split(b";"))
+            except ValueError:
+                at = end + 1
+                continue
+            modifiers = (SHIFT if b & 4 else 0) | (ALT if b & 8 else 0) | \
+                (CONTROL if b & 16 else 0)
+            if b & 64:
+                out.append(("wheel", x, y, 1 if not b & 1 else -1, modifiers))
+            else:
+                button = (1, 2, 3)[b & 3] if b & 3 < 3 else 1
+                held = {1: 1, 2: 4, 3: 2}[button]
+                if b & 32:
+                    out.append(("mouse", 0, x, y, button, held, modifiers))
+                elif data[end:end + 1] == b"M":
+                    out.append(("mouse", 1, x, y, button, held, modifiers))
+                else:
+                    out.append(("mouse", 2, x, y, button, 0, modifiers))
+            at = end + 1
+        elif c == 27 and data[at + 1:at + 2] in (b"[", b"O"):
+            end = at + 2
+            while end < len(data) and not 64 <= data[end] <= 126:
+                end += 1
+            if end == len(data):
+                break
+            text = data[at + 1:end + 1].decode("ascii", "replace")
+            modifiers = 0
+            if ";" in text:
+                # ("1;5A": the arrow with Control)
+                head, tail = text[:-1].split(";", 1)
+                try:
+                    held = int(tail) - 1
+                except ValueError:
+                    held = 0
+                modifiers = (SHIFT if held & 1 else 0) | (ALT if held & 2 else 0) | \
+                    (CONTROL if held & 4 else 0)
+                text = (head if head not in ("[1", "O1") else head[0]) + text[-1]
+            if text == "[Z":
+                modifiers |= SHIFT
+            if text in KEYS:
+                out.append(("key", KEYS[text], modifiers))
+            at = end + 1
+        elif c == 27 and at + 1 < len(data) and data[at + 1] != 27:
+            # Alt and a character
+            for kind, key, modifiers in _character(data[at + 1]):
+                out.append((kind, key, modifiers | ALT))
+            at += 2
+        elif c == 27:
+            if at + 1 == len(data):
+                # (by itself, or the start of something: the caller
+                # knows by whether more comes)
+                break
+            out.append(("key", "Escape", 0))
+            at += 1
+        else:
+            out.extend(_character(c))
+            at += 1
+    return out, data[at:]
+
+
+def _character(c):
+    if c in (9, 13, 10):
+        return [("key", "Tab" if c == 9 else "Return", 0)]
+    if c in (8, 127):
+        return [("key", "BackSpace", 0)]
+    if c == 32:
+        return [("key", "space", 0)]
+    if 1 <= c <= 26:
+        return [("key", 96 + c, CONTROL)]
+    if 33 <= c <= 126:
+        text = chr(c)
+        if text.isalpha() and text.isupper():
+            return [("key", ord(text.lower()), SHIFT)]
+        if text in SHIFTED:
+            return [("key", ord(SHIFTED[text]), SHIFT)]
+        return [("key", c, 0)]
+    return []
+
+
+class Terminal:
+    """The terminal put into the state the viewer needs, and back."""
+
+    def __init__(self, fd_in, out):
+        import termios
+        import tty
+        self.fd, self.out = fd_in, out
+        self._saved = termios.tcgetattr(fd_in)
+        tty.setraw(fd_in)
+        # the other screen, no cursor, the mouse reported while a button
+        # is down and in the form that has no limit on the column
+        self.write("%s[?1049h%s[?25l%s[?1000h%s[?1002h%s[?1006h%s[2J"
+                   % ((ESC,) * 6))
+
+    def write(self, text):
+        self.out.write(text.encode("utf-8") if isinstance(text, str) else text)
+        self.out.flush()
+
+    def size(self):
+        """columns, rows, and the pixels of the whole if it says"""
+        import fcntl
+        import termios
+        try:
+            rows, columns, x, y = struct.unpack(
+                "HHHH", fcntl.ioctl(self.fd, termios.TIOCGWINSZ, b"\0" * 8))
+        except OSError:
+            rows = columns = x = y = 0
+        if not rows or not columns:
+            columns, rows = shutil.get_terminal_size((80, 24))
+        return columns, rows, x, y
+
+    def close(self):
+        import termios
+        self.write("%s[?1006l%s[?1002l%s[?1000l%s[0m%s[?25h%s[?1049l"
+                   % ((ESC,) * 6))
+        termios.tcsetattr(self.fd, termios.TCSADRAIN, self._saved)
+
+
+def run(path, how=None, stdin=None, stdout=None):
+    """Show the file in the terminal until q or Ctrl-C; returns the
+    status to leave with."""
+    why = viewport.available()
+    if why:
+        print("atomeye --tty: " + why, file=sys.stderr)
+        return 1
+    stdin = stdin or sys.stdin
+    stdout = stdout or sys.stdout.buffer
+    if not stdin.isatty():
+        print("atomeye --tty: this needs a terminal", file=sys.stderr)
+        return 1
+    how = how_to_show(how)
+    depth = colours()
+    frame = 0
+    name = path
+    if not os.path.exists(path) and ":" in path:
+        name, _, number = path.rpartition(":")
+        frame = int(number) if number.isdigit() else 0
+    if not os.path.isfile(name):
+        print("atomeye --tty: %s: no such file" % name, file=sys.stderr)
+        return 1
+
+    terminal = Terminal(stdin.fileno(), stdout)
+    session = None
+    resized = [False]
+    previous = signal.signal(signal.SIGWINCH, lambda *_: resized.__setitem__(0, True))
+    status, said = "", ""
+    try:
+        def layout():
+            """columns and rows of the picture, and its size in pixels"""
+            columns, rows, x, y = terminal.size()
+            rows = max(2, rows - 1)   # (the last line says things)
+            if how == "blocks":
+                return columns, rows, FINE * columns, 2 * FINE * rows
+            if x and y:
+                width, height = x, y * rows // (rows + 1)
+            else:
+                width, height = 10 * columns, 20 * rows
+            scale = min(1.0, 1600.0 / width, 1200.0 / height)
+            return columns, rows, int(width * scale) & ~1, int(height * scale) & ~1
+
+        columns, rows, width, height = layout()
+        session = viewport.Session(
+            name, width, height,
+            format={"blocks": "raw", "kitty": "png", "iterm": "jpg=85"}[how])
+        # (as in the browser: small atoms and bonds, so that a structure
+        # can be made out in a picture this small)
+        session.send(*STARTUP)
+        if frame:
+            session.send("load_config %s:%d" % (os.path.basename(name), frame))
+        shown, held, last_line = None, b"", None
+        pending_escape = 0.0
+
+        def say(text):
+            nonlocal last_line
+            text = text.replace("\t", " ")[:max(1, columns - 1)]
+            if text != last_line:
+                terminal.write("%s[%d;1H%s[0m%s[K%s" % (ESC, rows + 1, ESC, ESC, text))
+                last_line = text
+
+        def ask(question, offered):
+            """A line typed at the foot of the screen"""
+            nonlocal last_line
+            typed = ""
+            while True:
+                last_line = None
+                say("%s [%s]: %s" % (question, offered, typed))
+                c = os.read(terminal.fd, 1)
+                if c in (b"\r", b"\n", b""):
+                    return typed or offered
+                if c in (b"\x03", b"\x1b"):
+                    return offered
+                if c in (b"\x7f", b"\x08"):
+                    typed = typed[:-1]
+                elif 32 <= c[0] < 127:
+                    typed += c.decode()
+
+        def cell(column, row):
+            return (min(width - 1, int((column - 0.5) * width / columns)),
+                    min(height - 1, int((row - 0.5) * height / rows)))
+
+        say("%s   drag: turn   wheel: in and out   q: leave" % os.path.basename(name))
+        running = True
+        while running:
+            if resized[0]:
+                resized[0] = False
+                columns, rows, width, height = layout()
+                shown = last_line = None
+                terminal.write("%s[2J" % ESC)
+                session.send("resize %d %d" % (width, height))
+            ready, _, _ = select.select([terminal.fd], [], [], 0.02)
+            if ready:
+                held += os.read(terminal.fd, 4096)
+                pending_escape = time.monotonic()
+            events, held = parse(held)
+            if held == b"\x1b" and time.monotonic() - pending_escape > 0.05:
+                events, held = [("key", "Escape", 0)], b""
+            lines = []
+            for event in events:
+                ms = int(time.monotonic() * 1000)
+                if event[0] == "quit":
+                    running = False
+                elif event[0] == "key":
+                    lines.append("event key %s %d %d" % (event[1], event[2], ms))
+                elif event[0] == "wheel":
+                    x, y = cell(event[1], event[2])
+                    lines.append("event wheel %d %d %d %d %d" % (x, y, event[3], event[4], ms))
+                elif event[0] == "mouse":
+                    x, y = cell(event[2], event[3])
+                    line = "event mouse %d %d %d %d %d %d %d" % (
+                        event[1], x, y, event[4], event[5], event[6], ms)
+                    # (of positions passed through, only the last matters)
+                    if event[1] == 0 and lines and lines[-1].startswith("event mouse 0 "):
+                        lines[-1] = line
+                    else:
+                        lines.append(line)
+            if lines:
+                session.send(*lines)
+            for line, body in session.read(0 if ready else 0.02):
+                kind = line[:1]
+                if kind == "F":
+                    _, format, w, h = line.split()[:4]
+                    if (int(w), int(h)) != (width, height):
+                        continue   # (of before the window changed)
+                    if how == "blocks":
+                        text, shown = blocks(body, columns, rows, depth, shown)
+                    elif how == "kitty":
+                        text = kitty(body, columns, rows)
+                    else:
+                        text = iterm(body, columns, rows)
+                    terminal.write(text)
+                    if how != "blocks":
+                        last_line = None
+                        say(said or status)
+                elif kind == "O":
+                    said = line[2:].strip() or said
+                    say(said)
+                elif kind == "P":
+                    question, _, offered = line[2:].partition("\t")
+                    session.send("answer " + ask(question, offered))
+                elif kind == "X":
+                    status = line[2:]
+                    running = False
+    finally:
+        signal.signal(signal.SIGWINCH, previous)
+        if session:
+            session.close()
+        terminal.close()
+    return 0
+
+
+def main(arguments):
+    """``atomeye --tty[=blocks|kitty|iterm] file[:frame]``"""
+    how = None
+    if arguments and arguments[0].startswith("--tty="):
+        how = arguments[0][6:]
+    files = [a for a in arguments[1:] if not a.startswith("-")]
+    if len(files) != 1:
+        print(__doc__.strip().split("\n\n")[0] + "\n\nusage: atomeye --tty[=blocks|kitty|iterm] file[:frame]",
+              file=sys.stderr)
+        return 2
+    return run(files[0], how)

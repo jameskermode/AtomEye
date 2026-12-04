@@ -356,6 +356,7 @@ if get_option('python').enabled() and not get_option('python_extension')
   # The package with the viewer program in it and no compiled module: its
   # wheel does not depend on the version of Python (py3-none-<platform>).
   py.install_sources('Python/atomeye/__init__.py', 'Python/atomeye/viewport.py',
+    'Python/atomeye/terminal.py',
     subdir: 'atomeye')
 endif
 
@@ -389,6 +390,7 @@ if get_option('python').enabled() and get_option('python_extension')
     install_tag: 'python-runtime',
   )
   py.install_sources('Python/atomeye/__init__.py', 'Python/atomeye/viewport.py',
+    'Python/atomeye/terminal.py',
     subdir: 'atomeye')
 
   test('ase', py,
@@ -415,6 +417,16 @@ if get_option('python').enabled() and have_extxyz
   # views drawn by the viewer here and sent as pictures, through
   # tools/atomeye-serve (not on Windows, which has no named pipes)
   if host_machine.system() != 'windows'
+    # the same in a text terminal (atomeye --tty), through a pseudo-terminal
+    test('tty', py,
+      args: [files('tests/test_tty.py'), meson.current_source_dir()],
+      env: {
+        'PYTHONPATH': meson.current_source_dir() / 'Python',
+        'ATOMEYE_BINARY': viewer.full_path(),
+      },
+      depends: viewer,
+      timeout: 300,
+    )
     test('viewport', py,
       args: [files('tests/test_viewport.py'), meson.current_source_dir()],
       env: {

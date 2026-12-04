@@ -1149,9 +1149,14 @@ def main():
     All arguments are passed on, e.g. ``atomeye traj.xyz:last``;
     ``atomeye --serve [directory]`` serves the files there to a browser
     somewhere else instead (see tools/atomeye-serve).
+    ``atomeye --tty file`` shows the view in the terminal itself (see
+    atomeye.terminal).
     """
     if sys.argv[1:2] == ['--serve']:
         return _serve(sys.argv[2:])
+    if sys.argv[1:2] and sys.argv[1].split('=')[0] == '--tty':
+        from . import terminal
+        sys.exit(terminal.main(sys.argv[1:]))
     binary = find_binary()
     if os.name == 'nt':
         # Windows has no exec: os.execv would start the viewer and return

@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""The viewer in a text terminal (atomeye --tty), through a
+pseudo-terminal: the picture as half blocks, by the kitty graphics
+protocol and as an iTerm2 inline image; the mouse and keys of the
+terminal; a question asked at the foot of the screen.
+
+    test_tty.py <source directory>
+
+with the package on PYTHONPATH and the viewer named by ATOMEYE_BINARY.
+"""
+import base64
+import os
+import re
+import select
+import struct
+import sys
+import time
+
+try:
+    import fcntl
+    import pty
+    import termios
+except ImportError:
+    print("no pseudo-terminals on this platform, skipping")
+    sys.exit(77)
+
+from atomeye import terminal
+
+source = os.path.abspath(sys.argv[1])
+SI = os.path.join(source, "tests", "si.xyz")
+
+# -- what the terminal sends, read
+got, rest = terminal.parse(b"a" b"B" b"?" b"\t" b"\x1b[A" b"\x1b[1;5C" b"\x1b[5~"
+                           b"\x1bOP" b"\x13" b"\x1bx" b"\x1b[<0;10;5M" b"\x1b[<32;12;6M"
+                           b"\x1b[<0;12;6m" b"\x1b[<2;3;4M" b"\x1b[<16;3;4M"
+                           b"\x1b[<64;7;8M" b"\x1b[<65;7;8M" b"\x03" b"\x1b[<0;1")
+assert got == [
+    ("key", 97, 0), ("key", 98, terminal.SHIFT), ("key", ord("/"), terminal.SHIFT),
+    ("key", "Tab", 0), ("key", "Up", 0), ("key", "Right", terminal.CONTROL),
+    ("key", "Prior", 0), ("key", "F1", 0), ("key", 115, terminal.CONTROL),
+    ("key", 120, terminal.ALT),
+    ("mouse", 1, 10, 5, 1, 1, 0), ("mouse", 0, 12, 6, 1, 1, 0), ("mouse", 2, 12, 6, 1, 0, 0),
+    ("mouse", 1, 3, 4, 3, 2, 0), ("mouse", 1, 3, 4, 1, 1, terminal.CONTROL),
+    ("wheel", 7, 8, 1, 0), ("wheel", 7, 8, -1, 0), ("quit",)], got
+assert rest == b"\x1b[<0;1", rest
+assert terminal.parse(b"\x1b") == ([], b"\x1b")
+
+# -- half blocks: each the mean of what it covers; unchanged lines left
+fine = terminal.FINE
+picture = bytearray(3 * (2 * fine) * (4 * fine))        # 2 columns, 2 rows
+for j in range(fine):                                   # the first cell's top: red
+    for i in range(fine):
+        picture[3 * (j * 2 * fine + i)] = 200
+text, lines = terminal.blocks(bytes(picture), 2, 2)
+assert lines[0].startswith("\x1b[38;2;200;0;0;48;2;0;0;0m▀\x1b[38;2;0;0;0;48;2;0;0;0m▀")
+assert text.count("▀") == 4
+again, _ = terminal.blocks(bytes(picture), 2, 2, before=lines)
+assert again == ""
+picture[-1] = 160                                        # one pixel of the last cell
+changed, _ = terminal.blocks(bytes(picture), 2, 2, before=lines)
+assert changed.startswith("\x1b[2;1H") and "48;2;0;0;%d" % (160 // fine ** 2) in changed
+assert "48;5;" in terminal.blocks(bytes(picture), 2, 2, depth=8)[0]
+
+# -- which way a terminal is drawn in
+assert terminal.how_to_show(None, {"TERM": "xterm-256color"}) == "blocks"
+assert terminal.how_to_show(None, {"TERM": "xterm-kitty"}) == "kitty"
+assert terminal.how_to_show(None, {"LC_TERMINAL": "iTerm2"}) == "iterm"
+assert terminal.how_to_show(None, {"LC_TERMINAL": "iTerm2", "TMUX": "x"}) == "blocks"
+assert terminal.how_to_show("kitty", {"TMUX": "x"}) == "kitty"
+
+
+def session(how, columns=60, rows=20):
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.environ.update(TERM="xterm-256color", COLORTERM="truecolor")
+        for name in ("TMUX", "STY", "KITTY_WINDOW_ID", "TERM_PROGRAM", "LC_TERMINAL"):
+            os.environ.pop(name, None)
+        os.execv(sys.executable, [sys.executable, "-c", "import atomeye; atomeye.main()",
+                                  "--tty" + ("=" + how if how else ""), SI + ":1"])
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+
+    def until(pattern, seconds=30):
+        """What it writes up to a match, and a moment more"""
+        out, end, seen = b"", time.time() + seconds, None
+        while time.time() < end:
+            ready, _, _ = select.select([fd], [], [], 0.05)
+            if ready:
+                try:
+                    out += os.read(fd, 1 << 16)
+                except OSError:
+                    break
+            elif seen and time.time() > seen:
+                return out
+            if not seen and re.search(pattern, out):
+                seen = time.time() + 0.6
+        if seen:
+            return out
+        raise AssertionError("%s: no %r in %r" % (how, pattern, out[-300:]))
+    return pid, fd, until
+
+
+BLOCK = "▀".encode()
+for how in (None, "kitty", "iterm"):
+    pid, fd, until = session(how)
+    name = how or "blocks"
+    picture = {"blocks": BLOCK, "kitty": rb"\x1b_Ga=T,f=100", "iterm": rb"\]1337;File=inline=1"}[name]
+    first = until(picture)
+    assert b"\x1b[?1049h" in first and b"\x1b[?1006h" in first, name
+    if name == "blocks":
+        # (the window was 80x24 when it started, 60x20 by the time it looked)
+        assert first.count(BLOCK) % (60 * 19) == 0 or first.count(BLOCK) >= 60 * 19, first.count(BLOCK)
+        assert len(set(re.findall(rb"\x1b\[38;2;[0-9;]*m", first))) > 20
+    elif name == "kitty":
+        data = re.search(rb"\x1b_Ga=T,f=100,[^;]*c=60,r=19,m=([01]);([A-Za-z0-9+/=]*)\x1b\\", first)
+        assert data and base64.b64decode(data.group(2))[:4] == b"\x89PNG", first[:200]
+    else:
+        data = re.search(rb"File=inline=1;size=(\d+);width=60;height=19;[^:]*:([A-Za-z0-9+/=]*)\x07", first)
+        assert data and len(base64.b64decode(data.group(2))) == int(data.group(1))
+        assert base64.b64decode(data.group(2))[:3] in (b"\xff\xd8\xff", b"\x89PN")
+    # a drag with the left button turns the view: it is drawn again
+    os.write(fd, b"\x1b[<0;20;8M\x1b[<32;26;10M\x1b[<0;26;10m")
+    until(picture)
+    # a key
+    os.write(fd, b"\t")
+    until(picture)
+    # a key that needs an argument asks at the foot of the screen, and
+    # what is typed there can be corrected
+    if name == "blocks":
+        os.write(fd, b"\x13")
+        until(rb"Input new window width height \[\d+ \d+\]: ")
+        os.write(fd, b"12x\x7f")
+        typed = until(rb"\]: 12x")
+        assert typed.rsplit(b"]: ", 1)[1] == b"12", typed[-80:]
+        os.write(fd, b"\x1b")
+    # q is the viewer's key for closing: the terminal is put back
+    os.write(fd, b"q")
+    last = until(rb"\x1b\[\?1049l")
+    assert b"\x1b[?25h" in last and b"\x1b[?1006l" in last, name
+    _, status = os.waitpid(pid, 0)
+    assert status == 0, (name, status)
+    os.close(fd)
+
+# Ctrl-C leaves too
+pid, fd, until = session("blocks")
+until(BLOCK)
+os.write(fd, b"\x03")
+until(rb"\x1b\[\?1049l")
+assert os.waitpid(pid, 0)[1] == 0
+
+print("tty test passed")

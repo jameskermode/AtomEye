@@ -14,10 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {window_system: x11,  cc: gcc,   line_editor: readline, packages: "libx11-dev libxext-dev libxpm-dev libreadline-dev", tests: 10}
-          - {window_system: x11,  cc: clang, line_editor: libedit,  packages: "libx11-dev libxext-dev libxpm-dev libedit-dev", tests: 10}
-          - {window_system: sdl3, cc: gcc,   line_editor: libedit,  packages: "libsdl3-dev libedit-dev", tests: 11}
-          - {window_system: none, cc: gcc,   line_editor: libedit,  packages: "libedit-dev", tests: 10}
+          - {window_system: x11,  cc: gcc,   line_editor: readline, packages: "libx11-dev libxext-dev libxpm-dev libreadline-dev", tests: 11}
+          - {window_system: x11,  cc: clang, line_editor: libedit,  packages: "libx11-dev libxext-dev libxpm-dev libedit-dev", tests: 11}
+          - {window_system: sdl3, cc: gcc,   line_editor: libedit,  packages: "libsdl3-dev libedit-dev", tests: 12}
+          - {window_system: none, cc: gcc,   line_editor: libedit,  packages: "libedit-dev", tests: 11}
     env:
       CC: ${{ matrix.cc }}
     steps:
@@ -281,9 +281,9 @@ jobs:
         include:
           # X11 client libraries from Homebrew are enough to build;
           # running that viewer needs an X server such as XQuartz.
-          - {window_system: x11,  line_editor: readline, packages: "libx11 libxext libxpm readline", tests: 10}
+          - {window_system: x11,  line_editor: readline, packages: "libx11 libxext libxpm readline", tests: 11}
           # libedit is part of macOS
-          - {window_system: sdl3, line_editor: libedit,  packages: "sdl3", tests: 11}
+          - {window_system: sdl3, line_editor: libedit,  packages: "sdl3", tests: 12}
     steps:
       - uses: actions/checkout@v7
         with:
