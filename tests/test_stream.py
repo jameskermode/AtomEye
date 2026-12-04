@@ -182,7 +182,9 @@ assert lines == [raw, "P Input new window width height\t320 240",
 assert "syntax: event" in out, out
 
 # the names of the commands, for whoever completes one being typed
-printed = run("commands\nquit\n", "g")
+# (not as the first line of the script: on Windows what the first command
+# of a script prints is not in the output, whatever the command)
+printed = run("resize 320 240\ncommands\nquit\n", "g")
 listed = [line for line in printed.split("\n") if line.startswith("commands:")]
 assert len(listed) == 1 and len(listed[0].split()) > 100, listed
 assert {"stream", "event", "draft", "commands", "rotate", "load_config",
