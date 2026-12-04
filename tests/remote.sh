@@ -24,8 +24,9 @@ case "$(uname -s)" in
 esac
 out=$(mktemp -d)
 server=
+ranges=
 why="a check without a message (run with sh -x)"
-trap 'st=$?; [ -n "$server" ] && kill $server 2>/dev/null; if [ $st -ne 0 ] && [ $st -ne 77 ]; then echo "--- the end of the last log:"; tail -n 12 "$(ls -t "$out"/here/*.log | head -n 1)"; echo "--- FAILED: $why"; fi; cd /; rm -rf "$out" 2>/dev/null || true; exit $st' EXIT
+trap 'st=$?; [ -n "$server$ranges" ] && kill $server $ranges 2>/dev/null; if [ $st -ne 0 ] && [ $st -ne 77 ]; then echo "--- the end of the last log:"; tail -n 12 "$(ls -t "$out"/here/*.log | head -n 1)"; echo "--- FAILED: $why"; fi; cd /; rm -rf "$out" 2>/dev/null || true; exit $st' EXIT
 cd "$out"
 mkdir bin there tmp here "there/my dir" there/run
 export TMPDIR="$out/tmp"
@@ -523,6 +524,93 @@ SCRIPT
     grep -q "this needs Python" ase_bad.log || { why="a Python that is not there was not said to be"; exit 1; }
 else
     echo "(no ASE: conversion by it not tested)"
+fi
+
+# a trajectory at a URL whose server gives the part of a file that is
+# asked for is shown without all of it being fetched, and shows what the
+# file does here: an Extended XYZ file a piece at a time as far as the
+# frame wanted, a NetCDF file and an archive just what is looked at
+if [ -f nc.xyz ] && [ -f packed.zip ] && command -v curl > /dev/null; then
+    mkdir "$out/web"
+    cp nc.xyz nc_2.nc packed.zip "$out/web/"
+    [ -f nc4.nc ] && cp nc4.nc "$out/web/"
+    "$PYTHON" -u "$tests/range_server.py" "$out/web" "$out/web.asked" > "$out/ranges.out" 2>&1 &
+    ranges=$!
+    port=
+    i=0
+    while [ $i -lt 120 ]; do
+        port=$(sed -n 's/.*port \([0-9][0-9]*\).*/\1/p' "$out/ranges.out" | head -n 1)
+        [ -n "$port" ] && break
+        sleep 0.25
+        i=$((i+1))
+    done
+    [ -n "$port" ] || { why="the web server of the tests did not start: $(cat "$out/ranges.out")"; exit 1; }
+    web="http://127.0.0.1:$port"
+    viewer() { env -u http_proxy -u HTTP_PROXY -u all_proxy -u ALL_PROXY NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ATOMEYE_REMOTE_FRAMES_MB=0 "$A" -nowindow "$@" < /dev/null; }
+    sent() { awk '{ b += $3 } END { printf "%d\n", b }' "$out/web.asked"; }
+    size() { wc -c < "$1" | tr -d ' '; }
+    for v in x 2; do
+        if [ $v = x ]; then f=nc.xyz; else f=nc_2.nc; fi
+        : > "$out/web.asked"
+        sed -e "s/NAME/web$v/" -e "s|WHERE|$web/$f|" nc.script > web$v.script
+        viewer -f=web$v.script "$web/$f" > web$v.log 2>&1 || { why="$f at a URL was not shown"; exit 1; }
+        grep -q "its frames are fetched as they are asked for" web$v.log || { why="$f at a URL was fetched whole"; exit 1; }
+        for k in 0 1 last 10 4; do
+            cmp ncx_$k.png web${v}_$k.png || { why="$f at a URL: frame $k is not that of the file"; exit 1; }
+        done
+        # (nothing twice, whatever the order)
+        [ "$(sent)" -le $(( $(size $f) + 16 )) ] || { why="$f at a URL: more was fetched than there is of it"; exit 1; }
+        # the first frames need the beginning only
+        : > "$out/web.asked"
+        printf 'resize 200 150\ncapture_png webfew_0.png\nload_config_forward\ncapture_png webfew_1.png\nquit\n' > webfew.script
+        viewer -f=webfew.script "$web/$f" > webfew.log 2>&1
+        cmp ncx_0.png webfew_0.png || { why="$f at a URL: its first frame"; exit 1; }
+        cmp ncx_1.png webfew_1.png || { why="$f at a URL: its second frame"; exit 1; }
+        [ "$(sent)" -lt $(( $(size $f) / 2 )) ] || { why="$f at a URL: half of it and more was fetched for two frames"; exit 1; }
+    done
+    # an archive, and a NetCDF-4 file where the viewer reads them
+    printf 'resize 200 150\ncapture_png NAME_0.png\nload_config WHERE:2\ncapture_png NAME_2.png\nload_config_last\ncapture_png NAME_last.png\nquit\n' > webz.script
+    sed -e 's/NAME/webzx/' -e 's/WHERE/packed.zip/' webz.script > webzx.script
+    "$A" -nowindow -f=webzx.script packed.zip < /dev/null > webzx.log 2>&1
+    sed -e 's/NAME/webzu/' -e "s|WHERE|$web/packed.zip|" webz.script > webzu.script
+    viewer -f=webzu.script "$web/packed.zip" > webzu.log 2>&1 || { why="an archive at a URL was not shown"; exit 1; }
+    grep -q "an archive of 5 frames" webzu.log || { why="an archive at a URL: its frames were not found"; exit 1; }
+    for k in 0 2 last; do
+        cmp webzx_$k.png webzu_$k.png || { why="an archive at a URL: frame $k is not that of the archive"; exit 1; }
+    done
+    if [ -f nc4.nc ] && ! grep -q "built without the HDF5" nc4.log; then
+        sed -e 's/NAME/web4x/' -e 's/WHERE/nc4.nc/' webz.script > web4x.script
+        "$A" -nowindow -f=web4x.script nc4.nc < /dev/null > web4x.log 2>&1
+        sed -e 's/NAME/web4u/' -e "s|WHERE|$web/nc4.nc|" webz.script > web4u.script
+        viewer -f=web4u.script "$web/nc4.nc" > web4u.log 2>&1 || { why="a NetCDF-4 file at a URL was not shown"; exit 1; }
+        for k in 0 2 last; do
+            cmp web4x_$k.png web4u_$k.png || { why="a NetCDF-4 file at a URL: frame $k is not that of the file"; exit 1; }
+        done
+    fi
+    # frames written to the file since are found when it is asked again
+    "$PYTHON" "$tests/make_nc.py" --demo "$out/web/grow.xyz" 3 8
+    printf 'resize 200 150\nload_config_last\npause 2\nreload_config\nload_config_last\naux_property_coloring w\ncapture_png webgrow_last.png\nquit\n' > webgrow.script
+    (sleep 1; cp nc.xyz "$out/web/grow.tmp"; mv "$out/web/grow.tmp" "$out/web/grow.xyz") &
+    grower=$!
+    viewer -f=webgrow.script "$web/grow.xyz" > webgrow.log 2>&1
+    wait $grower
+    cmp ncx_last.png webgrow_last.png || { why="the frames written to a file at a URL since were not found"; exit 1; }
+    # a server that sends all of a file whatever is asked for: all is fetched
+    port=
+    [ -z "$server" ] || port=$(sed -n 's/.*port \([0-9][0-9]*\).*/\1/p' "$out/server.out" | head -n 1)
+    if [ -n "$port" ]; then
+        cp nc.xyz "$out/there/whole.xyz"
+        sed -e 's/NAME/webw/' -e "s|WHERE|http://127.0.0.1:$port/whole.xyz|" nc.script > webw.script
+        viewer -f=webw.script "http://127.0.0.1:$port/whole.xyz" > webw.log 2>&1 || { why="a file at a URL without parts was not shown"; exit 1; }
+        if grep -q "its frames are fetched as they are asked for" webw.log; then why="a server that gives no parts was asked for them"; exit 1; fi
+        for k in 0 1 last 10 4; do
+            cmp ncx_$k.png webw_$k.png || { why="a file at a URL without parts: frame $k"; exit 1; }
+        done
+    fi
+    kill $ranges 2>/dev/null || true
+    ranges=
+else
+    echo "(no curl or no Python: parts of files at URLs not tested)"
 fi
 
 [ -n "$windows" ] || test -z "$(ls "$TMPDIR")" || { echo "copies were left behind:"; ls -R "$TMPDIR"; exit 1; }

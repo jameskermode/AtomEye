@@ -121,7 +121,15 @@ printed.
   and `wc`. So a few frames of a trajectory of many gigabytes can be
   looked at over a slow connection. `ATOMEYE_REMOTE_FRAMES_MB` in the
   environment sets another size (`-1`: always the whole file). On
-  Windows the whole file is copied.
+  Windows the whole file is copied through `ssh`.
+  A trajectory of that size at an `http://` or `https://` address is not
+  fetched whole either, on any system, where the server gives the part
+  of a file that is asked for (most do; if not, all is fetched as
+  before). A NetCDF file or a `.zip` of frames says itself where its
+  frames are, so only those you look at are fetched. A web server runs
+  nothing for us, so an Extended XYZ file is fetched from its beginning,
+  4 MB (that same size) at a time, as far as the frame you ask for: the
+  first frames show at once, and the last one needs the whole file.
 - **Watching a running simulation:** the command `watch` keeps showing the
   newest there is - the last frame of an Extended XYZ file, or the last
   of a numbered sequence of files - looking every second (every 10 s for
