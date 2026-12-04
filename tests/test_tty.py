@@ -51,14 +51,16 @@ picture = bytearray(3 * (2 * fine) * (4 * fine))        # 2 columns, 2 rows
 for j in range(fine):                                   # the first cell's top: red
     for i in range(fine):
         picture[3 * (j * 2 * fine + i)] = 200
-text, lines = terminal.blocks(bytes(picture), 2, 2)
-assert lines[0].startswith("\x1b[38;2;200;0;0;48;2;0;0;0m▀\x1b[38;2;0;0;0;48;2;0;0;0m▀")
-assert text.count("▀") == 4
-again, _ = terminal.blocks(bytes(picture), 2, 2, before=lines)
+text, cells = terminal.blocks(bytes(picture), 2, 2)
+# (of a colour that is the last cell's, nothing is said again)
+assert text.startswith("\x1b[1;1H\x1b[38;2;200;0;0;48;2;0;0;0m\u2580\x1b[38;2;0;0;0m\u2580\x1b[0m"), repr(text)
+assert text.count("\u2580") == 4
+again, _ = terminal.blocks(bytes(picture), 2, 2, before=cells)
 assert again == ""
 picture[-1] = 160                                        # one pixel of the last cell
-changed, _ = terminal.blocks(bytes(picture), 2, 2, before=lines)
-assert changed.startswith("\x1b[2;1H") and "48;2;0;0;%d" % (160 // fine ** 2) in changed
+changed, _ = terminal.blocks(bytes(picture), 2, 2, before=cells)
+assert changed.startswith("\x1b[2;1H") and "\x1b[48;2;0;0;%dm" % (160 // fine ** 2) in changed
+assert changed.count("\u2580") == 2
 assert "48;5;" in terminal.blocks(bytes(picture), 2, 2, depth=8)[0]
 
 # -- which way a terminal is drawn in

@@ -29,6 +29,7 @@ until the next key or click.
 """
 import base64
 import os
+import re
 import select
 import shutil
 import signal
@@ -54,7 +55,10 @@ KEYS = {
 # the characters a US keyboard gives with Shift, and the key they are on
 SHIFTED = dict(zip('~!@#$%^&*()_+{}|:"<>?', "`1234567890-=[]\\;',./"))
 SHIFT, CONTROL, ALT = 1, 2, 4
-STARTUP = ("change_atom_r_ratio -2", "toggle_bond_mode")
+# small atoms, and bonds if there are not too many atoms for them to be
+# drawn at the speed of a hand: they take several times as long as atoms
+STARTUP = ("change_atom_r_ratio -2",)
+BONDS_UP_TO = 20000
 
 
 def how_to_show(asked=None, environ=os.environ):
@@ -101,35 +105,35 @@ FINE = 4
 def blocks(raw, columns, rows, depth=24, before=None, fine=FINE):
     """The text that draws a raw picture (R, G, B a pixel) of
     fine * columns x 2 * fine * rows pixels as half blocks, each the mean
-    of the pixels it covers, and the list of its lines; lines that are
-    in "before" unchanged are left as they are on the screen."""
-    lines = []
-    stride, span, area = 3 * fine * columns, 3 * fine, fine * fine
-    for row in range(rows):
-        out, last = [], None
-        for column in range(columns):
-            cell = []
-            for half in (0, 1):
-                at = stride * fine * (2 * row + half) + span * column
-                r = g = b = 0
-                for _ in range(fine):
-                    piece = raw[at:at + span]
-                    r += sum(piece[0::3])
-                    g += sum(piece[1::3])
-                    b += sum(piece[2::3])
-                    at += stride
-                cell.append((r // area, g // area, b // area))
-            if cell != last:
-                out.append("%s[38;%s;48;%sm" % (ESC, _code(*cell[0], depth),
-                                                _code(*cell[1], depth)))
-                last = cell
-            out.append("\u2580")
-        lines.append("".join(out))
+    of the pixels it covers, and those means, to pass as "before" with
+    the next picture: rows that are the same are left as they are on the
+    screen."""
+    import numpy
+    pixels = numpy.frombuffer(raw, numpy.uint8, 6 * fine * fine * columns * rows)
+    cells = (pixels.reshape(rows, 2, fine, columns, fine, 3)
+             .sum(axis=(2, 4), dtype=numpy.uint32) // (fine * fine)).astype(numpy.uint8)
+    if before is not None and before.shape == cells.shape:
+        changed = (cells != before).any(axis=(1, 2, 3)).nonzero()[0].tolist()
+    else:
+        changed = range(rows)
     text = []
-    for row, line in enumerate(lines):
-        if before is None or row >= len(before) or before[row] != line:
-            text.append("%s[%d;1H%s%s[0m" % (ESC, row + 1, line, ESC))
-    return "".join(text), lines
+    for row in changed:
+        upper, lower = cells[row].tolist()
+        out, ink, paper = ["%s[%d;1H" % (ESC, row + 1)], None, None
+        for column in range(columns):
+            top, bottom = upper[column], lower[column]
+            # (only the colour that is not the last cell's is said)
+            if top != ink and bottom != paper:
+                out.append("%s[38;%s;48;%sm" % (ESC, _code(*top, depth), _code(*bottom, depth)))
+            elif top != ink:
+                out.append("%s[38;%sm" % (ESC, _code(*top, depth)))
+            elif bottom != paper:
+                out.append("%s[48;%sm" % (ESC, _code(*bottom, depth)))
+            ink, paper = top, bottom
+            out.append("\u2580")
+        out.append("%s[0m" % ESC)
+        text.append("".join(out))
+    return "".join(text), cells
 
 
 def panel(lines, columns, rows):
@@ -349,9 +353,11 @@ def run(path, how=None, stdin=None, stdout=None):
         session = viewport.Session(
             name, width, height,
             format={"blocks": "raw", "kitty": "png", "iterm": "jpg=85"}[how])
-        # (as in the browser: small atoms and bonds, so that a structure
-        # can be made out in a picture this small)
+        # (as in the browser: small atoms and, once the number of atoms
+        # is known, bonds: a structure can then be made out in a picture
+        # this small)
         session.send(*STARTUP)
+        bonds = None
         if frame:
             session.send("load_config %s:%d" % (os.path.basename(name), frame))
         shown, held, last_line = None, b"", None
@@ -390,6 +396,7 @@ def run(path, how=None, stdin=None, stdout=None):
         # What the viewer says in one go (the lines of an answer come
         # together), and whether it is on show over the picture
         burst, burst_at, over, picture, loaded = [], 0.0, [], None, False
+        move, awaiting = None, 0.0
         settled = True
 
         def paint():
@@ -412,7 +419,13 @@ def run(path, how=None, stdin=None, stdout=None):
 
         def heard(text):
             """A line the viewer printed"""
-            nonlocal burst, burst_at, settled, said
+            nonlocal burst, burst_at, settled, said, bonds
+            if bonds is None and "atom-atom list:" in text:
+                count = re.search(r"atom-atom list: (\d+) entries", text)
+                if count:
+                    bonds = int(count.group(1)) <= BONDS_UP_TO
+                    if bonds:
+                        session.send("toggle_bond_mode")
             now = time.monotonic()
             if now - burst_at > 0.4:
                 burst = []
@@ -495,10 +508,24 @@ def run(path, how=None, stdin=None, stdout=None):
                         lines[-1] = line
                     else:
                         lines.append(line)
+            # While dragging, a new position waits until the viewer has
+            # answered the last one, and only the latest is kept: the
+            # view then follows the hand at whatever speed it can be
+            # drawn, with nothing drawn that is never seen.
+            if lines and lines[-1].startswith("event mouse 0 "):
+                move = lines.pop()
             if lines:
+                if move and not lines[-1].startswith("event mouse 0 "):
+                    lines.insert(0, move)   # (where it had got to, first)
+                    move = None
                 session.send(*lines)
+            if move and (not awaiting or time.monotonic() - awaiting > 10):
+                session.send(move)
+                move, awaiting = None, time.monotonic()
             for line, body in session.read(0 if ready else 0.02):
                 kind = line[:1]
+                if kind in ("F", "N"):
+                    awaiting = 0.0
                 if kind == "F":
                     _, format, w, h = line.split()[:4]
                     if (int(w), int(h)) != (width, height):

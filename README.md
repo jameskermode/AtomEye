@@ -309,7 +309,9 @@ line. The backtick (`` ` ``) asks there for a command, as at the viewer's
 prompt (`load_config other.xyz`, `rotate 1 0.2`). What the viewer says
 in answer, the properties of an atom that was right-clicked or a
 distance, is shown over the foot of the picture, all its lines, until
-the next key or click. `q` or Ctrl-C leaves. Not on Windows.
+the next key or click. `q` or Ctrl-C leaves. It starts with small atoms,
+and with bonds drawn if there are 20,000 atoms or fewer (`B` turns them
+on or off). Not on Windows.
 
 iPadOS stops a tunnel soon after its ssh application goes to the
 background, so run the ssh command on a computer that is always on and
