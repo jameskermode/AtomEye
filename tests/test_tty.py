@@ -78,6 +78,13 @@ for row in range(3):
                         for j in range(fine) for i in range(fine)) // fine ** 2 for c in range(3)]
             assert ("%d;2;%d;%d;%d" % ((38, 48)[half], *mean)) in fast, (row, column, half, mean)
 
+# -- Alt with the left button is the viewer's Shift (terminals keep Shift
+# with the mouse for selecting text)
+assert terminal.for_viewer(1, terminal.ALT) == terminal.SHIFT
+assert terminal.for_viewer(1, terminal.ALT | terminal.CONTROL) == terminal.SHIFT | terminal.CONTROL
+assert terminal.for_viewer(3, terminal.ALT) == terminal.ALT
+assert terminal.for_viewer(1, 0) == 0
+
 # -- a command completed
 names = ["load_config", "load_config_first", "load_script", "rotate", "resize"]
 assert terminal.complete("rot", names) == ("rotate ", [])

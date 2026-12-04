@@ -16,7 +16,9 @@ How the picture is shown (``--tty=<how>``; chosen by itself otherwise):
             WezTerm, VS Code's terminal).
 
 Drag with the left button to turn the view, with the right to move in
-and out, Ctrl-drag to shift it; the wheel moves in and out; a double
+and out, Ctrl-drag to shift it, Alt-drag to move the atoms through the
+periodic cell (the viewer's Shift-drag: a terminal keeps Shift with the
+mouse for selecting text); the wheel moves in and out; a double
 click or a right click on an atom says what it is; the keys are
 AtomEye's (F1 lists them in a window, not here). q or Ctrl-C leaves.
 
@@ -69,6 +71,17 @@ STARTUP_UP_TO = 20000
 # view moves, and of the terminal's own pixels once it has rested
 MOVING_WIDTH = 800
 RESTED = 0.4
+
+
+def for_viewer(button, modifiers):
+    """The modifiers the viewer is told for a mouse event. Terminals keep
+    Shift with the mouse for themselves (it selects text, whatever the
+    program in them has asked for), so the viewer's Shift-drag, which
+    moves the atoms through the periodic cell, is done with Alt here:
+    Alt with the left button is Shift to the viewer."""
+    if button == 1 and modifiers & ALT:
+        return (modifiers & ~ALT) | SHIFT
+    return modifiers
 
 
 def as_typed(events):
@@ -661,7 +674,8 @@ def run(path, how=None, stdin=None, stdout=None):
                 elif event[0] == "mouse":
                     x, y = cell(event[2], event[3])
                     line = "event mouse %d %d %d %d %d %d %d" % (
-                        event[1], x, y, event[4], event[5], event[6], ms)
+                        event[1], x, y, event[4], event[5],
+                        for_viewer(event[4], event[6]), ms)
                     # (of positions passed through, only the last matters)
                     if event[1] == 0 and lines and lines[-1].startswith("event mouse 0 "):
                         lines[-1] = line

@@ -303,7 +303,9 @@ Each character cell is two pixels (half blocks in two colours), which
 works in any terminal with colours and through tmux; in kitty, Ghostty
 and WezTerm, and in iTerm2 (also through ssh), the picture itself is
 shown (`--tty=blocks`, `--tty=kitty` or `--tty=iterm` chooses). Drag
-with the mouse to turn the view, the wheel moves in and out, the keys
+with the mouse to turn the view (Alt-drag for the viewer's Shift-drag,
+which moves the atoms through the periodic cell: terminals keep Shift
+with the mouse for selecting text), the wheel moves in and out, the keys
 are the viewer's, and a key that needs an argument asks on the last
 line. The backtick (`` ` ``) asks there for a command, as at the viewer's
 prompt (`load_config other.xyz`, `rotate 1 0.2`); Tab completes its
