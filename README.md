@@ -294,6 +294,19 @@ picture at 800x600; JPEG otherwise, about six times that. Once the view
 has been still for a third of a second a PNG that loses nothing follows.
 Not on Windows.
 
+For a quick look with no browser and no tunnel, the same view can be
+drawn in the terminal you are in:
+
+    atomeye --tty traj.xyz:10
+
+Each character cell is two pixels (half blocks in two colours), which
+works in any terminal with colours and through tmux; in kitty, Ghostty
+and WezTerm, and in iTerm2 (also through ssh), the picture itself is
+shown (`--tty=blocks`, `--tty=kitty` or `--tty=iterm` chooses). Drag
+with the mouse to turn the view, the wheel moves in and out, the keys
+are the viewer's, a key that needs an argument asks on the last line,
+and `q` or Ctrl-C leaves. Not on Windows.
+
 iPadOS stops a tunnel soon after its ssh application goes to the
 background, so run the ssh command on a computer that is always on and
 reachable from the tablet instead, and publish the port from there; with
