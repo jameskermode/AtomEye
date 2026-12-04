@@ -196,13 +196,32 @@ for how in (None, "kitty", "iterm"):
         os.write(fd, b"`load_c\t")
         listed = until(rb"command: load_config$")
         assert b"load_config_forward" in listed and b"load_config_last" in listed, listed[-400:]
-        os.write(fd, b"\x1b")
-        until(BLOCK)
+        # the backtick again closes the command line, and the names are
+        # gone: every row of the picture is drawn again
+        os.write(fd, b"`")
+        back = until(BLOCK)
+        assert all(b"\x1b[%d;1H" % row in back for row in range(1, 20)), "all rows drawn again"
+        assert b"load_config_forward" not in back.split(b"\x1b[1;1H")[-1]
+        # and puts away what the viewer has said, without asking for a command
+        os.write(fd, b"`find_atom 5\r")
+        until(rb"force2 +=")
+        os.write(fd, b"`")
+        back = until(BLOCK)
+        assert b"command: " not in back, back[-200:]
         # given up with Esc, nothing is sent
         os.write(fd, b"`")
         until(rb"command: $")
         os.write(fd, b"quit\x1b")
         until(rb"\x1b\[20;1H")
+    if name != "blocks":
+        # names written over a picture that is shown as itself are cleared
+        # away before the picture is sent again
+        os.write(fd, b"`load_c\t")
+        until(rb"load_config_forward")
+        os.write(fd, b"`")
+        back = until(picture)
+        cleared = back.rfind(b"\x1b[19;1H\x1b[0m\x1b[2K")
+        assert cleared >= 0 and re.search(picture, back[cleared:]), back[-300:]
     # q is the viewer's key for closing: the terminal is put back
     os.write(fd, b"q")
     last = until(rb"\x1b\[\?1049l")

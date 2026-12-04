@@ -22,7 +22,8 @@ AtomEye's (F1 lists them in a window, not here). q or Ctrl-C leaves.
 
 ` (the backtick) asks for a command on the last line, as at AtomEye's
 prompt: "load_config other.xyz", "rotate 1 0.2". Tab completes its
-name, or shows the names it could be; Esc gives it up.
+name, or shows the names it could be; Esc or the backtick again gives
+it up, and the backtick also puts away what the viewer has said.
 
 What the viewer says in answer (an atom's properties, a distance, an
 error) is shown over the foot of the picture, as many lines as it is,
@@ -486,7 +487,8 @@ def run(path, how=None, stdin=None, stdout=None):
                     c = os.read(terminal.fd, 1)
                 if c in (b"\r", b"\n", b""):
                     return typed or offered
-                if c in (b"\x03", b"\x1b"):
+                if c in (b"\x03", b"\x1b") or (c == b"`" and not question):
+                    # (the backtick that opened the command line closes it)
                     return offered
                 if c == b"\t" and not question:
                     # (the names it could be, over the foot of the picture)
@@ -513,20 +515,29 @@ def run(path, how=None, stdin=None, stdout=None):
         frame_log = (open(os.environ["ATOMEYE_TTY_LOG"], "a")
                      if os.environ.get("ATOMEYE_TTY_LOG") else None)
         move, awaiting = None, 0.0
+        wipe = False
         settled = True
 
         def paint():
             """The picture that came last, and what is written over it"""
-            nonlocal shown, last_line
+            nonlocal shown, last_line, wipe
             if picture is None:
                 return
+            body, wide, high = picture
+            clear = b""
+            if wipe and how != "blocks":
+                # (what was written over a picture shown as itself stays
+                # when the picture is sent again: the lines are cleared)
+                clear = b"".join(b"\x1b[%d;1H\x1b[0m\x1b[2K" % (row + 1)
+                                 for row in range(rows))
+            wipe = False
             if how == "blocks":
-                text, shown = blocks(picture, columns, rows, depth, shown)
+                text, shown = blocks(body, columns, rows, depth, shown)
             elif how == "kitty":
-                text = kitty(picture, width, height, columns, rows)
+                text = kitty(body, wide, high, columns, rows)
             else:
-                text = iterm(picture, columns, rows)
-            terminal.write(text + panel(over, columns, rows))
+                text = iterm(body, columns, rows)
+            terminal.write(clear + text + panel(over, columns, rows))
             if frame_log:
                 # (for tools/bench_frames.py: when, and how much was written)
                 frame_log.write("%.6f %d\n" % (time.monotonic(), len(text)))
@@ -580,8 +591,11 @@ def run(path, how=None, stdin=None, stdout=None):
             paint()
 
         def shown_all():
-            nonlocal shown
+            """What is on the screen is not the picture any more: all of
+            it is to be drawn again, over whatever was written there"""
+            nonlocal shown, wipe
             shown = None
+            wipe = True
 
         say("%s   drag: turn   wheel: in and out   `: command   q: leave"
             % os.path.basename(name))
@@ -614,15 +628,21 @@ def run(path, how=None, stdin=None, stdout=None):
                 # it has rested: the terminal's own pixels
                 width, height = whole
                 session.send("resize %d %d" % whole)
+            hidden = False
             if over and any(e[0] == "key" or (e[0] == "mouse" and e[1] == 1) for e in events):
                 # read: the picture has its foot back
                 over, burst = [], []
                 shown_all()
                 paint()
+                hidden = events[0] == ("key", 96, 0)
             for number, event in enumerate(events):
                 ms = int(time.monotonic() * 1000)
                 if event[0] == "quit":
                     running = False
+                elif event == ("key", 96, 0) and hidden:
+                    # (the backtick that put away what the viewer had
+                    # said does not ask for a command as well)
+                    hidden = False
                 elif event == ("key", 96, 0):
                     # (what was typed straight after it is of the command)
                     typed = ask("", "", as_typed(events[number + 1:]))
@@ -669,7 +689,7 @@ def run(path, how=None, stdin=None, stdout=None):
                     _, format, w, h = line.split()[:4]
                     if (int(w), int(h)) != (width, height):
                         continue   # (of before the window changed)
-                    picture, loaded = body, True
+                    picture, loaded = (body, int(w), int(h)), True
                     paint()
                 elif kind == "O":
                     heard(line[2:])
