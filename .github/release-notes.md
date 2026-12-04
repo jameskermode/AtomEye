@@ -3,6 +3,28 @@ Shimizu; with their permission it is now distributed under the MIT
 licence. The viewer with its Python module and the notebook widget are
 also on PyPI: `pip install atomeye` and `pip install atomeye-widget`.
 
+New in 3.3.1:
+
+- **Faster where it was sluggish.** Dragging a large configuration no
+  longer stutters: the whole picture is drawn when the view rests, not
+  every so often in between, and drafts are drawn from 20,000 atoms up.
+  In a terminal, kitty pictures are sent as deflated pixels in place of
+  a PNG each (2 a second became 50 to 65), and half blocks are made
+  several times faster. `tools/bench_frames.py` measures it.
+- **Bonds use every core**: a picture of 8,192 atoms with bonds takes
+  26 ms on eight threads where it took 92 ms on any number.
+  `ATOMEYE_THREADS` sets the viewer's number of threads where
+  `OMP_NUM_THREADS` is 1 for the sake of other programs.
+- **`atomeye --tty`**: `ase:file` is read with ASE, as by the viewer;
+  Alt-drag does what Shift-drag does in a window (terminals keep Shift
+  for selecting text); the backtick closes the command line and puts
+  away what was written over the picture, which now clears properly;
+  the first view fits a wide terminal; no flashes of blank in kitty.
+- **`atomeye --serve`** lists files that ASE reads and draws them as
+  pictures too.
+- **Fixed**: `u` (the upright view) jumped nearer or further; it now
+  keeps its distance.
+
 New in 3.3:
 
 - **A view drawn where the file is, shown where you are.** For a large
