@@ -2811,18 +2811,30 @@ const AX_Float table[2*AX_3D_CYLINDER_MESH] =
 /* configuration are behind atoms, and this costs far less than to   */
 /* work out the outline of the cylinder, scan it and solve for its   */
 /* depth at each pixel only to find that out.                        */
+static int AX_3D_box_hidden_rows
+(int iw, double xmin, double xmax, double ymin, double ymax, double znear,
+ int first, int last);
 static int AX_3D_box_hidden
 (int iw, double xmin, double xmax, double ymin, double ymax, double znear)
+{
+    return (AX_3D_box_hidden_rows (iw, xmin, xmax, ymin, ymax, znear,
+                                   0, AX_size[iw].height-1));
+} /* end AX_3D_box_hidden() */
+
+/* The same of the rows from "first" to "last" of the window only */
+static int AX_3D_box_hidden_rows
+(int iw, double xmin, double xmax, double ymin, double ymax, double znear,
+ int first, int last)
 {
     register AX_Float *z, *zend;
     int i0, i1, j0, j1, j;
     /* a pixel more on each side than the box covers */
     i0 = (int)floor(xmin) - 1;  if (i0 < 0) i0 = 0;
-    j0 = (int)floor(ymin) - 1;  if (j0 < 0) j0 = 0;
+    j0 = (int)floor(ymin) - 1;  if (j0 < first) j0 = first;
     i1 = (int)floor(xmax) + 1;
     if (i1 > AX_size[iw].width-1) i1 = AX_size[iw].width-1;
     j1 = (int)floor(ymax) + 1;
-    if (j1 > AX_size[iw].height-1) j1 = AX_size[iw].height-1;
+    if (j1 > last) j1 = last;
     if ((i1 < i0) || (j1 < j0)) return (1);
     for (j=j0; j<=j1; j++)
     {
@@ -2831,7 +2843,7 @@ static int AX_3D_box_hidden
             if (*z > znear) return (0);
     }
     return (1);
-} /* end AX_3D_box_hidden() */
+} /* end AX_3D_box_hidden_rows() */
 
 /* The same for the pixels that a polygon touches */
 static int AX_3D_polygon_hidden (int iw, AX_Polygon *p, double znear)
@@ -3248,15 +3260,16 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
     if ( (C->n_cylinders >= AX_3D_CYLINDERS_OMP_MIN) &&
          (omp_get_max_threads() > 1) )
     {
-        /* Which of them show is found on all the threads, each with a  */
-        /* cylinder's worth of scratch space; those few are then worked */
-        /* out again, in order, where they are kept.                    */
+        /* Which of them show is found on all the threads, each working */
+        /* a cylinder out in the place that goes with its number; those */
+        /* that show are then moved together, in order. (They used to   */
+        /* be worked out a second time on one thread, which was fine    */
+        /* while few showed: behind large atoms. With small atoms most  */
+        /* of the bonds of a small configuration do.)                   */
         char *shows;
         MALLOC (AX_3D_Cylinders_Zdet, shows, C->n_cylinders, char);
 #pragma omp parallel
         {
-            AX_3D_Cylinder_Power scratch;
-            AX_Float vz;
             int k, group_start = 0, group_end = 0, group_hidden = 0;
 #pragma omp for schedule(dynamic,4096)
             for (k=0; k<C->n_cylinders; k++)
@@ -3270,15 +3283,17 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
                 }
                 shows[k] = !group_hidden && AX_3D_Cylinder_Zdet
                     (iw, C->CYLINDER+k, fp_activated, activated,
-                     &scratch, &vz);
+                     C->power+k, C->vz+k);
             }
         }
         for (i=0; i<C->n_cylinders; i++)
-            if ( shows[i] &&
-                 AX_3D_Cylinder_Zdet
-                 (iw, C->CYLINDER+i, fp_activated, activated,
-                  power, C->vz+(power-C->power)) )
+            if (shows[i])
             {
+                if (power != C->power + i)
+                {
+                    *power = C->power[i];
+                    C->vz[power-C->power] = C->vz[i];
+                }
                 C->cylinder[power-C->power] = C->CYLINDER + i;
                 power++;
             }
@@ -3313,6 +3328,272 @@ void AX_3D_Cylinders_Zdet (int iw, AX_3D_Cylinders *C)
 } /* end AX_3D_Cylinders_Zdet() */
 
 
+/* A pixel of the outline of a cylinder (one it covers in part): if  */
+/* the cylinder is in front of what the z-buffer has there, where it */
+/* is and how much of the pixel it covers are put at *img. Returns   */
+/* whether they were.                                                */
+static inline int AX_3D_Cylinder_edge_pixel
+(int iw, AX_3D_Cylinder_Power *power, double front, int pi, int pj,
+ AX_Float area, AX_3D_Pixel *img)
+{
+    double UU[3], xx[3], X0[2], A, B, tmp;
+    img->offset = AX_OFF (iw, pi, pj);
+    /* (nothing of the cylinder is nearer than "front": what has      */
+    /* something nearer still is passed over without working out      */
+    /* where the cylinder would be in it)                             */
+    if (AX_zmap[iw][img->offset] <= front) return (0);
+    X0[0] = pi + 0.5 - AX_3D[iw].wx;
+    X0[1] = pj + 0.5 - AX_3D[iw].wy;
+    tmp = (power->U[0]*X0[0]+power->U[1]*X0[1]) / AX_3D[iw].k +
+        power->U[2];
+    A = (X0[0]*X0[0]+X0[1]*X0[1])/power->dx[2]+1-tmp*tmp;
+    B = (-power->y0[0]*X0[0]-power->y0[1]*X0[1])/AX_3D[iw].k-
+        power->y0[2]-power->dx[0]*tmp;
+    AX_SOLVE_quadratic(A,B,power->dx[1],tmp,img->z);
+    if (!(img->z < AX_zmap[iw][img->offset])) return (0);
+    xx[0] = X0[0] / AX_3D[iw].k * img->z;
+    xx[1] = X0[1] / AX_3D[iw].k * img->z;
+    xx[2] = img->z;
+    AX_V3sub (xx, power->y0, UU);
+    tmp = AX_V3DOT (UU, power->U);
+    if ((tmp<0) || (tmp>power->U[3])) return (0);
+    img->c.area = area;
+    return (1);
+} /* end AX_3D_Cylinder_edge_pixel() */
+
+
+/* The same for a pixel it covers whole: its colour there is put at */
+/* *img, and the z-buffer is told.                                  */
+static inline int AX_3D_Cylinder_body_pixel
+(int iw, AX_3D_Cylinder_Power *power, AX_3D_Cylinder *cylinder,
+ double front, double lr, double lg, double lb, int pi, int pj,
+ AX_3D_Pixel *img)
+{
+    double UU[3], xx[3], X0[2], A, B, tmp, edge_influence, light_influence;
+    img->offset = AX_OFF (iw, pi, pj);
+    if (AX_zmap[iw][img->offset] <= front) return (0);
+    X0[0] = pi + 0.5 - AX_3D[iw].wx;
+    X0[1] = pj + 0.5 - AX_3D[iw].wy;
+    tmp = (power->U[0]*X0[0]+power->U[1]*X0[1])
+        /AX_3D[iw].k+power->U[2];
+    A = (X0[0]*X0[0]+X0[1]*X0[1])/power->dx[2]+1-tmp*tmp;
+    B = (-power->y0[0]*X0[0]-power->y0[1]*X0[1])/AX_3D[iw].k-
+        power->y0[2]-power->dx[0]*tmp;
+    AX_SOLVE_quadratic(A,B,power->dx[1],tmp,img->z);
+    if (!(img->z < AX_zmap[iw][img->offset])) return (0);
+    xx[0] = X0[0] / AX_3D[iw].k * img->z;
+    xx[1] = X0[1] / AX_3D[iw].k * img->z;
+    xx[2] = img->z;
+    AX_V3sub (xx, power->y0, UU);
+    tmp = AX_V3DOT(UU, power->U);
+    if ((tmp<0) || (tmp>power->U[3])) return (0);
+    AX_V3SUBMUL(UU,tmp,power->U);
+    edge_influence = -AX_V3DOT(UU,xx) / cylinder->radius
+        / AX_V3LENGTH(xx);
+    light_influence = edge_influence * AX_3D_LDOT(UU)
+        / cylinder->radius;
+    if (light_influence < 0) light_influence = 0;
+    edge_influence = AX_CS_EDGE + AX_CS_TOPI * edge_influence;
+    if ( edge_influence < 0 ) edge_influence = 0;
+    img->c.carrier = AX_Colorcarrier
+        ( edge_influence * cylinder->r + light_influence * lr,
+          edge_influence * cylinder->g + light_influence * lg,
+          edge_influence * cylinder->b + light_influence * lb );
+    AX_zmap[iw][img->offset] = img->z;
+    return (1);
+} /* end AX_3D_Cylinder_body_pixel() */
+
+
+/* The cylinders that have got into the picture, in place of all that */
+/* were looked at: what both ways of registering them end with       */
+static void AX_3D_Cylinders_Zpaper_kept (AX_3D_Cylinders *C)
+{
+    int i;
+    AX_3D_Cylinder **cylinders;
+    Free(C->power);
+    MALLOC (AX_3D_Cylinders_Zpaper, cylinders, C->n_power, AX_3D_Cylinder *);
+    for (i=0; i<C->n_power; i++) cylinders[i] = C->cylinder[C->idx[i]];
+    Free(C->idx);
+    Free(C->cylinder);
+    C->cylinder = cylinders;
+    return;
+} /* end AX_3D_Cylinders_Zpaper_kept() */
+
+
+#ifdef _OPENMP
+/* Registering the cylinders on several threads. What happens in a    */
+/* pixel depends only on the order of the cylinders that reach it, so */
+/* the picture is cut into bands of rows, one to a thread: each goes  */
+/* through the cylinders in the same order from the front and deals   */
+/* with the pixels of its own band, and the outcome is what one       */
+/* thread would have made, pixel for pixel. (This was all of the time */
+/* of a picture with bonds that the threads did not share: 1,024      */
+/* atoms with their bonds took the same 36 ms on 1 thread and on 32.) */
+/* A cylinder that crosses bands is scanned by each of them; its      */
+/* pixels are put together again at the end, band after band.         */
+#define AX_3D_CYLINDERS_BANDS_MIN   64   /* cylinders */
+#define AX_3D_CYLINDERS_BAND_ROWS   16   /* at least, to a band */
+#define AX_3D_CYLINDERS_BANDS_MAX   12   /* (more gained nothing: 8 and 32
+                                            threads took the same time) */
+typedef struct { int k, start, na, nb; } AX_3D_Cylinder_Piece;
+typedef struct
+{
+    AX_3D_Pixel *pixel;
+    AX_3D_Cylinder_Piece *piece;
+    int n_pixel, max_pixel, n_piece, max_piece, at;
+} AX_3D_Cylinder_Band;
+
+static void AX_3D_Cylinders_Zpaper_bands (int iw, AX_3D_Cylinders *C, int bands)
+{
+    AX_3D_Cylinder_Band *band;
+    AX_3D_Cylinder *cylinder;
+    AX_3D_Pixel *img;
+    int i, t, n_power, total, na, nb, failed = 0;
+    size_t aop_bytes = sizeof(AX_AP) * (AX_maxaop[iw] + AX_AOP_WARNINGZONE);
+    size_t bop_bytes = sizeof(AX_BP) * (AX_maxbop[iw] + AX_BOP_WARNINGZONE);
+    n_power = C->n_power;
+    CALLOC (AX_3D_Cylinders_Zpaper, band, bands, AX_3D_Cylinder_Band);
+#pragma omp parallel num_threads(bands)
+    {
+        AX_3D_Cylinder_Band *mine = band + omp_get_thread_num();
+        AX_3D_Cylinder_Power *power;
+        AX_3D_Cylinder *cyl;
+        AX_AP *aop = (AX_AP *) malloc (aop_bytes);
+        AX_BP *bop = (AX_BP *) malloc (bop_bytes);
+        /* (fewer threads may have come than were asked for) */
+        int of = omp_get_num_threads(), me = omp_get_thread_num();
+        int j0 = (int)((long long) AX_size[iw].height * me / of);
+        int j1 = (int)((long long) AX_size[iw].height * (me+1) / of);
+        int k, m, n, need;
+        double tmp, front, xmin, xmax, ymin, ymax, lr, lg, lb;
+        if (!aop || !bop)
+        {
+#pragma omp atomic write
+            failed = 1;
+        }
+        else for (k=0; k<n_power; k++)
+        {
+            power = C->power + C->idx[k];
+            cyl = C->cylinder[C->idx[k]];
+            xmin = xmax = power->p->Vertex[0].x;
+            ymin = ymax = power->p->Vertex[0].y;
+            for (m=1; m<power->p->nVertex; m++)
+            {
+                if (power->p->Vertex[m].x < xmin) xmin = power->p->Vertex[m].x;
+                else if (power->p->Vertex[m].x > xmax)
+                    xmax = power->p->Vertex[m].x;
+                if (power->p->Vertex[m].y < ymin) ymin = power->p->Vertex[m].y;
+                else if (power->p->Vertex[m].y > ymax)
+                    ymax = power->p->Vertex[m].y;
+            }
+            /* not in this band at all (a row to spare each way) */
+            if ((ymax < j0 - 1) || (ymin > j1 + 1)) continue;
+            tmp = power->y0[2] + power->U[3] * power->U[2];
+            front = MIN(power->y0[2],tmp) - cyl->radius;
+            /* behind what this band has, where it is in this band */
+            if ( AX_3D_box_hidden_rows (iw, xmin, xmax, ymin, ymax, front,
+                                        j0, j1-1) )
+                continue;
+            AX_PolygonScan (power->p, aop, bop);
+            if (bop[0].offset == 1) continue;
+            need = mine->n_pixel + aop[0].b.offset + bop[0].offset;
+            if (need > mine->max_pixel)
+            {
+                mine->max_pixel = 2 * need + 4096;
+                mine->pixel = (AX_3D_Pixel *) realloc
+                    (mine->pixel, mine->max_pixel * sizeof(AX_3D_Pixel));
+            }
+            if (mine->n_piece == mine->max_piece)
+            {
+                mine->max_piece = 2 * mine->max_piece + 1024;
+                mine->piece = (AX_3D_Cylinder_Piece *) realloc
+                    (mine->piece, mine->max_piece *
+                     sizeof(AX_3D_Cylinder_Piece));
+            }
+            if (!mine->pixel || !mine->piece)
+            {
+#pragma omp atomic write
+                failed = 1;
+                break;
+            }
+            n = mine->n_pixel;
+            for (m=1; m<aop[0].b.offset; m++)
+                if ( (aop[m].b.p.j >= j0) && (aop[m].b.p.j < j1) &&
+                     AX_3D_Cylinder_edge_pixel
+                     (iw, power, front, aop[m].b.p.i, aop[m].b.p.j,
+                      aop[m].c.area, mine->pixel + n) )
+                    n++;
+            mine->piece[mine->n_piece].na = n - mine->n_pixel;
+            AX_3D_LRGB (AX_CS_TOP*cyl->r, AX_CS_TOP*cyl->g,
+                        AX_CS_TOP*cyl->b, lr,lg,lb);
+            for (m=1; m<bop[0].offset; m++)
+                if ( (bop[m].p.j >= j0) && (bop[m].p.j < j1) &&
+                     AX_3D_Cylinder_body_pixel
+                     (iw, power, cyl, front, lr,lg,lb,
+                      bop[m].p.i, bop[m].p.j, mine->pixel + n) )
+                    n++;
+            if (n > mine->n_pixel)
+            {
+                mine->piece[mine->n_piece].k = k;
+                mine->piece[mine->n_piece].start = mine->n_pixel;
+                mine->piece[mine->n_piece].nb =
+                    n - mine->n_pixel - mine->piece[mine->n_piece].na;
+                mine->n_piece++;
+                mine->n_pixel = n;
+            }
+        }
+        free (aop);
+        free (bop);
+    }
+    if (failed) pe ("AX_3D_Cylinders_Zpaper: out of memory.\n");
+    /* every cylinder's pixels together, as they are for one thread: */
+    /* a count, those of its outline, a count, those of its body     */
+    for (total=t=0; t<bands; t++) total += band[t].n_pixel + 2*band[t].n_piece;
+    REALLOC( AX_3D_Cylinders_Zpaper, C->stack, MAX(1,total), AX_3D_Pixel );
+    img = C->stack;
+    for (C->n_power=i=0; i<n_power; i++)
+    {
+        for (na=nb=t=0; t<bands; t++)
+            if ( (band[t].at < band[t].n_piece) &&
+                 (band[t].piece[band[t].at].k == i) )
+            {
+                na += band[t].piece[band[t].at].na;
+                nb += band[t].piece[band[t].at].nb;
+            }
+        if (na + nb == 0) continue;
+        cylinder = C->cylinder[C->idx[i]];
+        cylinder->img = img;
+        img[0].offset = 1 + na;
+        img[1+na].offset = 1 + nb;
+        for (na=nb=t=0; t<bands; t++)
+            if ( (band[t].at < band[t].n_piece) &&
+                 (band[t].piece[band[t].at].k == i) )
+            {
+                AX_3D_Cylinder_Piece *piece = band[t].piece + band[t].at;
+                memcpy (img + 1 + na, band[t].pixel + piece->start,
+                        piece->na * sizeof(AX_3D_Pixel));
+                memcpy (img + img[0].offset + 1 + nb,
+                        band[t].pixel + piece->start + piece->na,
+                        piece->nb * sizeof(AX_3D_Pixel));
+                na += piece->na;
+                nb += piece->nb;
+                band[t].at++;
+            }
+        img += 2 + na + nb;
+        C->idx[C->n_power++] = C->idx[i];
+    }
+    for (t=0; t<bands; t++)
+    {
+        free (band[t].pixel);
+        free (band[t].piece);
+    }
+    Free (band);
+    AX_3D_Cylinders_Zpaper_kept (C);
+    return;
+} /* end AX_3D_Cylinders_Zpaper_bands() */
+#endif
+
+
 /* Generate cylinder scans and register them in the z-buffer */
 void AX_3D_Cylinders_Zpaper(int iw, AX_3D_Cylinders *C)
 {
@@ -3322,9 +3603,18 @@ void AX_3D_Cylinders_Zpaper(int iw, AX_3D_Cylinders *C)
     register int m,n;
     register double tmp;
     int i, stack_top, n_power, stack_max;
-    double UU[3], xx[3], X0[2], A, B, edge_influence, lr,lg,lb,
-        light_influence;
-    AX_3D_Cylinder **cylinders;
+    double lr,lg,lb, front;
+#ifdef _OPENMP
+    i = omp_get_max_threads();
+    if (i > AX_3D_CYLINDERS_BANDS_MAX) i = AX_3D_CYLINDERS_BANDS_MAX;
+    if (i > AX_size[iw].height / AX_3D_CYLINDERS_BAND_ROWS)
+        i = AX_size[iw].height / AX_3D_CYLINDERS_BAND_ROWS;
+    if ( (i > 1) && (C->n_power >= AX_3D_CYLINDERS_BANDS_MIN) )
+    {
+        AX_3D_Cylinders_Zpaper_bands (iw, C, i);
+        return;
+    }
+#endif
     stack_max = INT ( AX_3D_CYLINDERS_STACK_RATIO *
                       AX_size[iw].width * AX_size[iw].height );
     REALLOC( AX_3D_Cylinders_Zpaper, C->stack, stack_max, AX_3D_Pixel );
@@ -3335,8 +3625,8 @@ void AX_3D_Cylinders_Zpaper(int iw, AX_3D_Cylinders *C)
         cylinder = C->cylinder[C->idx[i]];
         /* behind the atoms, or the cylinders in front of it */
         tmp = power->y0[2] + power->U[3] * power->U[2];
-        if ( AX_3D_polygon_hidden
-             (iw, power->p, MIN(power->y0[2],tmp) - cylinder->radius) )
+        front = MIN(power->y0[2],tmp) - cylinder->radius;
+        if ( AX_3D_polygon_hidden (iw, power->p, front) )
             continue;
         AX_PolygonScan (power->p, AX_AOP_top(iw), AX_BOP_top(iw));
         if (AX_BOP_TOP(iw,0).offset == 1) continue;
@@ -3344,68 +3634,18 @@ void AX_3D_Cylinders_Zpaper(int iw, AX_3D_Cylinders *C)
             >= stack_max) break;
         img = C->stack + stack_top;
         for (n=m=1; m<AX_AOP_TOP(iw,0).b.offset; m++)
-        {
-            img[n].offset = AX_OFF
-                (iw, AX_AOP_TOP(iw,m).b.p.i, AX_AOP_TOP(iw,m).b.p.j);
-            X0[0] = AX_AOP_TOP(iw,m).b.p.i + 0.5 - AX_3D[iw].wx;
-            X0[1] = AX_AOP_TOP(iw,m).b.p.j + 0.5 - AX_3D[iw].wy;
-            tmp = (power->U[0]*X0[0]+power->U[1]*X0[1]) / AX_3D[iw].k +
-                power->U[2];
-            A = (X0[0]*X0[0]+X0[1]*X0[1])/power->dx[2]+1-tmp*tmp;
-            B = (-power->y0[0]*X0[0]-power->y0[1]*X0[1])/AX_3D[iw].k-
-                power->y0[2]-power->dx[0]*tmp;
-            AX_SOLVE_quadratic(A,B,power->dx[1],tmp,img[n].z);
-            if (img[n].z < AX_zmap[iw][img[n].offset])
-            {
-                xx[0] = X0[0] / AX_3D[iw].k * img[n].z;
-                xx[1] = X0[1] / AX_3D[iw].k * img[n].z;
-                xx[2] = img[n].z;
-                AX_V3sub (xx, power->y0, UU);
-                tmp = AX_V3DOT (UU, power->U);
-                if ((tmp<0) || (tmp>power->U[3])) continue;
-                img[n].c.area = AX_AOP_TOP(iw,m).c.area;
+            if ( AX_3D_Cylinder_edge_pixel
+                 (iw, power, front, AX_AOP_TOP(iw,m).b.p.i,
+                  AX_AOP_TOP(iw,m).b.p.j, AX_AOP_TOP(iw,m).c.area, img+n) )
                 n++;
-            }
-        }
         img[0].offset = n++;
         AX_3D_LRGB (AX_CS_TOP*cylinder->r, AX_CS_TOP*cylinder->g,
                     AX_CS_TOP*cylinder->b, lr,lg,lb);
         for (m=1; m<AX_BOP_TOP(iw,0).offset; m++)
-        {
-            img[n].offset = AX_OFF
-                (iw, AX_BOP_TOP(iw,m).p.i, AX_BOP_TOP(iw,m).p.j);
-            X0[0] = AX_BOP_TOP(iw,m).p.i + 0.5 - AX_3D[iw].wx;
-            X0[1] = AX_BOP_TOP(iw,m).p.j + 0.5 - AX_3D[iw].wy;
-            tmp = (power->U[0]*X0[0]+power->U[1]*X0[1])
-                /AX_3D[iw].k+power->U[2];
-            A = (X0[0]*X0[0]+X0[1]*X0[1])/power->dx[2]+1-tmp*tmp;
-            B = (-power->y0[0]*X0[0]-power->y0[1]*X0[1])/AX_3D[iw].k-
-                power->y0[2]-power->dx[0]*tmp;
-            AX_SOLVE_quadratic(A,B,power->dx[1],tmp,img[n].z);
-            if (img[n].z < AX_zmap[iw][img[n].offset])
-            {
-                xx[0] = X0[0] / AX_3D[iw].k * img[n].z;
-                xx[1] = X0[1] / AX_3D[iw].k * img[n].z;
-                xx[2] = img[n].z;
-                AX_V3sub (xx, power->y0, UU);
-                tmp = AX_V3DOT(UU, power->U);
-                if ((tmp<0) || (tmp>power->U[3])) continue;
-                AX_V3SUBMUL(UU,tmp,power->U);
-                edge_influence = -AX_V3DOT(UU,xx) / cylinder->radius
-                    / AX_V3LENGTH(xx);
-                light_influence = edge_influence * AX_3D_LDOT(UU)
-                    / cylinder->radius;
-                if (light_influence < 0) light_influence = 0;
-                edge_influence = AX_CS_EDGE + AX_CS_TOPI * edge_influence;
-                if ( edge_influence < 0 ) edge_influence = 0;
-                img[n].c.carrier = AX_Colorcarrier
-                    ( edge_influence * cylinder->r + light_influence * lr,
-                      edge_influence * cylinder->g + light_influence * lg,
-                      edge_influence * cylinder->b + light_influence * lb );
-                AX_zmap[iw][img[n].offset] = img[n].z;
+            if ( AX_3D_Cylinder_body_pixel
+                 (iw, power, cylinder, front, lr,lg,lb,
+                  AX_BOP_TOP(iw,m).p.i, AX_BOP_TOP(iw,m).p.j, img+n) )
                 n++;
-            }
-        }
         if (n > 2)
         {
             img[img[0].offset].offset = n - img[0].offset;
@@ -3414,7 +3654,6 @@ void AX_3D_Cylinders_Zpaper(int iw, AX_3D_Cylinders *C)
             C->idx[C->n_power++] = C->idx[i];
         }
     }
-    Free(C->power);
     {
         /* Shrinking the stack may move it, and every cylinder's image */
         /* points into it.                                             */
@@ -3428,11 +3667,7 @@ void AX_3D_Cylinders_Zpaper(int iw, AX_3D_Cylinders *C)
                     ((char *) C->stack + ((char *) cylinder->img - old_stack));
             }
     }
-    MALLOC (AX_3D_Cylinders_Zpaper, cylinders, C->n_power, AX_3D_Cylinder *);
-    for (i=0; i<C->n_power; i++) cylinders[i] = C->cylinder[C->idx[i]];
-    Free(C->idx);
-    Free(C->cylinder);
-    C->cylinder = cylinders;
+    AX_3D_Cylinders_Zpaper_kept (C);
     return;
 } /* end AX_3D_Cylinders_Zpaper() */
 
