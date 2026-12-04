@@ -17,7 +17,15 @@ New in 3.3:
 - **In a text terminal**: `atomeye --tty file.xyz` draws the view in the
   terminal you are in, an ssh session say, turned with the mouse. Half
   blocks anywhere (tmux too); the picture itself in kitty, Ghostty,
-  WezTerm and iTerm2. Not on Windows.
+  WezTerm and iTerm2. The backtick asks for a command, with Tab to
+  complete it, and answers of several lines are shown over the picture.
+  Not on Windows.
+- **Large configurations turn at the speed of small ones.** While the
+  view of 100,000 atoms or more is dragged, zoomed with the wheel or
+  moved by key, it is drawn from the atoms that can be seen from
+  somewhere, and whole again at rest: a step with a million atoms takes
+  16 ms in place of 175 ms. `draft off` has every picture whole.
+- **Tab completes commands** in the console of the browser application.
 - **`stream` and `event`**, the commands under both: the offscreen
   viewer writes each picture it draws to a pipe and takes mouse and key
   events as commands.
