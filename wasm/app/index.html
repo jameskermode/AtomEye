@@ -99,7 +99,7 @@
   <span class="gap"></span>
   <button id="image" title="Save or share a picture of the view">Image</button>
   <button id="link" title="Share a link to this configuration" hidden>Link</button>
-  <button id="console" title="Type AtomEye commands and see its output" aria-label="Commands">&gt;_</button>
+  <button id="console" title="Type AtomEye commands and see its output (the ` key)" aria-label="Commands">&gt;_</button>
   <button id="fullscreen" title="Full screen" aria-label="Full screen" hidden>&#x26F6;</button>
 </div>
 
@@ -685,13 +685,26 @@ $("link").addEventListener("click", async () => {
     if (!e || e.name !== "AbortError") window.prompt("Link to this configuration", location.href);
   }
 });
-$("console").addEventListener("click", () => {
+function toggleConsole() {
   const open = $("panel").classList.toggle("open");
   if (open) {
     $("log").scrollTop = $("log").scrollHeight;
     $("command").focus();
   } else canvas.focus({ preventScroll: true });
-});
+}
+$("console").addEventListener("click", toggleConsole);
+// The backtick opens the console to type a command and closes it again,
+// as it asks for a command in a terminal (atomeye --tty); Esc closes it
+// too. (Before the view or the command line gets the key.)
+window.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  const open = $("panel").classList.contains("open");
+  if (e.key === "`" || (e.key === "Escape" && open && e.target === $("command"))) {
+    e.preventDefault();
+    e.stopPropagation();
+    toggleConsole();
+  }
+}, true);
 // Tab completes the name of a command, or lists those it could be
 $("command").addEventListener("keydown", (e) => {
   if (e.key !== "Tab" || e.shiftKey || !viewer) return;

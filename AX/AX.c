@@ -746,6 +746,11 @@ void AX_closewindow (int iw)
             break;
     /* if no officemate, also pull the phone line */
     AXDestroyWindow(iw);
+    /* (said to the server now: this window's connection stays open  */
+    /* while there are other windows, and its thread is about to end, */
+    /* so nothing else would ever send it and the window would stay,  */
+    /* dead, until the program ends)                                  */
+    AXSYNC(iw);
     if (jw == AX_MAXWIN)
     {
 #ifdef AX_BACKEND_X11
