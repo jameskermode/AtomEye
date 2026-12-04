@@ -3716,16 +3716,16 @@ static bool proc_look_at_the_anchor(int iw, char *instr, char **outstr)
             /* the anchor along the new z was whatever the turning had  */
             /* left, so the picture jumped nearer or further, or the    */
             /* viewpoint ended inside the atoms.)                       */
-            double away[3], far;
+            double away[3], distance;
             if (n[iw].anchor >= 0)
                 V3SUB(frame->B->BALL[n[iw].anchor].x, AX_3D[iw].x, away);
             else V3SUB(n[iw].hook, AX_3D[iw].x, away);
-            far = V3LENGTH(away);
+            distance = V3LENGTH(away);
             M3IDENTITY(AX_3D[iw].V);
             if (n[iw].anchor >= 0)
                 V3EQV(frame->B->BALL[n[iw].anchor].x, AX_3D[iw].x);
             else V3EQV(n[iw].hook, AX_3D[iw].x);
-            V3SUBmuL(AX_3D[iw].x, far, AX_3D[iw].V[2]);
+            V3SUBmuL(AX_3D[iw].x, distance, AX_3D[iw].V[2]);
             return TRUE;
         }
         else if (strcmp(buf, "reset") == 0) {
