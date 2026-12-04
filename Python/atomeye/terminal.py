@@ -17,11 +17,20 @@ How the picture is shown (``--tty=<how>``; chosen by itself otherwise):
 
 Drag with the left button to turn the view, with the right to move in
 and out, Ctrl-drag to shift it; the wheel moves in and out; a double
-click on an atom says what it is; the keys are AtomEye's (F1 lists them
-in a window, not here). q or Ctrl-C leaves.
+click or a right click on an atom says what it is; the keys are
+AtomEye's (F1 lists them in a window, not here). q or Ctrl-C leaves.
+
+` (the backtick) asks for a command on the last line, as at AtomEye's
+prompt: "load_config other.xyz", "rotate 1 0.2". Tab completes its
+name, or shows the names it could be; Esc gives it up.
+
+What the viewer says in answer (an atom's properties, a distance, an
+error) is shown over the foot of the picture, as many lines as it is,
+until the next key or click.
 """
 import base64
 import os
+import re
 import select
 import shutil
 import signal
@@ -47,7 +56,45 @@ KEYS = {
 # the characters a US keyboard gives with Shift, and the key they are on
 SHIFTED = dict(zip('~!@#$%^&*()_+{}|:"<>?', "`1234567890-=[]\\;',./"))
 SHIFT, CONTROL, ALT = 1, 2, 4
+# Small atoms and bonds, so that a structure can be made out in a
+# picture this small, if there are not too many atoms: bonds take
+# several times as long to draw as atoms, and of a large configuration
+# small atoms show a haze of those behind (and twenty times as many are
+# then in sight, which is what the drafts of a drag are drawn from).
 STARTUP = ("change_atom_r_ratio -2", "toggle_bond_mode")
+STARTUP_UP_TO = 20000
+
+
+def as_typed(events):
+    """The characters of keys that were read as events, for a line that
+    is being typed: what came in one piece with the key that began it."""
+    unshifted = {v: k for k, v in SHIFTED.items()}
+    named = {"Tab": "\t", "Return": "\r", "space": " ", "BackSpace": "\x7f",
+             "Escape": "\x1b"}
+    out = ""
+    for event in events:
+        if event[0] != "key" or event[2] & ~SHIFT:
+            continue
+        if event[1] in named:
+            out += named[event[1]]
+        elif isinstance(event[1], int):
+            c = chr(event[1])
+            out += c if not event[2] else unshifted.get(c, c.upper())
+    return out.encode()
+
+
+def complete(typed, names):
+    """What a command being typed becomes when Tab is pressed, and the
+    names it could still be if that is more than one."""
+    if " " in typed.lstrip():
+        return typed, []
+    word = typed.strip()
+    fits = sorted(n for n in names if n.startswith(word))
+    if not fits:
+        return typed, []
+    if len(fits) == 1:
+        return fits[0] + " ", []
+    return os.path.commonprefix(fits), fits
 
 
 def how_to_show(asked=None, environ=os.environ):
@@ -94,35 +141,46 @@ FINE = 4
 def blocks(raw, columns, rows, depth=24, before=None, fine=FINE):
     """The text that draws a raw picture (R, G, B a pixel) of
     fine * columns x 2 * fine * rows pixels as half blocks, each the mean
-    of the pixels it covers, and the list of its lines; lines that are
-    in "before" unchanged are left as they are on the screen."""
-    lines = []
-    stride, span, area = 3 * fine * columns, 3 * fine, fine * fine
-    for row in range(rows):
-        out, last = [], None
-        for column in range(columns):
-            cell = []
-            for half in (0, 1):
-                at = stride * fine * (2 * row + half) + span * column
-                r = g = b = 0
-                for _ in range(fine):
-                    piece = raw[at:at + span]
-                    r += sum(piece[0::3])
-                    g += sum(piece[1::3])
-                    b += sum(piece[2::3])
-                    at += stride
-                cell.append((r // area, g // area, b // area))
-            if cell != last:
-                out.append("%s[38;%s;48;%sm" % (ESC, _code(*cell[0], depth),
-                                                _code(*cell[1], depth)))
-                last = cell
-            out.append("\u2580")
-        lines.append("".join(out))
+    of the pixels it covers, and those means, to pass as "before" with
+    the next picture: rows that are the same are left as they are on the
+    screen."""
+    import numpy
+    pixels = numpy.frombuffer(raw, numpy.uint8, 6 * fine * fine * columns * rows)
+    cells = (pixels.reshape(rows, 2, fine, columns, fine, 3)
+             .sum(axis=(2, 4), dtype=numpy.uint32) // (fine * fine)).astype(numpy.uint8)
+    if before is not None and before.shape == cells.shape:
+        changed = (cells != before).any(axis=(1, 2, 3)).nonzero()[0].tolist()
+    else:
+        changed = range(rows)
     text = []
-    for row, line in enumerate(lines):
-        if before is None or row >= len(before) or before[row] != line:
-            text.append("%s[%d;1H%s%s[0m" % (ESC, row + 1, line, ESC))
-    return "".join(text), lines
+    for row in changed:
+        upper, lower = cells[row].tolist()
+        out, ink, paper = ["%s[%d;1H" % (ESC, row + 1)], None, None
+        for column in range(columns):
+            top, bottom = upper[column], lower[column]
+            # (only the colour that is not the last cell's is said)
+            if top != ink and bottom != paper:
+                out.append("%s[38;%s;48;%sm" % (ESC, _code(*top, depth), _code(*bottom, depth)))
+            elif top != ink:
+                out.append("%s[38;%sm" % (ESC, _code(*top, depth)))
+            elif bottom != paper:
+                out.append("%s[48;%sm" % (ESC, _code(*bottom, depth)))
+            ink, paper = top, bottom
+            out.append("\u2580")
+        out.append("%s[0m" % ESC)
+        text.append("".join(out))
+    return "".join(text), cells
+
+
+def panel(lines, columns, rows):
+    """The text that writes lines over the foot of the picture's rows,
+    the last of them on the last row, each across the whole width."""
+    out = []
+    for i, line in enumerate(lines):
+        line = line.replace("\t", " ")[:columns - 2]
+        out.append("%s[%d;1H%s[0;38;5;255;48;5;236m %s%s[0m" % (
+            ESC, rows - len(lines) + 1 + i, ESC, line.ljust(columns - 1), ESC))
+    return "".join(out)
 
 
 def kitty(png, columns, rows):
@@ -132,7 +190,9 @@ def kitty(png, columns, rows):
     pieces = [data[i:i + 4096] for i in range(0, len(data), 4096)] or [""]
     out = ["%s[H" % ESC]
     for i, piece in enumerate(pieces):
-        control = "a=T,f=100,i=1,p=1,q=2,C=1,c=%d,r=%d," % (columns, rows) if i == 0 else ""
+        # (z: under what is written over it, the background of that too)
+        control = ("a=T,f=100,i=1,p=1,q=2,C=1,z=-1073741825,c=%d,r=%d," % (columns, rows)
+                   if i == 0 else "")
         out.append("%s_G%sm=%d;%s%s\\" % (ESC, control, i < len(pieces) - 1, piece, ESC))
     return "".join(out)
 
@@ -329,9 +389,9 @@ def run(path, how=None, stdin=None, stdout=None):
         session = viewport.Session(
             name, width, height,
             format={"blocks": "raw", "kitty": "png", "iterm": "jpg=85"}[how])
-        # (as in the browser: small atoms and bonds, so that a structure
-        # can be made out in a picture this small)
-        session.send(*STARTUP)
+        # (the names of the commands, for Tab at the command prompt)
+        session.send("commands")
+        bonds, names = None, []
         if frame:
             session.send("load_config %s:%d" % (os.path.basename(name), frame))
         shown, held, last_line = None, b"", None
@@ -344,19 +404,36 @@ def run(path, how=None, stdin=None, stdout=None):
                 terminal.write("%s[%d;1H%s[0m%s[K%s" % (ESC, rows + 1, ESC, ESC, text))
                 last_line = text
 
-        def ask(question, offered):
-            """A line typed at the foot of the screen"""
+        def ask(question, offered, ahead=b""):
+            """A line typed at the foot of the screen: the answer to a
+            question, or with no question a command; "ahead" is what
+            of it has been read already"""
             nonlocal last_line
             typed = ""
+            offered_names = [False]
             while True:
                 last_line = None
-                say("%s [%s]: %s" % (question, offered, typed))
-                c = os.read(terminal.fd, 1)
+                say(("%s [%s]: %s" % (question, offered, typed)) if question
+                    else "command: " + typed)
+                if ahead:
+                    c, ahead = ahead[:1], ahead[1:]
+                else:
+                    c = os.read(terminal.fd, 1)
                 if c in (b"\r", b"\n", b""):
                     return typed or offered
                 if c in (b"\x03", b"\x1b"):
                     return offered
-                if c in (b"\x7f", b"\x08"):
+                if c == b"\t" and not question:
+                    # (the names it could be, over the foot of the picture)
+                    typed, fits = complete(typed, names)
+                    if fits:
+                        wide = max(len(n) for n in fits) + 2
+                        across = max(1, (columns - 2) // wide)
+                        table = ["".join(n.ljust(wide) for n in fits[i:i + across])
+                                 for i in range(0, len(fits), across)]
+                        terminal.write(panel(table[:max(1, rows - 2)], columns, rows))
+                        offered_names[0] = True
+                elif c in (b"\x7f", b"\x08"):
                     typed = typed[:-1]
                 elif 32 <= c[0] < 127:
                     typed += c.decode()
@@ -365,13 +442,85 @@ def run(path, how=None, stdin=None, stdout=None):
             return (min(width - 1, int((column - 0.5) * width / columns)),
                     min(height - 1, int((row - 0.5) * height / rows)))
 
-        say("%s   drag: turn   wheel: in and out   q: leave" % os.path.basename(name))
+        # What the viewer says in one go (the lines of an answer come
+        # together), and whether it is on show over the picture
+        burst, burst_at, over, picture, loaded = [], 0.0, [], None, False
+        move, awaiting = None, 0.0
+        settled = True
+
+        def paint():
+            """The picture that came last, and what is written over it"""
+            nonlocal shown, last_line
+            if picture is None:
+                return
+            if how == "blocks":
+                text, shown = blocks(picture, columns, rows, depth, shown)
+            elif how == "kitty":
+                text = kitty(picture, columns, rows)
+            else:
+                text = iterm(picture, columns, rows)
+            terminal.write(text + panel(over, columns, rows))
+            if over:
+                shown = None    # (those rows are not the picture's now)
+            if how != "blocks":
+                last_line = None
+                say(said or status)
+
+        def heard(text):
+            """A line the viewer printed"""
+            nonlocal burst, burst_at, settled, said, bonds, names
+            if "commands:" in text:
+                names = text[text.index("commands:"):].split()[1:]
+                return
+            if bonds is None and "atom-atom list:" in text:
+                count = re.search(r"atom-atom list: (\d+) entries", text)
+                if count:
+                    bonds = int(count.group(1)) <= STARTUP_UP_TO
+                    if bonds:
+                        session.send(*STARTUP)
+            now = time.monotonic()
+            if now - burst_at > 0.4:
+                burst = []
+            burst_at = now
+            if text.strip() in ("error", "quit"):
+                return
+            burst.append(text.rstrip())
+            settled = False
+            if text.strip():
+                said = text.strip()
+                say(said)
+
+        def settle():
+            """The viewer has said its piece: more than a line of it is
+            shown over the foot of the picture"""
+            nonlocal over, settled
+            settled = True
+            tail = burst[:]
+            while tail and not tail[-1].strip():
+                tail.pop()
+            while tail and not tail[0].strip():
+                tail.pop(0)
+            # (reading a configuration says a page of things: not those)
+            if not loaded or len(tail) < 2 or len(tail) > 30:
+                return
+            if len(tail) < len(over):
+                shown_all()
+            over = tail[-max(2, min(rows - 2, 16)):]
+            paint()
+
+        def shown_all():
+            nonlocal shown
+            shown = None
+
+        say("%s   drag: turn   wheel: in and out   `: command   q: leave"
+            % os.path.basename(name))
         running = True
         while running:
             if resized[0]:
                 resized[0] = False
                 columns, rows, width, height = layout()
-                shown = last_line = None
+                shown = last_line = picture = None
+                over = []
                 terminal.write("%s[2J" % ESC)
                 session.send("resize %d %d" % (width, height))
             ready, _, _ = select.select([terminal.fd], [], [], 0.02)
@@ -382,10 +531,25 @@ def run(path, how=None, stdin=None, stdout=None):
             if held == b"\x1b" and time.monotonic() - pending_escape > 0.05:
                 events, held = [("key", "Escape", 0)], b""
             lines = []
-            for event in events:
+            if over and any(e[0] == "key" or (e[0] == "mouse" and e[1] == 1) for e in events):
+                # read: the picture has its foot back
+                over, burst = [], []
+                shown_all()
+                paint()
+            for number, event in enumerate(events):
                 ms = int(time.monotonic() * 1000)
                 if event[0] == "quit":
                     running = False
+                elif event == ("key", 96, 0):
+                    # (what was typed straight after it is of the command)
+                    typed = ask("", "", as_typed(events[number + 1:]))
+                    del events[number + 1:]
+                    last_line = None
+                    say(said)
+                    shown_all()     # (names may have been written over it)
+                    paint()
+                    if typed.strip():
+                        lines.append(typed.strip())
                 elif event[0] == "key":
                     lines.append("event key %s %d %d" % (event[1], event[2], ms))
                 elif event[0] == "wheel":
@@ -400,33 +564,40 @@ def run(path, how=None, stdin=None, stdout=None):
                         lines[-1] = line
                     else:
                         lines.append(line)
+            # While dragging, a new position waits until the viewer has
+            # answered the last one, and only the latest is kept: the
+            # view then follows the hand at whatever speed it can be
+            # drawn, with nothing drawn that is never seen.
+            if lines and lines[-1].startswith("event mouse 0 "):
+                move = lines.pop()
             if lines:
+                if move and not lines[-1].startswith("event mouse 0 "):
+                    lines.insert(0, move)   # (where it had got to, first)
+                    move = None
                 session.send(*lines)
+            if move and (not awaiting or time.monotonic() - awaiting > 10):
+                session.send(move)
+                move, awaiting = None, time.monotonic()
             for line, body in session.read(0 if ready else 0.02):
                 kind = line[:1]
+                if kind in ("F", "N"):
+                    awaiting = 0.0
                 if kind == "F":
                     _, format, w, h = line.split()[:4]
                     if (int(w), int(h)) != (width, height):
                         continue   # (of before the window changed)
-                    if how == "blocks":
-                        text, shown = blocks(body, columns, rows, depth, shown)
-                    elif how == "kitty":
-                        text = kitty(body, columns, rows)
-                    else:
-                        text = iterm(body, columns, rows)
-                    terminal.write(text)
-                    if how != "blocks":
-                        last_line = None
-                        say(said or status)
+                    picture, loaded = body, True
+                    paint()
                 elif kind == "O":
-                    said = line[2:].strip() or said
-                    say(said)
+                    heard(line[2:])
                 elif kind == "P":
                     question, _, offered = line[2:].partition("\t")
                     session.send("answer " + ask(question, offered))
                 elif kind == "X":
                     status = line[2:]
                     running = False
+            if not settled and time.monotonic() - burst_at > 0.15:
+                settle()
     finally:
         signal.signal(signal.SIGWINCH, previous)
         if session:

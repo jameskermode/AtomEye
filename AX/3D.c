@@ -1581,8 +1581,20 @@ static void AX_sort_3D_Balls (AX_3D_Balls *B)
 /* Calculate coordinates in viewport frame and determine visibility */
 void AX_3D_Balls_Zdet (int iw, AX_3D_Balls *B)
 {
+    AX_3D_Balls_Zdet_of (iw, B, NULL, 0);
+    return;
+} /* end AX_3D_Balls_Zdet() */
+
+
+/* The same looking only at the "count" balls whose indices are in  */
+/* "list", if there is one: those that could be seen a moment ago,  */
+/* for a picture that is quick and nearly right while the view is   */
+/* being turned (see paint_scene() of A3/A.c)                       */
+void AX_3D_Balls_Zdet_of (int iw, AX_3D_Balls *B, const int *list, int count)
+{
     register AX_3D_Ball *ball=NULL;
     register int i, m;
+    int q;
     register AX_Float tmp=0;
     int j, fp_activated, activated[AX_3D_MAX_FILTER_PLANE];
     AX_Float dx[3];
@@ -1594,8 +1606,9 @@ void AX_3D_Balls_Zdet (int iw, AX_3D_Balls *B)
     for (m=0;;m++)
     { /* determine which balls are visible */
         B->n_shown = 0;
-        for (i=B->n_balls; i--;)
+        for (q=(list ? count : B->n_balls); q--;)
         {
+            i = list ? list[q] : q;
             ball = B->BALL + i;
             if (ball->r < 0) continue; /* invisibility flag */
             if (fp_activated)
@@ -1645,7 +1658,7 @@ void AX_3D_Balls_Zdet (int iw, AX_3D_Balls *B)
                 B->status[i] |= AX_3D_BALL_COMPLETE;
             }
         }
-        if (i >=0 ) /* viewpoint ejection */
+        if (q >=0 ) /* viewpoint ejection */
         {
             if (tmp == 0)
                 AX_V3ADDMUL( AX_3D[iw].x, ball->radius * (1+AX_TINY),
@@ -1669,7 +1682,7 @@ void AX_3D_Balls_Zdet (int iw, AX_3D_Balls *B)
     }
     AX_sort_3D_Balls(B);
     return;
-} /* end AX_3D_Balls_Zdet() */
+} /* end AX_3D_Balls_Zdet_of() */
 
 
 /* register the balls in z-buffer */

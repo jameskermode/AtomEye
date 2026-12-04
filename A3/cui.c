@@ -1460,7 +1460,10 @@ static bool proc_redraw(int iw, char *instr, char **outstr)
 }
 
 
-static bool proc_translate(int iw, char *instr, char **outstr)
+static bool proc_translate(int iw, char *instr, char **outstr);
+static bool proc_rotate(int iw, char *instr, char **outstr);
+static bool proc_advance(int iw, char *instr, char **outstr);
+static bool proc_translate_whole(int iw, char *instr, char **outstr)
 {
     int axis = 0;
     double d = 0.0;
@@ -1531,7 +1534,7 @@ error:
 }
 
 
-static bool proc_rotate(int iw, char *instr, char **outstr)
+static bool proc_rotate_whole(int iw, char *instr, char **outstr)
 {
     int axis = 0;
     double theta = 0.0;
@@ -1565,7 +1568,7 @@ error:
 }
 
 
-static bool proc_advance(int iw, char *instr, char **outstr)
+static bool proc_advance_whole(int iw, char *instr, char **outstr)
 {
     double delta = 0.0;
     double tmp[3];
@@ -2905,6 +2908,13 @@ static bool proc_capture(int iw, char *instr, char **outstr)
     extern void (*cui_CaptureResize)(int, int, struct CS *);
     extern void (*cui_CaptureRecover)(int, struct CS *);
 
+    /* (not the draft of a view that is being dragged) */
+    if (draft_shown[iw]) {
+        paint_scene(iw);
+        help_paint(iw);
+        AX_dump(iw);
+    }
+
     *outstr = cui_show_syntax;
     danswer[0] = 0;
     buf[0] = '.';
@@ -3800,6 +3810,49 @@ static bool proc_find_atom(int iw, char *instr, char **outstr)
 }
 
 
+/* moving the view by a key or a command: the picture that follows */
+/* may be a draft, as when the view is dragged                     */
+static bool proc_translate(int iw, char *instr, char **outstr)
+{
+    bool moved = proc_translate_whole(iw, instr, outstr);
+    if (moved) draft_moving[iw] = 1;
+    return moved;
+}
+static bool proc_rotate(int iw, char *instr, char **outstr)
+{
+    bool moved = proc_rotate_whole(iw, instr, outstr);
+    if (moved) draft_moving[iw] = 1;
+    return moved;
+}
+static bool proc_advance(int iw, char *instr, char **outstr)
+{
+    bool moved = proc_advance_whole(iw, instr, outstr);
+    if (moved) draft_moving[iw] = 1;
+    return moved;
+}
+
+
+/* draft on|off: whether, while the view of a large configuration is */
+/* dragged, pictures are drawn from the atoms known to be seen only  */
+/* (on to begin with); see paint_scene()                             */
+static bool proc_draft(int iw, char *instr, char **outstr)
+{
+    char word[CUI_LINEMAX] = "";
+    *outstr = cui_show_syntax;
+    if (!instr || sscanf(instr, " %s", word) < 1) return FALSE;
+    if (strcmp(word, "on") == 0) draft_on[iw] = 1;
+    else if (strcmp(word, "off") == 0) draft_on[iw] = 0;
+    else return FALSE;
+    *outstr = NULL;
+    return TRUE;
+}
+
+
+/* commands: the names of the commands on one line, for whoever */
+/* completes one that is being typed                            */
+static bool proc_commands(int iw, char *instr, char **outstr);
+
+
 /* stream <file> [raw|jpg|jpg=<quality>|png]: every redraw from now on */
 /* is written to the file (a pipe, usually) in that format; see        */
 /* stream.c. "stream now [format]" writes the picture as it is once    */
@@ -4497,6 +4550,8 @@ static struct aec atomeye_commands[] = {
     {AEC_NP(change_wireframe_mode), NULL, NULL},
     {AEC_NP(capture), CUI_ARG_REQUIRED, "image_format [file_name]"},
     {"capture_png", proc_capture, "png " CUI_ARG_REQUIRED, "[file_name]"},
+    {"draft", proc_draft, CUI_ARG_REQUIRED, "on|off"},
+    {"commands", proc_commands, NULL, NULL},
     {"stream", proc_stream, CUI_ARG_REQUIRED,
         "file [raw|jpg|jpg=quality|png] | now [format] | off"},
     {"event", proc_event, CUI_ARG_REQUIRED,
@@ -4933,6 +4988,10 @@ bool gui_treatevent(int iw)
 #ifdef USE_P3D
             p3dp_bcast_int2(&AX_win_x[iw], &AX_win_y[iw]);
 #endif
+            /* (the wheel moves the view as a drag does) */
+            if ((AXPRESSBTN(iw) == 4 || AXPRESSBTN(iw) == 5) &&
+                !(AXSHFT(iw) && n[iw].xtal_mode))
+                draft_moving[iw] = 1;
             if (AXPRESSBTN(iw) == 4) {
                 if (AXSHFT(iw) && n[iw].xtal_mode)
                     if (AXCTRL(iw)) return(xtal_shift(iw, 2, -3*n[iw].delta));
@@ -5086,10 +5145,17 @@ bool gui_treatevent(int iw)
                 n[iw].last_button_press_time = AXBTNTIME(iw);
                 return (FALSE);
             }
+        case ButtonRelease:
+            /* what was shown last was a draft: now the whole picture, */
+            /* and what is known to be seen is still so                */
+            if (!draft_shown[iw]) return (FALSE);
+            draft_keep[iw] = 1;
+            return (TRUE);
         case MotionNotify:
 #ifdef USE_P3D
             p3dp_bcast_int2(&AX_win_x[iw], &AX_win_y[iw]);
 #endif
+            draft_moving[iw] = 1;  /* (the picture that follows may be a draft) */
             if (AXMOTIONBTN2(iw) || AXMOTIONBTN3(iw))
                 return( pointer_advance(iw, AX_win_x[iw], AX_win_y[iw]) );
             else if (AXMOTIONBTN1(iw))
@@ -5229,6 +5295,19 @@ int cui_config_load_A3(Alib_Declare_Config)
     return CONFIG_CFG_LOADED;
 }
 
+
+
+static bool proc_commands(int iw, char *instr, char **outstr)
+{
+    int i;
+    *outstr = NULL;
+    printf("commands:");
+    for (i = 0; atomeye_commands[i].name; i++)
+        printf(" %s", atomeye_commands[i].name);
+    printf("\n");
+    fflush(stdout);
+    return FALSE;
+}
 
 
 static char *command_generator(const char *text, int state)
@@ -6267,6 +6346,7 @@ EMSCRIPTEN_KEEPALIVE int atomeye_wasm_step(void)
             if (cui_treatevent(iw) && cui_diligence) wasm_dirty = 1;
             break;
         }
+    if (draft_due(iw)) wasm_dirty = 1;
     if (wasm_dirty) {
         wasm_dirty = 0;
         paint_scene(iw);

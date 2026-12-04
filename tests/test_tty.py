@@ -51,15 +51,26 @@ picture = bytearray(3 * (2 * fine) * (4 * fine))        # 2 columns, 2 rows
 for j in range(fine):                                   # the first cell's top: red
     for i in range(fine):
         picture[3 * (j * 2 * fine + i)] = 200
-text, lines = terminal.blocks(bytes(picture), 2, 2)
-assert lines[0].startswith("\x1b[38;2;200;0;0;48;2;0;0;0m▀\x1b[38;2;0;0;0;48;2;0;0;0m▀")
-assert text.count("▀") == 4
-again, _ = terminal.blocks(bytes(picture), 2, 2, before=lines)
+text, cells = terminal.blocks(bytes(picture), 2, 2)
+# (of a colour that is the last cell's, nothing is said again)
+assert text.startswith("\x1b[1;1H\x1b[38;2;200;0;0;48;2;0;0;0m\u2580\x1b[38;2;0;0;0m\u2580\x1b[0m"), repr(text)
+assert text.count("\u2580") == 4
+again, _ = terminal.blocks(bytes(picture), 2, 2, before=cells)
 assert again == ""
 picture[-1] = 160                                        # one pixel of the last cell
-changed, _ = terminal.blocks(bytes(picture), 2, 2, before=lines)
-assert changed.startswith("\x1b[2;1H") and "48;2;0;0;%d" % (160 // fine ** 2) in changed
+changed, _ = terminal.blocks(bytes(picture), 2, 2, before=cells)
+assert changed.startswith("\x1b[2;1H") and "\x1b[48;2;0;0;%dm" % (160 // fine ** 2) in changed
+assert changed.count("\u2580") == 2
 assert "48;5;" in terminal.blocks(bytes(picture), 2, 2, depth=8)[0]
+
+# -- a command completed
+names = ["load_config", "load_config_first", "load_script", "rotate", "resize"]
+assert terminal.complete("rot", names) == ("rotate ", [])
+assert terminal.complete("load_c", names) == ("load_config", ["load_config", "load_config_first"])
+assert terminal.complete("r", names) == ("r", ["resize", "rotate"])
+assert terminal.complete("x", names) == ("x", [])
+assert terminal.complete("rotate 1", names) == ("rotate 1", [])
+assert terminal.as_typed(terminal.parse(b"Load_c 1?\t\x1b[A\r")[0]) == b"Load_c 1?\t\r"
 
 # -- which way a terminal is drawn in
 assert terminal.how_to_show(None, {"TERM": "xterm-256color"}) == "blocks"
@@ -132,6 +143,45 @@ for how in (None, "kitty", "iterm"):
         typed = until(rb"\]: 12x")
         assert typed.rsplit(b"]: ", 1)[1] == b"12", typed[-80:]
         os.write(fd, b"\x1b")
+        # the backtick asks for a command; what the viewer says to it, an
+        # atom's properties here, is shown over the foot of the picture,
+        # every line of it, until the next key
+        os.write(fd, b"`")
+        until(rb"command: $")
+        os.write(fd, b"find_atom 3\r")
+        said = until(rb"force2 +=")
+        lines = re.findall(rb"\x1b\[(\d+);1H\x1b\[0;38;5;255;48;5;236m ([^\x1b]*)\x1b\[0m", said)
+        text = [t.decode().rstrip() for _, t in lines]
+        assert any(t.startswith("3 atom (0-63): 0/Si") for t in text), text
+        assert any("coordination number = 4" in t for t in text), text
+        assert text[-1].startswith("( 2) force2") and int(lines[-1][0]) == 19, lines[-3:]
+        assert len(text) >= 6 and [int(r) for r, _ in lines[-6:]] == list(range(14, 20))
+        os.write(fd, b"\t")
+        back = until(BLOCK)
+        assert all(b"\x1b[%d;1H" % row in back for row in range(14, 20)), "the rows of the picture are drawn again"
+        os.write(fd, b"`")
+        until(rb"command: $")
+        os.write(fd, b"nonsense\r")
+        until(rb"unknown command")
+        # Tab completes the name of a command, and shows those it could
+        # be when that is more than one
+        os.write(fd, b"`")
+        until(rb"command: $")
+        os.write(fd, b"toggle_par\t")
+        until(rb"command: toggle_parallel_projection $")
+        os.write(fd, b"\x1b")
+        until(rb"\x1b\[20;1H")
+        # (typed in one go with the backtick, as when pasted)
+        os.write(fd, b"`load_c\t")
+        listed = until(rb"command: load_config$")
+        assert b"load_config_forward" in listed and b"load_config_last" in listed, listed[-400:]
+        os.write(fd, b"\x1b")
+        until(BLOCK)
+        # given up with Esc, nothing is sent
+        os.write(fd, b"`")
+        until(rb"command: $")
+        os.write(fd, b"quit\x1b")
+        until(rb"\x1b\[20;1H")
     # q is the viewer's key for closing: the terminal is put back
     os.write(fd, b"q")
     last = until(rb"\x1b\[\?1049l")

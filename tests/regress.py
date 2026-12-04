@@ -544,6 +544,28 @@ stream out2.bin png
 stream off
 capture_png c.png
 """),
+    # a view of many atoms dragged (drawn from those known to be seen)
+    # and let go (whole again); and the names of the commands
+    "draft": ([], {"t.xyz": bcc(37)}, "t.xyz", """
+resize 240 180
+event mouse 1 80 80 1 1 0
+event mouse 0 90 84 1 1 0
+event mouse 0 100 88 1 1 0
+event mouse 0 110 92 1 1 0
+event mouse 0 120 96 1 1 0
+event mouse 0 130 100 1 1 0
+event mouse 0 140 104 1 1 0
+event mouse 0 150 108 1 1 0
+event mouse 2 150 108 1 0 0
+capture_png a.png
+draft off
+event mouse 1 80 80 1 1 0
+event mouse 0 100 100 1 1 0
+event mouse 2 100 100 1 0 0
+capture_png b.png
+draft on
+commands
+"""),
 }
 
 # what a run prints that is not the same from one run to the next
