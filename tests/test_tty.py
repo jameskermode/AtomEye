@@ -132,6 +132,31 @@ for how in (None, "kitty", "iterm"):
         typed = until(rb"\]: 12x")
         assert typed.rsplit(b"]: ", 1)[1] == b"12", typed[-80:]
         os.write(fd, b"\x1b")
+        # the backtick asks for a command; what the viewer says to it, an
+        # atom's properties here, is shown over the foot of the picture,
+        # every line of it, until the next key
+        os.write(fd, b"`")
+        until(rb"command: $")
+        os.write(fd, b"find_atom 3\r")
+        said = until(rb"force2 +=")
+        lines = re.findall(rb"\x1b\[(\d+);1H\x1b\[0;38;5;255;48;5;236m ([^\x1b]*)\x1b\[0m", said)
+        text = [t.decode().rstrip() for _, t in lines]
+        assert any(t.startswith("3 atom (0-63): 0/Si") for t in text), text
+        assert any("coordination number = 4" in t for t in text), text
+        assert text[-1].startswith("( 2) force2") and int(lines[-1][0]) == 19, lines[-3:]
+        assert len(text) >= 6 and [int(r) for r, _ in lines[-6:]] == list(range(14, 20))
+        os.write(fd, b"\t")
+        back = until(BLOCK)
+        assert all(b"\x1b[%d;1H" % row in back for row in range(14, 20)), "the rows of the picture are drawn again"
+        os.write(fd, b"`")
+        until(rb"command: $")
+        os.write(fd, b"nonsense\r")
+        until(rb"unknown command")
+        # given up with Esc, nothing is sent
+        os.write(fd, b"`")
+        until(rb"command: $")
+        os.write(fd, b"quit\x1b")
+        until(rb"\x1b\[20;1H")
     # q is the viewer's key for closing: the terminal is put back
     os.write(fd, b"q")
     last = until(rb"\x1b\[\?1049l")

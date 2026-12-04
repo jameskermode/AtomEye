@@ -304,8 +304,12 @@ works in any terminal with colours and through tmux; in kitty, Ghostty
 and WezTerm, and in iTerm2 (also through ssh), the picture itself is
 shown (`--tty=blocks`, `--tty=kitty` or `--tty=iterm` chooses). Drag
 with the mouse to turn the view, the wheel moves in and out, the keys
-are the viewer's, a key that needs an argument asks on the last line,
-and `q` or Ctrl-C leaves. Not on Windows.
+are the viewer's, and a key that needs an argument asks on the last
+line. The backtick (`` ` ``) asks there for a command, as at the viewer's
+prompt (`load_config other.xyz`, `rotate 1 0.2`). What the viewer says
+in answer, the properties of an atom that was right-clicked or a
+distance, is shown over the foot of the picture, all its lines, until
+the next key or click. `q` or Ctrl-C leaves. Not on Windows.
 
 iPadOS stops a tunnel soon after its ssh application goes to the
 background, so run the ssh command on a computer that is always on and

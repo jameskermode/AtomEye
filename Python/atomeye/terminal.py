@@ -17,8 +17,15 @@ How the picture is shown (``--tty=<how>``; chosen by itself otherwise):
 
 Drag with the left button to turn the view, with the right to move in
 and out, Ctrl-drag to shift it; the wheel moves in and out; a double
-click on an atom says what it is; the keys are AtomEye's (F1 lists them
-in a window, not here). q or Ctrl-C leaves.
+click or a right click on an atom says what it is; the keys are
+AtomEye's (F1 lists them in a window, not here). q or Ctrl-C leaves.
+
+` (the backtick) asks for a command on the last line, as at AtomEye's
+prompt: "load_config other.xyz", "rotate 1 0.2". Esc gives it up.
+
+What the viewer says in answer (an atom's properties, a distance, an
+error) is shown over the foot of the picture, as many lines as it is,
+until the next key or click.
 """
 import base64
 import os
@@ -125,6 +132,17 @@ def blocks(raw, columns, rows, depth=24, before=None, fine=FINE):
     return "".join(text), lines
 
 
+def panel(lines, columns, rows):
+    """The text that writes lines over the foot of the picture's rows,
+    the last of them on the last row, each across the whole width."""
+    out = []
+    for i, line in enumerate(lines):
+        line = line.replace("\t", " ")[:columns - 2]
+        out.append("%s[%d;1H%s[0;38;5;255;48;5;236m %s%s[0m" % (
+            ESC, rows - len(lines) + 1 + i, ESC, line.ljust(columns - 1), ESC))
+    return "".join(out)
+
+
 def kitty(png, columns, rows):
     """The text that shows a PNG over columns x rows cells by the kitty
     graphics protocol, in place of the one shown before."""
@@ -132,7 +150,9 @@ def kitty(png, columns, rows):
     pieces = [data[i:i + 4096] for i in range(0, len(data), 4096)] or [""]
     out = ["%s[H" % ESC]
     for i, piece in enumerate(pieces):
-        control = "a=T,f=100,i=1,p=1,q=2,C=1,c=%d,r=%d," % (columns, rows) if i == 0 else ""
+        # (z: under what is written over it, the background of that too)
+        control = ("a=T,f=100,i=1,p=1,q=2,C=1,z=-1073741825,c=%d,r=%d," % (columns, rows)
+                   if i == 0 else "")
         out.append("%s_G%sm=%d;%s%s\\" % (ESC, control, i < len(pieces) - 1, piece, ESC))
     return "".join(out)
 
@@ -345,12 +365,14 @@ def run(path, how=None, stdin=None, stdout=None):
                 last_line = text
 
         def ask(question, offered):
-            """A line typed at the foot of the screen"""
+            """A line typed at the foot of the screen: the answer to a
+            question, or with no question a command"""
             nonlocal last_line
             typed = ""
             while True:
                 last_line = None
-                say("%s [%s]: %s" % (question, offered, typed))
+                say(("%s [%s]: %s" % (question, offered, typed)) if question
+                    else "command: " + typed)
                 c = os.read(terminal.fd, 1)
                 if c in (b"\r", b"\n", b""):
                     return typed or offered
@@ -365,13 +387,75 @@ def run(path, how=None, stdin=None, stdout=None):
             return (min(width - 1, int((column - 0.5) * width / columns)),
                     min(height - 1, int((row - 0.5) * height / rows)))
 
-        say("%s   drag: turn   wheel: in and out   q: leave" % os.path.basename(name))
+        # What the viewer says in one go (the lines of an answer come
+        # together), and whether it is on show over the picture
+        burst, burst_at, over, picture, loaded = [], 0.0, [], None, False
+        settled = True
+
+        def paint():
+            """The picture that came last, and what is written over it"""
+            nonlocal shown, last_line
+            if picture is None:
+                return
+            if how == "blocks":
+                text, shown = blocks(picture, columns, rows, depth, shown)
+            elif how == "kitty":
+                text = kitty(picture, columns, rows)
+            else:
+                text = iterm(picture, columns, rows)
+            terminal.write(text + panel(over, columns, rows))
+            if over:
+                shown = None    # (those rows are not the picture's now)
+            if how != "blocks":
+                last_line = None
+                say(said or status)
+
+        def heard(text):
+            """A line the viewer printed"""
+            nonlocal burst, burst_at, settled, said
+            now = time.monotonic()
+            if now - burst_at > 0.4:
+                burst = []
+            burst_at = now
+            if text.strip() in ("error", "quit"):
+                return
+            burst.append(text.rstrip())
+            settled = False
+            if text.strip():
+                said = text.strip()
+                say(said)
+
+        def settle():
+            """The viewer has said its piece: more than a line of it is
+            shown over the foot of the picture"""
+            nonlocal over, settled
+            settled = True
+            tail = burst[:]
+            while tail and not tail[-1].strip():
+                tail.pop()
+            while tail and not tail[0].strip():
+                tail.pop(0)
+            # (reading a configuration says a page of things: not those)
+            if not loaded or len(tail) < 2 or len(tail) > 30:
+                return
+            if len(tail) < len(over):
+                shown_all()
+            over = tail[-max(2, min(rows - 2, 16)):]
+            paint()
+
+        def shown_all():
+            nonlocal shown
+            shown = None
+
+        say("%s   drag: turn   wheel: in and out   `: command   q: leave"
+            % os.path.basename(name))
         running = True
         while running:
             if resized[0]:
                 resized[0] = False
                 columns, rows, width, height = layout()
-                shown = last_line = None
+                shown = last_line = picture = None
+                over = []
                 terminal.write("%s[2J" % ESC)
                 session.send("resize %d %d" % (width, height))
             ready, _, _ = select.select([terminal.fd], [], [], 0.02)
@@ -382,10 +466,21 @@ def run(path, how=None, stdin=None, stdout=None):
             if held == b"\x1b" and time.monotonic() - pending_escape > 0.05:
                 events, held = [("key", "Escape", 0)], b""
             lines = []
+            if over and any(e[0] == "key" or (e[0] == "mouse" and e[1] == 1) for e in events):
+                # read: the picture has its foot back
+                over, burst = [], []
+                shown_all()
+                paint()
             for event in events:
                 ms = int(time.monotonic() * 1000)
                 if event[0] == "quit":
                     running = False
+                elif event == ("key", 96, 0):
+                    typed = ask("", "")
+                    last_line = None
+                    say(said)
+                    if typed.strip():
+                        lines.append(typed.strip())
                 elif event[0] == "key":
                     lines.append("event key %s %d %d" % (event[1], event[2], ms))
                 elif event[0] == "wheel":
@@ -408,25 +503,18 @@ def run(path, how=None, stdin=None, stdout=None):
                     _, format, w, h = line.split()[:4]
                     if (int(w), int(h)) != (width, height):
                         continue   # (of before the window changed)
-                    if how == "blocks":
-                        text, shown = blocks(body, columns, rows, depth, shown)
-                    elif how == "kitty":
-                        text = kitty(body, columns, rows)
-                    else:
-                        text = iterm(body, columns, rows)
-                    terminal.write(text)
-                    if how != "blocks":
-                        last_line = None
-                        say(said or status)
+                    picture, loaded = body, True
+                    paint()
                 elif kind == "O":
-                    said = line[2:].strip() or said
-                    say(said)
+                    heard(line[2:])
                 elif kind == "P":
                     question, _, offered = line[2:].partition("\t")
                     session.send("answer " + ask(question, offered))
                 elif kind == "X":
                     status = line[2:]
                     running = False
+            if not settled and time.monotonic() - burst_at > 0.15:
+                settle()
     finally:
         signal.signal(signal.SIGWINCH, previous)
         if session:
