@@ -80,9 +80,20 @@ def png_rgb(data):
 def run(script, name):
     with open(name + ".script", "w", newline="\n") as f:
         f.write(script)
-    done = subprocess.run([viewer, "-nowindow", "-f=" + name + ".script", SI],
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, universal_newlines=True)
+    try:
+        done = subprocess.run([viewer, "-nowindow", "-f=" + name + ".script", SI],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, universal_newlines=True,
+                              timeout=120)
+    except subprocess.TimeoutExpired as stuck:
+        # (say where: the last of what it printed, and what it streamed)
+        said = stuck.stdout or ""
+        if isinstance(said, bytes):
+            said = said.decode("utf-8", "replace")
+        print("case %s did not end; it had printed:\n%s" % (name, said[-1500:]))
+        for made in sorted(os.listdir(".")):
+            print("   %s %d bytes" % (made, os.path.getsize(made)))
+        raise
     assert done.returncode == 0, done.stdout
     return done.stdout
 
@@ -169,5 +180,52 @@ assert lines == [raw, "P Input new window width height\t320 240",
                  "F raw 200 150 %d" % (200 * 150 * 3),
                  "P Input new window width height\t200 150", "N"], lines
 assert "syntax: event" in out, out
+
+# the names of the commands, for whoever completes one being typed
+# (the line may have something before it: where commands are typed with
+# no line editor, as on Windows, the prompt, which ends no line)
+printed = run("commands\nquit\n", "g")
+listed = [line[line.index("commands:"):] for line in printed.split("\n")
+          if "commands:" in line]
+assert len(listed) == 1 and len(listed[0].split()) > 100, printed[-600:]
+assert {"stream", "event", "draft", "commands", "rotate", "load_config",
+        "load_config_last"} <= set(listed[0].split())
+
+# Of a large configuration a dragged view is drawn from the atoms known
+# to be seen only, and whole again when the button is let go: that
+# picture is the one drawn with "draft off", byte for byte.
+cells = 37                               # 101,306 atoms: drafts from 100,000
+with open("big.xyz", "w", newline="\n") as f:
+    f.write('%d\nLattice="%g 0 0 0 %g 0 0 0 %g" Properties=species:S:1:pos:R:3\n'
+            % (2 * cells ** 3, 2.87 * cells, 2.87 * cells, 2.87 * cells))
+    for i in range(cells):
+        for j in range(cells):
+            f.write("".join("Fe %.3f %.3f %.3f\nFe %.3f %.3f %.3f\n"
+                            % (2.87 * i, 2.87 * j, 2.87 * k, 2.87 * (i + .5),
+                               2.87 * (j + .5), 2.87 * (k + .5)) for k in range(cells)))
+drag = "".join("event mouse 0 %d %d 1 1 0\n" % (100 + 4 * i, 100 + i) for i in range(1, 13))
+SI = "big.xyz"
+for name, first in (("on", ""), ("off", "draft off\n")):
+    run("resize 320 240\n" + first + "stream %s.bin raw\nevent mouse 1 100 100 1 1 0\n" % name
+        + drag + "event mouse 2 148 112 1 0 0\nquit\n", name)
+on, off = records("on.bin"), records("off.bin")
+kinds = lambda got: "".join(line[0] for line, _ in got)
+assert kinds(off) == "FN" + "F" * 12 + "N", kinds(off)
+assert kinds(on) == "FN" + "F" * 12 + "F", kinds(on)
+assert on[-1][1] == off[-2][1], "let go, the picture is the whole one"
+assert on[2][1] != on[0][1]
+
+# The wheel and the commands that turn the view (the keys for them too)
+# give drafts as well; there is no button to let go, so the whole
+# picture follows by itself once the view has rested.
+moves = ("event wheel 160 120 1 0\nevent wheel 160 120 1 0\nrotate 1 0.05\n"
+         "event key Left 0\ntranslate 0 0.01\nadvance 0.01\n")
+for name, first in (("won", ""), ("woff", "draft off\n")):
+    run("resize 320 240\n" + first + "stream %s.bin raw\n" % name + moves
+        + "pause 1.5\nstream off\nquit\n", name)
+won, woff = records("won.bin"), records("woff.bin")
+assert kinds(woff) == "F" * 7, kinds(woff)
+assert kinds(won) == "F" * 8, kinds(won)
+assert won[-1][1] == woff[-1][1], "at rest, the picture is the whole one"
 
 print("stream test passed")

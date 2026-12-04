@@ -118,7 +118,7 @@
 //                      as pictures: for a large file on a slow line
 //   &frame=<n>         which frame of it
 //   &commands=<a;b;c>  AtomEye commands to run once it is shown
-import { createViewer, createRemoteViewer, countFrames, frameCounter } from "./atomeye.js";
+import { createViewer, createRemoteViewer, completeCommand, countFrames, frameCounter } from "./atomeye.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -691,6 +691,14 @@ $("console").addEventListener("click", () => {
     $("log").scrollTop = $("log").scrollHeight;
     $("command").focus();
   } else canvas.focus({ preventScroll: true });
+});
+// Tab completes the name of a command, or lists those it could be
+$("command").addEventListener("keydown", (e) => {
+  if (e.key !== "Tab" || e.shiftKey || !viewer) return;
+  e.preventDefault();
+  const [text, fits] = completeCommand($("command").value, viewer.commands);
+  $("command").value = text;
+  if (fits.length) onPrint(fits.join("  "));
 });
 $("command-form").addEventListener("submit", (e) => {
   e.preventDefault();

@@ -201,7 +201,9 @@ class Session:
         self._proc = subprocess.Popen(
             [binary or _binary(), "-nowindow", os.path.basename(path)],
             cwd=os.path.dirname(path), stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            # (nothing kept back to be written when the viewer has gone)
+            bufsize=0)
         self._lock = threading.Condition()
         self._records = collections.deque()
         self._closed = False
@@ -223,8 +225,7 @@ class Session:
             self._changed = time.monotonic()
             try:
                 self._proc.stdin.write(text.encode())
-                self._proc.stdin.flush()
-            except OSError:
+            except (OSError, ValueError):
                 pass
 
     # -- from the viewer
@@ -350,12 +351,11 @@ class Session:
             self._closed = True
             self._records.append(("X " + why, b""))
             self._lock.notify_all()
-        try:
-            self._proc.stdin.write(b"quit\n")
-            self._proc.stdin.flush()
-            self._proc.stdin.close()
-        except OSError:
-            pass
+        for last in (lambda: self._proc.stdin.write(b"quit\n"), self._proc.stdin.close):
+            try:
+                last()
+            except (OSError, ValueError):
+                pass   # (it has ended already: q in the terminal, say)
         try:
             self._proc.wait(timeout=2)
         except subprocess.TimeoutExpired:

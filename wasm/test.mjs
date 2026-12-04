@@ -16,7 +16,7 @@ const stage = fs.mkdtempSync(path.join(build, "wasm-test-"));
 fs.copyFileSync(path.join(here, "atomeye.js"), path.join(stage, "atomeye.mjs"));
 fs.copyFileSync(path.join(build, "atomeye-core.mjs"),
                 path.join(stage, "atomeye-core.mjs"));
-const { createViewer, keysym, parseKey, countFrames, frameCounter } =
+const { createViewer, keysym, parseKey, countFrames, frameCounter, completeCommand } =
   await import(url.pathToFileURL(path.join(stage, "atomeye.mjs")).href);
 
 let failures = 0;
@@ -57,6 +57,18 @@ check("nothing to do when idle", viewer.step() === false);
 // commands
 check("unknown command is reported", viewer.command("no_such_command") === "unknown command");
 let before = viewer.pixels();
+{
+  const before = printed.length, names = viewer.commands;
+  check("the names of the commands, without printing them",
+        names.includes("load_config") && names.includes("rotate") && names.length > 100 &&
+        printed.length === before, String(names.length));
+  check("a command is completed",
+        completeCommand("toggle_par", names)[0] === "toggle_parallel_projection " &&
+        completeCommand("load_c", names)[0] === "load_config" &&
+        completeCommand("load_c", names)[1].includes("load_config_last") &&
+        completeCommand("rotate 1", names)[0] === "rotate 1" &&
+        completeCommand("zzz", names)[1].length === 0);
+}
 check("rotate command", viewer.command("rotate 0 0.3") === "" &&
       different(before, viewer.pixels()) > 1000);
 const reference = viewer.pixels();

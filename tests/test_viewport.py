@@ -71,9 +71,12 @@ try:
     # a view opens with what the viewer printed and its first picture
     view = viewport.Client(base, "data/si.xyz", 320, 240)
     got = until(view, "F ")
-    assert any(line.startswith("O ") and "coordination" in line.lower()
-               for line, _ in got), got
     first = got[-1]
+    # (what it printed while loading comes by another pipe: before the
+    # picture or just after)
+    while not any(line.startswith("O ") and "coordination" in line.lower()
+                  for line, _ in got):
+        got += until(view, "O ")
     assert first[0].startswith("F jpg 320 240 ") and first[1][:3] == b"\xff\xd8\xff"
 
     # once it has been still for a while, a picture that loses nothing

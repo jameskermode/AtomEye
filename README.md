@@ -304,8 +304,16 @@ works in any terminal with colours and through tmux; in kitty, Ghostty
 and WezTerm, and in iTerm2 (also through ssh), the picture itself is
 shown (`--tty=blocks`, `--tty=kitty` or `--tty=iterm` chooses). Drag
 with the mouse to turn the view, the wheel moves in and out, the keys
-are the viewer's, a key that needs an argument asks on the last line,
-and `q` or Ctrl-C leaves. Not on Windows.
+are the viewer's, and a key that needs an argument asks on the last
+line. The backtick (`` ` ``) asks there for a command, as at the viewer's
+prompt (`load_config other.xyz`, `rotate 1 0.2`); Tab completes its
+name or shows the names it could be, as it does in the console of the
+browser application. What the viewer says
+in answer, the properties of an atom that was right-clicked or a
+distance, is shown over the foot of the picture, all its lines, until
+the next key or click. `q` or Ctrl-C leaves. With 20,000 atoms or fewer
+it starts with small atoms and bonds, as the browser application does.
+Not on Windows.
 
 iPadOS stops a tunnel soon after its ssh application goes to the
 background, so run the ssh command on a computer that is always on and
@@ -553,6 +561,22 @@ version of AtomEye 3 preserved in
 `A host:path`, `A https://...`, the `watch` command and drag and drop
 (see [Using the viewer](#using-the-viewer)). Nothing is linked in for
 the first two: they run the `ssh` and `curl` programs of the computer.
+
+### Large configurations turn at the speed of a small one
+
+Of a large configuration nearly all atoms are behind others, yet each
+took its time in every picture: of a million atoms in a cube, about a
+hundredth can be seen. While the view is dragged, a configuration of
+100,000 atoms or more is now drawn from the atoms known to be seen from
+somewhere (those of the pictures so far, and of looks from five other
+sides taken as the drag begins), and whole again when the button is let
+go, and every so often meanwhile. A step of a drag of 1,024,000 atoms
+takes 16 ms in place of 175 ms once it is under way (one core, 800x480;
+about a second at the start of a drag goes on the looks from other
+sides). The wheel and the keys and commands that turn, shift and
+advance the view give drafts too, and the whole picture a third of a
+second after the last of them. A draft can lack atoms that the turn has
+just uncovered; `draft off` has every picture whole.
 
 ### The picture as a stream: `stream` and `event`
 
