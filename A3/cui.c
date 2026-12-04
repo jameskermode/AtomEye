@@ -185,9 +185,44 @@ char *atomeye_wasm_prompt(const char *prompt, const char *danswer);
 #define EMSCRIPTEN_KEEPALIVE __attribute__((used))
 #endif
 
+/* An event made by the "event" command and not by a window: there is */
+/* no display to ask where the pointer is or which key a code is      */
+static int gui_injected[AX_MAXWIN];
+static KeySym gui_injected_keysym[AX_MAXWIN];
+
+/* where the command being carried out came from: a key sent as an */
+/* "event" has its argument asked for and read there                */
+static FILE *cui_from = NULL;
+
 static char *gui_readline_gets(int iw, char *prompt, char *danswer)
 {
     static char answer[CUI_LINEMAX] = "";
+    if (!AX_display[iw] && stream_is_on(iw) && cui_from) {
+        /* whoever shows the stream asks, and says "answer ..."; what */
+        /* else it sent meanwhile is of before the question           */
+        char line[CUI_LINEMAX], *s;
+        while (*prompt == '\n') prompt++;
+        snprintf(line, sizeof(line), "%s\t%s", prompt, danswer);
+        stream_note(iw, 'P', line);
+        strncpy(answer, danswer, sizeof(answer)-1);
+        answer[sizeof(answer)-1] = 0;
+        for (;;) {
+            viewer_unlock();
+            s = fgets(line, sizeof(line), cui_from);
+            viewer_lock();
+            if (!s) break;
+            if (strncmp(line, "answer", 6) == 0 &&
+                (!line[6] || isspace((unsigned char)line[6]))) {
+                s = cui_stripspace(line + 6);
+                if (*s) {
+                    strncpy(answer, s, sizeof(answer)-1);
+                    answer[sizeof(answer)-1] = 0;
+                }
+                break;
+            }
+        }
+        return answer;
+    }
 #ifdef AX_BACKEND_WASM
     /* no terminal to ask in: the page asks (see wasm/atomeye.js) */
     char *reply = atomeye_wasm_prompt(prompt, danswer);
@@ -3765,6 +3800,129 @@ static bool proc_find_atom(int iw, char *instr, char **outstr)
 }
 
 
+/* stream <file> [raw|jpg|jpg=<quality>|png]: every redraw from now on */
+/* is written to the file (a pipe, usually) in that format; see        */
+/* stream.c. "stream now [format]" writes the picture as it is once    */
+/* more, and "stream off" stops.                                       */
+static bool proc_stream(int iw, char *instr, char **outstr)
+{
+    char name[CUI_LINEMAX] = "", format[CUI_LINEMAX] = "";
+    const char *wrong;
+    int got;
+    *outstr = cui_show_syntax;
+    if (!instr) return FALSE;
+    got = sscanf(instr, " %s %s", name, format);
+    if (got < 1) return FALSE;
+    *outstr = NULL;
+    if (strcmp(name, "off") == 0) {
+        stream_close(iw);
+        return FALSE;
+    }
+    if (strcmp(name, "now") == 0) {
+        if ((wrong = stream_still(iw, (got > 1) ? format : "png")))
+            *outstr = (char *)wrong;
+        return FALSE;
+    }
+    if ((wrong = stream_open(iw, name, (got > 1) ? format : "jpg"))) {
+        *outstr = (char *)wrong;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+
+/* What a window would have sent, for a viewer that has none and is */
+/* shown somewhere else (see "stream"), in the words of a web page: */
+/*                                                                  */
+/*   event mouse <kind> <x> <y> <button> <buttons> <modifiers> [ms] */
+/*   event wheel <x> <y> <direction> <modifiers> [ms]               */
+/*   event key <keysym> <modifiers> [ms]                            */
+/*                                                                  */
+/* kind: 0 moved, 1 pressed, 2 released; button: 1 left, 2 middle,  */
+/* 3 right; buttons: those down afterwards, 1 for the left, 2 the   */
+/* right, 4 the middle one; modifiers: 1 Shift, 2 Control, 4 Alt,   */
+/* 8 Meta, 16 Caps Lock; direction > 0: wheel turned away from the  */
+/* user; keysym: the X key symbol of the key without modifiers, as  */
+/* a number or by its name ("Left", "F1", "a"); ms: when, for       */
+/* telling a double click. They are the arguments of                */
+/* atomeye_wasm_mouse() and the others of AX/AXwasm.c.              */
+static bool proc_event(int iw, char *instr, char **outstr)
+{
+    char what[CUI_LINEMAX] = "", key[CUI_LINEMAX] = "";
+    int kind = 0, x = 0, y = 0, button = 0, buttons = 0, modifiers = 0;
+    int direction = 0;
+    unsigned int state = 0;
+    double ms = cui_wtime() * 1000;
+    bool result;
+    XEvent *event = &AX_event[iw];
+
+    *outstr = cui_show_syntax;
+    if (!instr || sscanf(instr, " %s", what) < 1) return FALSE;
+    instr = strstr(instr, what) + strlen(what);
+    memset(event, 0, sizeof(XEvent));
+    if (strcmp(what, "mouse") == 0) {
+        if (sscanf(instr, " %d %d %d %d %d %d %lf", &kind, &x, &y, &button,
+                   &buttons, &modifiers, &ms) < 6 || kind < 0 || kind > 2)
+            return FALSE;
+        event->type = (kind == 0) ? MotionNotify :
+            (kind == 1) ? ButtonPress : ButtonRelease;
+    }
+    else if (strcmp(what, "wheel") == 0) {
+        if (sscanf(instr, " %d %d %d %d %lf", &x, &y, &direction,
+                   &modifiers, &ms) < 4)
+            return FALSE;
+        event->type = ButtonPress;
+        button = (direction > 0) ? Button4 : Button5;
+        x = -1;
+    }
+    else if (strcmp(what, "key") == 0) {
+        char *end;
+        if (sscanf(instr, " %s %d %lf", key, &modifiers, &ms) < 1)
+            return FALSE;
+        gui_injected_keysym[iw] = (KeySym) strtol(key, &end, 0);
+        if (*end || !isdigit((unsigned char)key[0]) || !key[1])
+            gui_injected_keysym[iw] = XStringToKeysym(key);
+        if (gui_injected_keysym[iw] == NoSymbol) {
+            *outstr = "no such key";
+            return FALSE;
+        }
+        event->type = KeyPress;
+    }
+    else return FALSE;
+    *outstr = NULL;
+
+    if (buttons & 1) state |= Button1Mask;
+    if (buttons & 4) state |= Button2Mask;
+    if (buttons & 2) state |= Button3Mask;
+    if (modifiers & 1)  state |= ShiftMask;
+    if (modifiers & 2)  state |= ControlMask;
+    if (modifiers & 12) state |= Mod1Mask;
+    if (modifiers & 16) state |= LockMask;
+    if (event->type == KeyPress) event->xkey.state = state;
+    else if (event->type == MotionNotify) event->xmotion.state = state;
+    else {
+        event->xbutton.state = state;
+        event->xbutton.button = (unsigned int) button;
+        event->xbutton.time = (Time) ms;
+    }
+    if (strcmp(what, "wheel") != 0) {
+        /* (the wheel leaves the pointer where it was) */
+        AX_win_x[iw] = x;
+        AX_win_y[iw] = y;
+    }
+    /* moving with no button down is nothing to the viewer */
+    if (event->type == MotionNotify && !buttons) result = FALSE;
+    else {
+        gui_injected[iw] = 1;
+        result = gui_treatevent(iw);
+        gui_injected[iw] = 0;
+    }
+    /* whoever shows the stream waits for a picture or for this */
+    if (!(result && cui_diligence)) stream_note(iw, 'N', NULL);
+    return result;
+}
+
+
 static bool proc_resize(int iw, char *instr, char **outstr)
 {
     int new_width = AX_size[iw].width, new_height = AX_size[iw].height;
@@ -4339,6 +4497,11 @@ static struct aec atomeye_commands[] = {
     {AEC_NP(change_wireframe_mode), NULL, NULL},
     {AEC_NP(capture), CUI_ARG_REQUIRED, "image_format [file_name]"},
     {"capture_png", proc_capture, "png " CUI_ARG_REQUIRED, "[file_name]"},
+    {"stream", proc_stream, CUI_ARG_REQUIRED,
+        "file [raw|jpg|jpg=quality|png] | now [format] | off"},
+    {"event", proc_event, CUI_ARG_REQUIRED,
+        "mouse kind x y button buttons modifiers [ms] | "
+        "wheel x y direction modifiers [ms] | key keysym modifiers [ms]"},
     {"capture_jpg", proc_capture, "jpg " CUI_ARG_REQUIRED, "[file_name]"},
     {"capture_eps", proc_capture, "eps " CUI_ARG_REQUIRED, "[file_name]"},
 
@@ -4617,7 +4780,9 @@ static bool cui_treatevent_commands(int iw)
                                 sizeof(args));
                     }
                 }
+                cui_from = IS_MANAGER ? cmdf[i].fp : NULL;
                 result = (*aecp->proc)(cui_iw, instr, &outstr);
+                cui_from = NULL;
                 if (outstr) {
                     if (!*outstr)
                         outstr = NULL;
@@ -4703,12 +4868,15 @@ bool cui_treatevent(int iw)
 bool gui_treatevent(int iw)
 {
     int i=0;
-    bool pointer_in_window;
+    bool pointer_in_window = TRUE;
     AXSize newsize;
     static int WindowUnMapped[AX_MAXWIN] = {0};
-    pointer_in_window = AXQueryPointer(iw);
-    Atom wmDeleteMessage = XInternAtom( AX_display[iw], "WM_DELETE_WINDOW", False);
-    XSetWMProtocols( AX_display[iw], AX_win[iw], &wmDeleteMessage, 1);
+    Atom wmDeleteMessage = 0;
+    if (!gui_injected[iw]) {
+        pointer_in_window = AXQueryPointer(iw);
+        wmDeleteMessage = XInternAtom( AX_display[iw], "WM_DELETE_WINDOW", False);
+        XSetWMProtocols( AX_display[iw], AX_win[iw], &wmDeleteMessage, 1);
+    }
     switch (AX_event[iw].type)
     {
         case UnmapNotify:
@@ -4733,7 +4901,9 @@ bool gui_treatevent(int iw)
                 return (FALSE);
             else {
                 struct gkt *gktp;
-                if ((gktp = gktp_bykeysym(AXKeysym0(iw)))) {
+                if ((gktp = gktp_bykeysym(gui_injected[iw] ?
+                                          gui_injected_keysym[iw] :
+                                          AXKeysym0(iw)))) {
 		  
                     char *outstr = NULL;
                     struct aec *aecp;

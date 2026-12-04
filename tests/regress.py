@@ -513,6 +513,37 @@ capture_png e.png
 reset_anchor
 timer
 """),
+    # the picture streamed to a file, and events sent as commands: a drag,
+    # the wheel, keys, a double click on an atom and one on nothing
+    "stream": (["si.xyz"], {}, "si.xyz", """
+resize 320 240
+stream out.bin raw
+event mouse 1 100 100 1 1 0 1000
+event mouse 0 140 110 1 1 0 1010
+event mouse 2 140 110 1 0 0 1020
+capture_png a.png
+event mouse 1 100 100 1 1 1 2000
+event mouse 0 120 90 1 1 1 2010
+event mouse 2 120 90 1 0 1 2020
+event wheel 100 100 1 0
+event wheel 100 100 -1 2
+capture_png b.png
+event key Tab 0
+event key b 0
+event key F1 0
+stream now png
+stream now jpg=70
+event key F1 0
+event mouse 1 160 120 1 1 0 3000
+event mouse 2 160 120 1 0 0 3040
+event mouse 1 160 120 1 1 0 3080
+event mouse 1 2 2 3 2 0 4000
+event key nonsense 0
+event nonsense
+stream out2.bin png
+stream off
+capture_png c.png
+"""),
 }
 
 # what a run prints that is not the same from one run to the next

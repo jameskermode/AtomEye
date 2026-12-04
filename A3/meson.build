@@ -16,5 +16,6 @@ viewer_src = files(
   'cui_AX.c',
   'help.c',
   'remote.c',
+  'stream.c',
 )
 viewer_inc = include_directories('.')

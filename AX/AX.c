@@ -805,7 +805,21 @@ int main (int argc, char *argv[])
 int AX_save_pixmap_as_png (int iw, int compression_level,
                            char *file_name)
 {
-    FILE *fp;
+    int i;
+    FILE *fp = Fopen(file_name, "wb");  /* binary: matters on Windows */
+    if (fp == NULL)
+        pe ("AX_save_pixmap_as_png: cannot create write handle "
+            "for \"%s\".\n", file_name);
+    i = AX_write_pixmap_as_png (iw, compression_level, fp);
+    fclose(fp);
+    return(i);
+} /* end AX_save_pixmap_as_png() */
+
+
+/* The same to a file that is open, which is left open; returns */
+/* where the file is afterwards                                 */
+int AX_write_pixmap_as_png (int iw, int compression_level, FILE *fp)
+{
     png_structp png_ptr;
     png_infop info_ptr;
     png_colorp palette=NULL;
@@ -814,10 +828,6 @@ int AX_save_pixmap_as_png (int iw, int compression_level,
     char *buffer=NULL;
     int i, rshift, gshift, bshift, rmag, gmag, bmag;
     AX_capture(iw);
-    fp = Fopen(file_name, "wb");  /* binary: matters on Windows */
-    if (fp == NULL)
-        pe ("AX_save_pixmap_as_png: cannot create write handle "
-            "for \"%s\".\n", file_name);
     png_ptr = png_create_write_struct(PNG_LIBPNG_VER_STRING,
                                       NULL, NULL, NULL);
     if (png_ptr == NULL)
@@ -838,8 +848,7 @@ int AX_save_pixmap_as_png (int iw, int compression_level,
     {
         fclose(fp);
         png_destroy_write_struct(&png_ptr, (png_infopp)NULL);
-        pe ("AX_save_pixmap_as_png: error using libpng/zlib "
-            "for \"%s\".\n", file_name);
+        pe ("AX_save_pixmap_as_png: error using libpng/zlib.\n");
     }
 
     png_init_io(png_ptr, fp);
@@ -925,10 +934,9 @@ int AX_save_pixmap_as_png (int iw, int compression_level,
     AX_C( free(palette), free(buffer), free(buffer) );
     free(row_pointers);
     png_destroy_write_struct(&png_ptr, (png_infopp)NULL);
-    i = ftell(fp);
-    fclose(fp);
-    return(i);
-} /* end AX_save_pixmap_as_png() */
+    fflush(fp);
+    return((int)ftell(fp));
+} /* end AX_write_pixmap_as_png() */
 
 
 #ifdef _save_pixmap_as_png_TEST
@@ -957,9 +965,23 @@ int main (int argc, char *argv[])
 /*****************************************************************/
 int AX_save_pixmap_as_jpg (int iw, int quality, char *file_name)
 {
+    int i;
+    FILE *outfile = Fopen(file_name, "wb");
+    if (outfile == NULL)
+        pe("AX_save_pixmap_as_jpg: cannot open \"%s\"\n", file_name);
+    i = AX_write_pixmap_as_jpg (iw, quality, TRUE, outfile);
+    fclose(outfile);
+    return(i);
+} /* end AX_save_pixmap_as_jpg() */
+
+
+/* The same to a file that is open, which is left open; returns where */
+/* the file is afterwards. "optimize" makes the file a little smaller */
+/* and takes longer.                                                  */
+int AX_write_pixmap_as_jpg (int iw, int quality, int optimize, FILE *outfile)
+{
     struct jpeg_compress_struct cinfo;
     struct jpeg_error_mgr jerr;
-    FILE *outfile;
     JSAMPROW row_pointer[1];
     int i, rshift, gshift, bshift, rmag, gmag, bmag;
     register AX_Carrier c;
@@ -968,8 +990,6 @@ int AX_save_pixmap_as_jpg (int iw, int quality, char *file_name)
     AX_capture(iw);
     cinfo.err = jpeg_std_error(&jerr);
     jpeg_create_compress(&cinfo);
-    if ((outfile = Fopen(file_name, "wb")) == NULL)
-        pe("AX_save_pixmap_as_jpg: cannot open \"%s\"\n", file_name);
     jpeg_stdio_dest(&cinfo, outfile);
     cinfo.image_width = AX_size[iw].width;
     cinfo.image_height = AX_size[iw].height;
@@ -977,7 +997,7 @@ int AX_save_pixmap_as_jpg (int iw, int quality, char *file_name)
     cinfo.in_color_space = JCS_RGB;
     jpeg_set_defaults (&cinfo);
     /* enable maximal entropy optimization */
-    cinfo.optimize_coding = TRUE;
+    cinfo.optimize_coding = optimize ? TRUE : FALSE;
     jpeg_set_quality(&cinfo, quality, TRUE);
     jpeg_start_compress(&cinfo, TRUE);
     row_pointer[0] = (JSAMPROW) malloc(cinfo.image_width*3);
@@ -1042,11 +1062,11 @@ int AX_save_pixmap_as_jpg (int iw, int quality, char *file_name)
     } );
     free(row_pointer[0]);
     jpeg_finish_compress(&cinfo);
-    i = ftell(outfile);
-    fclose(outfile);
+    fflush(outfile);
+    i = (int) ftell(outfile);
     jpeg_destroy_compress(&cinfo);
     return(i);
-} /* end AX_save_pixmap_as_jpg() */
+} /* end AX_write_pixmap_as_jpg() */
 
 
 #ifdef _save_pixmap_as_jpg_TEST

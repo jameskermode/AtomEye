@@ -331,6 +331,8 @@ int AX_save_pixmap_as_png
 /*****************************************************************/
 #define AX_JPG_DEF_QUALITY 95
 int AX_save_pixmap_as_jpg (int iw, int quality, char *file_name);
+int AX_write_pixmap_as_jpg (int iw, int quality, int optimize, FILE *fp);
+int AX_write_pixmap_as_png (int iw, int compression_level, FILE *fp);
 #define AX_save_pixmap_as_JPG(iw,file_name) \
   AX_save_pixmap_as_jpg(iw,AX_JPG_DEF_QUALITY,file_name)
 

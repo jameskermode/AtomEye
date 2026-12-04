@@ -1061,6 +1061,7 @@ void thread_start (void *icopy)
         paint_scene(iw);
         help_paint(iw);  /* the keyboard shortcuts, if asked for */
         AX_dump(iw); AX_show(iw);
+        stream_frame(iw);  /* to whoever shows it elsewhere, if asked for */
         nontrivial_event = FALSE;
     }
     return;
