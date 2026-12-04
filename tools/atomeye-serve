@@ -16,8 +16,16 @@ The server listens on this computer only (127.0.0.1), and the address
 contains a random word, so that other users of this computer cannot read
 your files by guessing it (--no-token leaves it out).
 """
-import argparse, functools, html, http.server, io, os, posixpath, secrets, socket, sys
+import argparse, functools, html, http.server, io, json, os, posixpath, secrets, socket, sys
 import urllib.parse, urllib.request
+
+# Views drawn here and sent as pictures need the viewer itself, which
+# comes with the Python package ("pip install atomeye"); without it the
+# files are served for the browser to draw, as before.
+try:
+    from atomeye import viewport
+except ImportError:
+    viewport = None
 
 SITE = "https://jameskermode.github.io/AtomEye/app/"
 APP_FILES = ["index.html", "atomeye.js", "atomeye-core.mjs", "sw.js",
@@ -110,8 +118,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     <prefix>/files a list of them; anything else is not there."""
     protocol_version = "HTTP/1.1"
 
-    def __init__(self, *args, app, root, prefix, quiet, **kwargs):
+    def __init__(self, *args, app, root, prefix, quiet, views=None, **kwargs):
         self.app, self.root, self.prefix, self.quiet = app, root, prefix, quiet
+        self.views = views
         super().__init__(*args, **kwargs)
 
     def log_message(self, fmt, *args):
@@ -181,8 +190,109 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         return source
 
+    # -- views drawn here and sent as pictures (atomeye.viewport):
+    #    POST <prefix>/view {"file": "data/..." or "...", "width", "height"}
+    #         answers {"id": name};
+    #    GET <prefix>/view/<name> is the records as they come, for as long
+    #         as it is read; POST there is commands for the viewer, a line
+    #         each; DELETE ends it.
+
+    def view(self):
+        """(session or None, name) of the view a request is for; name is
+        "" for <prefix>/view itself and None for anything else."""
+        path = urllib.parse.urlsplit(self.path).path
+        if self.prefix and not path.startswith(self.prefix + "/"):
+            return None, None
+        parts = path[len(self.prefix):].strip("/").split("/")
+        if self.views is None or parts[0] != "view" or len(parts) > 2:
+            return None, None
+        if len(parts) == 1:
+            return None, ""
+        return self.views.get(parts[1]), parts[1]
+
+    def answer(self, status, body=b"", kind="text/plain; charset=utf-8"):
+        if isinstance(body, str):
+            body = body.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def body(self):
+        size = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(size) if 0 < size <= 1 << 20 else b""
+
+    def do_GET(self):
+        session, name = self.view()
+        if name is None:
+            return super().do_GET()
+        if session is None:
+            return self.answer(404, "no such view\n")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        try:
+            while True:
+                records = session.read(10)
+                # (an empty piece would end the answer: a line that is
+                # no record keeps a quiet connection from being dropped)
+                data = b"".join(line.encode() + b"\n" + body
+                                for line, body in records) or b"\n"
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
+                self.wfile.flush()
+                if any(line.startswith("X") for line, _ in records):
+                    self.wfile.write(b"0\r\n\r\n")
+                    break
+        except OSError:
+            # whoever was looking has gone
+            self.views.close(name)
+        self.close_connection = True
+
     def do_POST(self):
-        self.send_error(405, "Not allowed")
+        session, name = self.view()
+        if name is None:
+            return self.send_error(405, "Not allowed")
+        if name == "":
+            try:
+                ask = json.loads(self.body() or b"{}")
+                file = str(ask["file"])
+                if file.startswith("data/"):
+                    file = file[5:]
+                parts = [p for p in file.split("/") if p]
+                if not parts or any(p.startswith(".") for p in parts):
+                    raise ValueError
+                inside = os.path.realpath(self.root)
+                full = os.path.realpath(os.path.join(inside, *parts))
+                if not full.startswith(inside + os.sep) or not os.path.isfile(full):
+                    raise ValueError
+            except (ValueError, KeyError, TypeError):
+                return self.answer(404, "no such file\n")
+            options = {}
+            for key in ("width", "height"):
+                if isinstance(ask.get(key), int) and 16 <= ask[key] <= 4096:
+                    options[key] = ask[key]
+            if ask.get("format") in ("png", "jpg") or (
+                    str(ask.get("format", "")).startswith("jpg=")
+                    and ask["format"][4:].isdigit()):
+                options["format"] = ask["format"]
+            try:
+                name = self.views.open(full, **options)
+            except Exception as error:
+                return self.answer(503, "%s\n" % error)
+            return self.answer(200, json.dumps({"id": name}), "application/json")
+        if session is None:
+            return self.answer(404, "no such view\n")
+        session.send(*self.body().decode("utf-8", "replace").split("\n"))
+        self.answer(204)
+
+    def do_DELETE(self):
+        session, name = self.view()
+        if not name:
+            return self.send_error(405, "Not allowed")
+        self.views.close(name)
+        self.answer(204)
 
 
 def main():
@@ -222,8 +332,11 @@ def main():
         fetch_app(app, args.update)
 
     prefix = "" if args.no_token else "/" + secrets.token_urlsafe(9)
+    views = None
+    if viewport is not None and viewport.available() is None:
+        views = viewport.Sessions()
     handler = functools.partial(Handler, app=app, root=path, prefix=prefix,
-                                quiet=args.quiet)
+                                quiet=args.quiet, views=views)
     server = None
     for port in range(args.port, args.port + 50):
         try:
@@ -257,6 +370,9 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         print()
+    finally:
+        if views is not None:
+            views.close()
 
 
 if __name__ == "__main__":

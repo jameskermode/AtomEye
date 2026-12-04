@@ -1129,6 +1129,20 @@ def find_binary():
                             'environment variable to its path')
 
 
+def _serve(arguments):
+    """``atomeye --serve [directory]``: tools/atomeye-serve, a copy of
+    which is in the package (in the source tree, the tool itself)."""
+    import runpy
+    here = os.path.dirname(os.path.abspath(__file__))
+    for path in (os.path.join(here, '_serve.py'),
+                 os.path.join(here, '..', '..', 'tools', 'atomeye-serve')):
+        if os.path.exists(path):
+            sys.argv = ['atomeye --serve'] + list(arguments)
+            runpy.run_path(path, run_name='__main__')
+            return
+    raise FileNotFoundError('atomeye-serve is not in this installation')
+
+
 def _own_python(env):
     """Have the viewer convert "ase:file" with this Python if it has ASE.
 
@@ -1145,8 +1159,12 @@ def _own_python(env):
 def main():
     """Run the standalone viewer: the ``atomeye`` command installed with pip.
 
-    All arguments are passed on, e.g. ``atomeye traj.xyz:last``.
+    All arguments are passed on, e.g. ``atomeye traj.xyz:last``;
+    ``atomeye --serve [directory]`` serves the files there to a browser
+    somewhere else instead (see tools/atomeye-serve).
     """
+    if sys.argv[1:2] == ['--serve']:
+        return _serve(sys.argv[2:])
     binary = find_binary()
     _own_python(os.environ)
     if os.name == 'nt':
