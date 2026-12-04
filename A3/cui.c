@@ -5019,6 +5019,7 @@ bool gui_treatevent(int iw)
                             iw, B, AX_win_x[iw], AX_win_y[iw], &p3dp_rank_grab);
                 else
 #endif
+                draft_restore(iw);
                 i = AX_3D_Balls_Zgrab(iw, frame->B, AX_win_x[iw], AX_win_y[iw]);
                 if (i >= 0) {
 #ifdef ATOMEYE_LIB

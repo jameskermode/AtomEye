@@ -157,8 +157,17 @@ def blocks(raw, columns, rows, depth=24, before=None, fine=FINE):
     left as they are on the screen."""
     import numpy
     pixels = numpy.frombuffer(raw, numpy.uint8, 6 * fine * fine * columns * rows)
-    cells = (pixels.reshape(rows, 2, fine, columns, fine, 3)
-             .sum(axis=(2, 4), dtype=numpy.uint32) // (fine * fine)).astype(numpy.uint8)
+    # (the means as sums of slices: numpy's own sum over the two short
+    # axes took seven times as long, 19 ms for 200x60 cells)
+    wide = pixels.reshape(2 * fine * rows, columns, 3 * fine).astype(numpy.uint16)
+    across = wide[:, :, 0:3].copy()
+    for k in range(1, fine):
+        across += wide[:, :, 3 * k:3 * k + 3]
+    across = across.reshape(2 * rows, fine, columns, 3)
+    down = across[:, 0].copy()
+    for k in range(1, fine):
+        down += across[:, k]
+    cells = (down // (fine * fine)).astype(numpy.uint8).reshape(rows, 2, columns, 3)
     if before is not None and before.shape == cells.shape:
         changed = (cells != before).any(axis=(1, 2, 3)).nonzero()[0]
     else:

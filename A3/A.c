@@ -122,13 +122,15 @@ void viewer_thread_exit (void)
 /* atoms known to be seen from somewhere only: those of the whole     */
 /* pictures since the last change that was not such a movement, and   */
 /* those seen from five other sides, looked at once when a drag       */
-/* begins. A whole picture is drawn again every so often while the    */
-/* dragging goes on, and when the button is let go (gui_treatevent()  */
-/* of cui.c). The wheel and the commands that turn, shift and advance */
+/* begins if they have not been by then (they are when there is       */
+/* nothing else to do: draft_due()). The whole picture is drawn again */
+/* when the button is let go (gui_treatevent() of cui.c), and when    */
+/* the view has rested for a moment in the middle of a drag. The wheel and the commands that turn, shift and advance */
 /* the view (the keys for them too) give drafts as well, and the      */
 /* whole picture once the view has rested (draft_due()). "draft off"  */
 /* has every picture whole.                                           */
-#define DRAFT_MIN_BALLS 100000
+#define DRAFT_MIN_BALLS 20000
+#define DRAFT_SIDES 5
 int draft_on[AX_MAXWIN] = {[0 ... AX_MAXWIN-1] = 1};
 int draft_moving[AX_MAXWIN], draft_keep[AX_MAXWIN], draft_shown[AX_MAXWIN];
 static struct
@@ -136,7 +138,8 @@ static struct
     AX_3D_Balls *B;
     int n_balls, count, seeded, *list;
     unsigned char *known;
-    double at, took, drawn;
+    double drawn;   /* when a picture was last drawn, of either kind */
+    int looked;     /* the z-buffer is of a look from another side */
 } draft_seen[AX_MAXWIN];
 
 /* nothing is known to be seen any more */
@@ -172,23 +175,57 @@ static void draft_add (int iw, AX_3D_Balls *B)
 /* A draft has been on show for a while with nothing moving: time for */
 /* the whole picture (the wheel and the keys have no button to let go) */
 #define DRAFT_REST 0.3
+static void draft_look_around (int iw, AX_3D_Balls *B);
 int draft_due (int iw)
 {
 #ifdef USE_CUI
-    if (draft_shown[iw] && (cui_wtime() - draft_seen[iw].drawn > DRAFT_REST))
+    if (draft_shown[iw])
     {
-        draft_keep[iw] = 1;
-        return (1);
+        if (cui_wtime() - draft_seen[iw].drawn > DRAFT_REST)
+        {
+            draft_keep[iw] = 1;
+            return (1);
+        }
     }
+    /* Nothing to do, and a whole picture on show of a configuration  */
+    /* that drafts are drawn of: the looks from the other sides, one  */
+    /* at a time, so that they are done before a drag begins and need */
+    /* not hold up its first pictures. (Not as a library: what is     */
+    /* seen can be asked for there from another thread.)              */
+#ifndef ATOMEYE_LIB
+    else if (draft_on[iw] && draft_seen[iw].list && frame && frame->B &&
+             (draft_seen[iw].B == frame->B) &&
+             (draft_seen[iw].n_balls == frame->B->n_balls) &&
+             (frame->B->n_balls >= DRAFT_MIN_BALLS) &&
+             (draft_seen[iw].seeded < DRAFT_SIDES) &&
+             (cui_wtime() - draft_seen[iw].drawn > DRAFT_REST))
+    {
+        draft_look_around (iw, frame->B);
+        draft_seen[iw].looked = 1;
+    }
+#endif
 #endif
     return (0);
 } /* end draft_due() */
 
+
+/* A look from another side has left the z-buffer, and where each atom */
+/* is in the picture, as seen from there: before an atom or a bond is  */
+/* picked by where it is on the screen, they are made those of the     */
+/* picture on show again, by drawing it.                               */
+void draft_restore (int iw)
+{
+    if (!draft_seen[iw].looked) return;
+    draft_keep[iw] = 1;
+    paint_scene (iw);
+    return;
+} /* end draft_restore() */
+
+void paint_scene (int iw);
 /* What is seen from another side, without drawing it: from the two */
 /* sides, above, below and behind in turn, one with each picture of */
 /* a drag until all five have been looked from, so that no picture  */
 /* waits for more than one.                                         */
-#define DRAFT_SIDES 5
 static void draft_look_around (int iw, AX_3D_Balls *B)
 {
     static const struct { int axis; double angle; } side[DRAFT_SIDES] =
@@ -213,7 +250,6 @@ void paint_scene (int iw)
 {
   int i,j;
     int rough = 0, drafting = 0;
-    double began = 0;
     AX_Carrier bgcarrier;
     AX_Float HH[3][3],cr,cg,cb,ff,fr,fg,fb;
     AX_3D_Define_PW(L);  /* wireframe */
@@ -235,10 +271,7 @@ void paint_scene (int iw)
             draft_forget (iw, frame->B);
         if (draft_moving[iw] && (draft_seen[iw].seeded < DRAFT_SIDES))
             draft_look_around (iw, frame->B);
-        began = cui_wtime();
-        /* (a whole picture now and then: at most a fifth of the time) */
-        rough = draft_moving[iw] && draft_seen[iw].count &&
-            (began - draft_seen[iw].at < MAX(0.25, 4*draft_seen[iw].took));
+        rough = draft_moving[iw] && draft_seen[iw].count;
     }
 #endif
     draft_moving[iw] = draft_keep[iw] = 0;
@@ -322,13 +355,9 @@ void paint_scene (int iw)
     p3dp_zmap_reduce(iw);
 #endif
 #ifdef USE_CUI
-    if (rough) draft_seen[iw].drawn = cui_wtime();
-    if (drafting && !rough)
-    {
-        draft_seen[iw].at = cui_wtime();
-        draft_seen[iw].took = draft_seen[iw].at - began;
-    }
+    if (drafting) draft_seen[iw].drawn = cui_wtime();
 #endif
+    draft_seen[iw].looked = 0;
     return;
 } /* end paint_scene() */
 
@@ -904,6 +933,7 @@ bool treatevent (int iw)
                        DEFAULT_DBLECLICK_IN_MS) || AXCTRL(iw) ||
                       AXLOCK(iw) || AXMETA(iw) )
             {
+                draft_restore (iw);
                 i = AX_3D_Balls_Zgrab (iw, frame->B, AX_win_x[iw], AX_win_y[iw]);
                 if (i >= 0)
                 {
