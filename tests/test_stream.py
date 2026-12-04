@@ -239,4 +239,19 @@ for name, first in (("pon", ""), ("poff", "draft off\n")):
     picked.append([line for line in said.split("\n") if " atom (0-" in line])
 assert picked[0] and picked[0] == picked[1], picked
 
+# "u" sets the view upright again from as far off as it was: after any
+# turning, in perspective or not, zoomed or not, the picture is the one
+# before the turning (it used to jump nearer or further).
+SI = os.path.join(tests, "si.xyz")
+for name, first in (("u1", ""), ("u2", "toggle_parallel_projection\n"),
+                    ("u3", "toggle_parallel_projection\nevent wheel 160 120 1 0\n"
+                           "event wheel 160 120 1 0\n")):
+    run("resize 320 240\n" + first + "stream %s.bin raw\nrotate 1 0.3\nrotate 0 0.2\n"
+        "event key u 0\nrotate 2 0.4\nrotate 1 -0.7\nviewframe_upright\nquit\n" % name, name)
+    got = [body for line, body in records(name + ".bin") if line.startswith("F")]
+    assert len(got) == 7, len(got)
+    assert got[1] != got[0] and got[5] != got[0]
+    assert got[3] == got[0], name + ": upright after turning is the view before it"
+    assert got[6] == got[0], name
+
 print("stream test passed")

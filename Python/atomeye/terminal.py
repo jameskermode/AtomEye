@@ -250,19 +250,29 @@ def panel(lines, columns, rows):
     return "".join(out).encode("utf-8")
 
 
-def kitty(raw, width, height, columns, rows):
+def kitty(raw, width, height, columns, rows, image=1, drop=0):
     """What shows a raw picture (R, G, B a pixel) over columns x rows
-    cells by the kitty graphics protocol, in place of the one shown
-    before. The pixels are sent deflated, quickly: making a PNG of them
-    took five times as long as drawing them."""
+    cells by the kitty graphics protocol, as the image numbered
+    "image", in place of the one that had that number. The pixels are
+    sent deflated, quickly: making a PNG of them took five times as
+    long as drawing them.
+
+    Each picture is given the other number of two than the last, and
+    the last is taken away ("drop") when the new one is there: sent
+    under the same number, the terminal takes the old picture away
+    when the new one begins to arrive and shows nothing until all of
+    it has, which on a slow line or a busy machine is a flash of blank
+    now and then."""
     data = base64.b64encode(zlib.compress(raw, 1))
     out = [b"\x1b[H"]
     for at in range(0, max(1, len(data)), 4096):
         # (z: under what is written over it, the background of that too)
-        control = (b"a=T,f=24,o=z,s=%d,v=%d,i=1,p=1,q=2,C=1,z=-1073741825,c=%d,r=%d,"
-                   % (width, height, columns, rows) if at == 0 else b"")
+        control = (b"a=T,f=24,o=z,s=%d,v=%d,i=%d,p=1,q=2,C=1,z=-1073741825,c=%d,r=%d,"
+                   % (width, height, image, columns, rows) if at == 0 else b"")
         out.append(b"\x1b_G%sm=%d;%s\x1b\\" % (control, at + 4096 < len(data),
                                                  data[at:at + 4096]))
+    if drop:
+        out.append(b"\x1b_Ga=d,d=I,i=%d,q=2\x1b\\" % drop)
     return b"".join(out)
 
 
@@ -531,12 +541,13 @@ def run(path, how=None, stdin=None, stdout=None):
                      if os.environ.get("ATOMEYE_TTY_LOG") else None)
         move, awaiting = None, 0.0
         wipe = False
+        image, image_size = 1, None     # (of the kitty protocol: see kitty())
         starting = time.monotonic() + 60     # until the atoms are counted
         settled = True
 
         def paint():
             """The picture that came last, and what is written over it"""
-            nonlocal shown, last_line, wipe
+            nonlocal shown, last_line, wipe, image, image_size
             if picture is None:
                 return
             body, wide, high = picture
@@ -550,7 +561,9 @@ def run(path, how=None, stdin=None, stdout=None):
             if how == "blocks":
                 text, shown = blocks(body, columns, rows, depth, shown)
             elif how == "kitty":
-                text = kitty(body, wide, high, columns, rows)
+                drop, image = (image if image_size else 0), 3 - image
+                image_size = (wide, high)
+                text = kitty(body, wide, high, columns, rows, image, drop)
             else:
                 text = iterm(body, columns, rows)
             terminal.write(clear + text + panel(over, columns, rows))
