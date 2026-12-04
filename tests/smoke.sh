@@ -90,4 +90,17 @@ if "$A" -nowindow -f=dense.script dense.xyz < /dev/null > dense.log 2>&1; then
 fi
 grep -q 'Is the cell of this configuration right' dense.log || { cat dense.log; exit 1; }
 grep -q 'more neighbours than expected' dense.log || { cat dense.log; exit 1; }
+
+# Bonds drawn on one thread and on several (bands of the picture, one to
+# a thread) are the same pictures, byte for byte.
+printf 'resize 320 240\nchange_atom_r_ratio -2\ntoggle_bond_mode\nrotate 1 0.3\nrotate 0 0.17\ncapture_png NAME1.png\nchange_bond_radius 2\nadvance 0.5\ncapture_png NAME2.png\nresize 333 101\ncapture_png NAME3.png\nquit\n' > threads.script
+for threads in 1 2 5; do
+    sed -e "s/NAME/t$threads-/" threads.script > t$threads.script
+    ATOMEYE_THREADS=$threads "$A" -nowindow -f=t$threads.script bcc.xyz < /dev/null > t$threads.log 2>&1 || { cat t$threads.log; exit 1; }
+done
+for picture in 1 2 3; do
+    test -s t1-$picture.png
+    cmp t1-$picture.png t2-$picture.png
+    cmp t1-$picture.png t5-$picture.png
+done
 echo "smoke test passed"

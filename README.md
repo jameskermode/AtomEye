@@ -576,14 +576,25 @@ has come to rest. A draft can lack atoms that the turn has just
 uncovered; `draft off` has every picture whole.
 
 `tools/bench_frames.py` measures the pictures a second of a dragged
-view in an X11 window and in a terminal. On 32 cores, with 95% of the
-pictures coming within the time in brackets:
+view in an X11 window and in a terminal. On a 32-core machine with the
+viewer on eight threads, with 95% of the pictures coming within the
+time in brackets (the terminal draws the two smallest with bonds, the
+window does not):
 
 | atoms | X11 window | `--tty=blocks` | `--tty=kitty` |
 | --- | --- | --- | --- |
-| 54,000 | 70 (16 ms) | 65 (20 ms) | 47 (31 ms) |
-| 432,000 | 59 (18 ms) | 49 (21 ms) | 66 (26 ms) |
-| 1,024,000 | 47 (23 ms) | 49 (26 ms) | 65 (21 ms) |
+| 1,024 | 51 (20 ms) | 39 (26 ms) | 44 (25 ms) |
+| 8,192 | 44 (23 ms) | 25 (49 ms) | 28 (41 ms) |
+| 54,000 | 58 (19 ms) | 62 (22 ms) | 49 (31 ms) |
+| 432,000 | 48 (23 ms) | 49 (21 ms) | 64 (27 ms) |
+| 1,024,000 | 40 (27 ms) | 39 (26 ms) | 64 (28 ms) |
+
+The viewer uses as many threads as OpenMP gives it, which is one where
+`OMP_NUM_THREADS=1` is set for the sake of other programs. The
+environment variable `ATOMEYE_THREADS` sets the number for the viewer
+alone; eight is as many as it gains from. Bonds gain most: a picture of
+8,192 atoms with their bonds takes 92 ms on one thread and 26 ms on
+eight.
 
 ### The picture as a stream: `stream` and `event`
 

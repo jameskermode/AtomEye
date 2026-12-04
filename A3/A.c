@@ -4,6 +4,9 @@
 /* Fri Mar 31 2000 Ju Li <liju99@mit.edu>  */
 /*******************************************/
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include "A.h"
 #include "Icon/icon.c"
 #ifdef USE_CUI
@@ -1255,6 +1258,14 @@ int main (int argc, char *argv[])
     char command[512], *TTYname;
 #endif
 
+#ifdef _OPENMP
+    /* How many threads the viewer may use, where that should not be */
+    /* what OMP_NUM_THREADS says: many set that to 1 for the programs */
+    /* they run many of at once, and the viewer, of which there is    */
+    /* one, then draws and builds its lists on one core.              */
+    if (getenv("ATOMEYE_THREADS") && (atoi(getenv("ATOMEYE_THREADS")) > 0))
+        omp_set_num_threads (atoi(getenv("ATOMEYE_THREADS")));
+#endif
     frame_show (frame);
     putenv("XLIB_SKIP_ARGB_VISUALS=1");
 
