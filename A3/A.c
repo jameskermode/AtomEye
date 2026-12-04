@@ -124,7 +124,10 @@ void viewer_thread_exit (void)
 /* those seen from five other sides, looked at once when a drag       */
 /* begins. A whole picture is drawn again every so often while the    */
 /* dragging goes on, and when the button is let go (gui_treatevent()  */
-/* of cui.c). "draft off" has every picture whole.                    */
+/* of cui.c). The wheel and the commands that turn, shift and advance */
+/* the view (the keys for them too) give drafts as well, and the      */
+/* whole picture once the view has rested (draft_due()). "draft off"  */
+/* has every picture whole.                                           */
 #define DRAFT_MIN_BALLS 100000
 int draft_on[AX_MAXWIN] = {[0 ... AX_MAXWIN-1] = 1};
 int draft_moving[AX_MAXWIN], draft_keep[AX_MAXWIN], draft_shown[AX_MAXWIN];
@@ -133,7 +136,7 @@ static struct
     AX_3D_Balls *B;
     int n_balls, count, seeded, *list;
     unsigned char *known;
-    double at, took;
+    double at, took, drawn;
 } draft_seen[AX_MAXWIN];
 
 /* nothing is known to be seen any more */
@@ -165,6 +168,21 @@ static void draft_add (int iw, AX_3D_Balls *B)
         }
     return;
 } /* end draft_add() */
+
+/* A draft has been on show for a while with nothing moving: time for */
+/* the whole picture (the wheel and the keys have no button to let go) */
+#define DRAFT_REST 0.3
+int draft_due (int iw)
+{
+#ifdef USE_CUI
+    if (draft_shown[iw] && (cui_wtime() - draft_seen[iw].drawn > DRAFT_REST))
+    {
+        draft_keep[iw] = 1;
+        return (1);
+    }
+#endif
+    return (0);
+} /* end draft_due() */
 
 /* What is seen from another side, without drawing it: from the two */
 /* sides, above, below and behind in turn, one with each picture of */
@@ -304,6 +322,7 @@ void paint_scene (int iw)
     p3dp_zmap_reduce(iw);
 #endif
 #ifdef USE_CUI
+    if (rough) draft_seen[iw].drawn = cui_wtime();
     if (drafting && !rough)
     {
         draft_seen[iw].at = cui_wtime();
@@ -1164,6 +1183,7 @@ void thread_start (void *icopy)
   	    nontrivial_event = cui_treatevent(iw) && cui_diligence;
 #endif
 #endif
+          if (!nontrivial_event && draft_due(iw)) nontrivial_event = TRUE;
         }
         paint_scene(iw);
         help_paint(iw);  /* the keyboard shortcuts, if asked for */

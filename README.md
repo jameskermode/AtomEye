@@ -573,8 +573,10 @@ sides taken as the drag begins), and whole again when the button is let
 go, and every so often meanwhile. A step of a drag of 1,024,000 atoms
 takes 16 ms in place of 175 ms once it is under way (one core, 800x480;
 about a second at the start of a drag goes on the looks from other
-sides). A draft can lack atoms that the turn has just uncovered;
-`draft off` has every picture whole.
+sides). The wheel and the keys and commands that turn, shift and
+advance the view give drafts too, and the whole picture a third of a
+second after the last of them. A draft can lack atoms that the turn has
+just uncovered; `draft off` has every picture whole.
 
 ### The picture as a stream: `stream` and `event`
 

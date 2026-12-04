@@ -214,4 +214,17 @@ assert kinds(on) == "FN" + "F" * 12 + "F", kinds(on)
 assert on[-1][1] == off[-2][1], "let go, the picture is the whole one"
 assert on[2][1] != on[0][1]
 
+# The wheel and the commands that turn the view (the keys for them too)
+# give drafts as well; there is no button to let go, so the whole
+# picture follows by itself once the view has rested.
+moves = ("event wheel 160 120 1 0\nevent wheel 160 120 1 0\nrotate 1 0.05\n"
+         "event key Left 0\ntranslate 0 0.01\nadvance 0.01\n")
+for name, first in (("won", ""), ("woff", "draft off\n")):
+    run("resize 320 240\n" + first + "stream %s.bin raw\n" % name + moves
+        + "pause 1.5\nstream off\nquit\n", name)
+won, woff = records("won.bin"), records("woff.bin")
+assert kinds(woff) == "F" * 7, kinds(woff)
+assert kinds(won) == "F" * 8, kinds(won)
+assert won[-1][1] == woff[-1][1], "at rest, the picture is the whole one"
+
 print("stream test passed")

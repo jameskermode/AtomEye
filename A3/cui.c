@@ -1460,7 +1460,10 @@ static bool proc_redraw(int iw, char *instr, char **outstr)
 }
 
 
-static bool proc_translate(int iw, char *instr, char **outstr)
+static bool proc_translate(int iw, char *instr, char **outstr);
+static bool proc_rotate(int iw, char *instr, char **outstr);
+static bool proc_advance(int iw, char *instr, char **outstr);
+static bool proc_translate_whole(int iw, char *instr, char **outstr)
 {
     int axis = 0;
     double d = 0.0;
@@ -1531,7 +1534,7 @@ error:
 }
 
 
-static bool proc_rotate(int iw, char *instr, char **outstr)
+static bool proc_rotate_whole(int iw, char *instr, char **outstr)
 {
     int axis = 0;
     double theta = 0.0;
@@ -1565,7 +1568,7 @@ error:
 }
 
 
-static bool proc_advance(int iw, char *instr, char **outstr)
+static bool proc_advance_whole(int iw, char *instr, char **outstr)
 {
     double delta = 0.0;
     double tmp[3];
@@ -3807,6 +3810,28 @@ static bool proc_find_atom(int iw, char *instr, char **outstr)
 }
 
 
+/* moving the view by a key or a command: the picture that follows */
+/* may be a draft, as when the view is dragged                     */
+static bool proc_translate(int iw, char *instr, char **outstr)
+{
+    bool moved = proc_translate_whole(iw, instr, outstr);
+    if (moved) draft_moving[iw] = 1;
+    return moved;
+}
+static bool proc_rotate(int iw, char *instr, char **outstr)
+{
+    bool moved = proc_rotate_whole(iw, instr, outstr);
+    if (moved) draft_moving[iw] = 1;
+    return moved;
+}
+static bool proc_advance(int iw, char *instr, char **outstr)
+{
+    bool moved = proc_advance_whole(iw, instr, outstr);
+    if (moved) draft_moving[iw] = 1;
+    return moved;
+}
+
+
 /* draft on|off: whether, while the view of a large configuration is */
 /* dragged, pictures are drawn from the atoms known to be seen only  */
 /* (on to begin with); see paint_scene()                             */
@@ -4963,6 +4988,10 @@ bool gui_treatevent(int iw)
 #ifdef USE_P3D
             p3dp_bcast_int2(&AX_win_x[iw], &AX_win_y[iw]);
 #endif
+            /* (the wheel moves the view as a drag does) */
+            if ((AXPRESSBTN(iw) == 4 || AXPRESSBTN(iw) == 5) &&
+                !(AXSHFT(iw) && n[iw].xtal_mode))
+                draft_moving[iw] = 1;
             if (AXPRESSBTN(iw) == 4) {
                 if (AXSHFT(iw) && n[iw].xtal_mode)
                     if (AXCTRL(iw)) return(xtal_shift(iw, 2, -3*n[iw].delta));
@@ -6321,6 +6350,7 @@ EMSCRIPTEN_KEEPALIVE int atomeye_wasm_step(void)
             if (cui_treatevent(iw) && cui_diligence) wasm_dirty = 1;
             break;
         }
+    if (draft_due(iw)) wasm_dirty = 1;
     if (wasm_dirty) {
         wasm_dirty = 0;
         paint_scene(iw);
