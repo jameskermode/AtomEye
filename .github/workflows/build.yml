@@ -205,6 +205,9 @@ jobs:
           set -o pipefail
           meson test -C build --print-errorlogs | tee test.out
           grep -Eq '^Ok: +${{ matrix.tests }}' test.out
+          # (frames through the ssh that stays connected were tried too)
+          grep -E 'frames through ssh.exe|no ASE|NetCDF-4' build/meson-logs/testlog.txt
+          grep -q 'frames through ssh.exe' build/meson-logs/testlog.txt
       - name: Drive the viewer from Python through a pipe
         timeout-minutes: 5
         env:

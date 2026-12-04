@@ -293,8 +293,13 @@ test('help', find_program('tests/help.sh'),
 )
 
 # Configurations fetched by ssh (a stand-in) and curl, and "watch"
+remote_args = [viewer, have_extxyz ? 'extxyz' : 'no-extxyz']
+if host_machine.system() == 'windows'
+  # (the viewer starts "ssh" as a program there, so the stand-in is one)
+  remote_args += executable('fake_ssh', 'tests/fake_ssh.c', install: false)
+endif
 test('remote', find_program('tests/remote.sh'),
-  args: [viewer, have_extxyz ? 'extxyz' : 'no-extxyz'],
+  args: remote_args,
   workdir: meson.current_build_dir(),
   timeout: 300,
 )
