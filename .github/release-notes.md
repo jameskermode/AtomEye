@@ -3,6 +3,47 @@ Shimizu; with their permission it is now distributed under the MIT
 licence. The viewer with its Python module and the notebook widget are
 also on PyPI: `pip install atomeye` and `pip install atomeye-widget`.
 
+New in 3.3:
+
+- **A view drawn where the file is, shown where you are.** For a large
+  file at the far end of a slow line: `atomeye --serve ~/runs` on the
+  computer that has it, and the **as pictures** link in the browser. Only
+  pictures cross the network, the same size whatever the number of
+  atoms: H.264 video while the view moves if that computer has `ffmpeg`
+  (about 12 kB a picture for 54,000 atoms at 800x600, JPEG at 97 kB
+  otherwise), then a still that loses nothing. Mouse, touch, keys, the
+  frame slider and the console work as before. Needs `pip install
+  atomeye` there; not on Windows.
+- **In a text terminal**: `atomeye --tty file.xyz` draws the view in the
+  terminal you are in, an ssh session say, turned with the mouse. Half
+  blocks anywhere (tmux too); the picture itself in kitty, Ghostty,
+  WezTerm and iTerm2. The backtick asks for a command, with Tab to
+  complete it, and answers of several lines are shown over the picture.
+  Not on Windows.
+- **Large configurations turn at the speed of small ones.** While the
+  view of 100,000 atoms or more is dragged, zoomed with the wheel or
+  moved by key, it is drawn from the atoms that can be seen from
+  somewhere, and whole again at rest: a step with a million atoms takes
+  16 ms in place of 175 ms. `draft off` has every picture whole.
+- **Tab completes commands** in the console of the browser application,
+  which the backtick opens and closes.
+- **Fixed**: a cloned window closed with `q` stayed on the screen until
+  the last window was closed (X11); a configuration whose cell is too
+  small for its atoms never finished loading, and now says so.
+- **`stream` and `event`**, the commands under both: the offscreen
+  viewer writes each picture it draws to a pipe and takes mouse and key
+  events as commands.
+- **A trajectory at a web address** is fetched in parts where the server
+  allows it (NetCDF and `.zip`: only the frames looked at), and through
+  ssh a frame at a time on Windows too.
+- **In the browser**: NetCDF trajectories (classic formats) with their
+  frames; anything else ASE reads, converted in the page (Pyodide,
+  fetched when first needed); and an Extended XYZ file from a URL shows
+  as soon as its first frame has arrived.
+- **`uv tool install "atomeye[ase]"`** (or pipx): `atomeye ase:file` now
+  uses the ASE installed with it. In 3.2.0 it used the `python3` of the
+  `PATH`, which usually has none.
+
 New in 3.2:
 
 - **Trajectories step at once.** The frames of an Extended XYZ file that
