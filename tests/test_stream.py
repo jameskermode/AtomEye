@@ -182,7 +182,7 @@ assert lines == [raw, "P Input new window width height\t320 240",
 assert "syntax: event" in out, out
 
 # the names of the commands, for whoever completes one being typed
-printed = run("commands load_c\ncommands\ncommands zzz\n", "g")
+printed = run("commands load_c\ncommands\ncommands zzz\nquit\n", "g")
 listed = [line for line in printed.split("\n") if line.startswith("commands:")]
 assert listed[0].split() == ["commands:", "load_config", "load_config_forward",
                              "load_config_backward", "load_config_first",
