@@ -12,3 +12,4 @@
 Notes export-ignore
 Bugs export-ignore
 *.old export-ignore
+*.gif binary

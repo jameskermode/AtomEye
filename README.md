@@ -21,11 +21,12 @@ runs in a web browser and in marimo and Jupyter notebooks.
 
 Or in the terminal you are in, an ssh session included, with nothing
 installed but [uv](https://docs.astral.sh/uv/): 2,000 atoms of silicon,
-made with ASE and turned with the mouse.
+made with ASE and turned with the mouse (here in kitty, after Tab for a
+view without perspective).
 
     uvx --from ase ase build -x diamond -r 10 Si si.xyz; uvx atomeye --tty si.xyz
 
-![AtomEye showing a block of silicon in the kitty terminal](https://raw.githubusercontent.com/jameskermode/AtomEye/master/doc/tty-kitty.png)
+![AtomEye turning a block of silicon in the kitty terminal](https://raw.githubusercontent.com/jameskermode/AtomEye/master/doc/tty-kitty.gif)
 
 ## Download
 
