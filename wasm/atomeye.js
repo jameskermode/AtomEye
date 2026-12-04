@@ -614,9 +614,9 @@ export async function createViewer(options = {}) {
   let names = null;
   const print = (line) => {
     if (/^program exited \(with status/.test(line)) return;
-    if (/^commands:/.test(line)) {
+    if (/(^|\s)commands:/.test(line)) {
       // (asked for by the "commands" getter, not to be shown)
-      names = line.split(/\s+/).slice(1).filter(Boolean);
+      names = line.replace(/^.*?commands:/, "").split(/\s+/).filter(Boolean);
       return;
     }
     printed.push(line);
@@ -1138,8 +1138,8 @@ export async function createRemoteViewer(options = {}) {
       answered();
       picture(line.split(" ")[1], bytes);
     } else if (kind === "N") answered();
-    else if (kind === "O" && /^commands:/.test(text))
-      remoteNames = text.split(/\s+/).slice(1).filter(Boolean);
+    else if (kind === "O" && /(^|\s)commands:/.test(text))
+      remoteNames = text.replace(/^.*?commands:/, "").split(/\s+/).filter(Boolean);
     else if (kind === "O") {
       const which = /\bframe (\d+) of (\d+)/.exec(text);
       if (which) {

@@ -469,8 +469,8 @@ def run(path, how=None, stdin=None, stdout=None):
         def heard(text):
             """A line the viewer printed"""
             nonlocal burst, burst_at, settled, said, bonds, names
-            if text.startswith("commands:"):
-                names = text.split()[1:]
+            if "commands:" in text:
+                names = text[text.index("commands:"):].split()[1:]
                 return
             if bonds is None and "atom-atom list:" in text:
                 count = re.search(r"atom-atom list: (\d+) entries", text)
