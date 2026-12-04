@@ -66,8 +66,11 @@ void evaluate_coordination (Frame *frame)
         if (p3dp_enabled && i >= p3d_n_atoms(p3dp_cell)) continue;
 #endif
         if (frame->coordination[i] > ATOM_COORDINATION_MAX)
-            pe ("evaluate_shear_strain:\n"
-                "ATOM_COORDINATION_MAX = %d exceeded\n",ATOM_COORDINATION_MAX);
+            pe ("an atom has %d neighbours at bonding distance, more than "
+                "the %d that can be\nshown. Is the cell of this configuration "
+                "right for its atoms? (A cell that is\ntoo small puts them on "
+                "top of each other.)\n",
+                (int)frame->coordination[i], ATOM_COORDINATION_MAX);
         else frame->coordination_hist[frame->coordination[i]]++;
 #ifdef USE_P3D
     }
