@@ -27,10 +27,12 @@ os.makedirs(os.path.join(root, "run"))
 shutil.copy(os.path.join(source, "tests", "si.xyz"), os.path.join(root, "run", "a.xyz"))
 os.makedirs(os.path.join(root, ".hidden"))
 shutil.copy(os.path.join(source, "tests", "si.xyz"), os.path.join(root, ".hidden"))
-# (the application is not looked at here: its files only have to exist)
+# (the application is not looked at here: its files only have to exist,
 app = tempfile.mkdtemp()
+# and to be one that can show views, or the server does not offer them)
 for name in ("index.html", "atomeye.js", "atomeye-core.mjs"):
-    open(os.path.join(app, name), "w").close()
+    with open(os.path.join(app, name), "w") as f:
+        f.write("// createRemoteViewer\n")
 
 server = subprocess.Popen(
     [sys.executable, "-u", "-c", "import atomeye; atomeye.main()", "--serve",
