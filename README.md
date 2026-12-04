@@ -308,7 +308,7 @@ are the viewer's, and a key that needs an argument asks on the last
 line. The backtick (`` ` ``) asks there for a command, as at the viewer's
 prompt (`load_config other.xyz`, `rotate 1 0.2`); Tab completes its
 name or shows the names it could be, as it does in the console of the
-browser application. What the viewer says
+browser application, which the backtick opens and closes there too. What the viewer says
 in answer, the properties of an atom that was right-clicked or a
 distance, is shown over the foot of the picture, all its lines, until
 the next key or click. `q` or Ctrl-C leaves. With 20,000 atoms or fewer

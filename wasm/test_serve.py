@@ -153,6 +153,23 @@ try:
 finally:
     p.terminate(); p.wait()
 
+if os.environ.get("ATOMEYE_BINARY"):
+    # an application from before views could be shown: they are not offered
+    # (it would show its example whatever was asked for)
+    old = tempfile.mkdtemp()
+    for name in os.listdir(app):
+        shutil.copy(os.path.join(app, name), old)
+    with open(os.path.join(old, "atomeye.js"), "w") as f:
+        f.write(open(os.path.join(app, "atomeye.js")).read().replace("createRemoteViewer", "createViewerElsewhere"))
+    real, app = app, old
+    p, text, base = start(root)
+    app = real
+    try:
+        check("views are not offered with an application that cannot show them", "is from before views" in text and "?view=" not in text and "?view=" not in get(base + "/files")[1].decode() and get(base + "/data/si.xyz")[0] == 200)
+    finally:
+        p.terminate(); p.wait()
+    shutil.rmtree(old)
+
 p, text, base = start(root, "--no-token")
 try:
     check("--no-token: a plain address", base == "http://localhost:8765" and get(base + "/data/si.xyz")[0] == 200 and get(base + "/files")[0] == 200)
