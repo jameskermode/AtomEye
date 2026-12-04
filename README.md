@@ -566,17 +566,24 @@ the first two: they run the `ssh` and `curl` programs of the computer.
 
 Of a large configuration nearly all atoms are behind others, yet each
 took its time in every picture: of a million atoms in a cube, about a
-hundredth can be seen. While the view is dragged, a configuration of
-100,000 atoms or more is now drawn from the atoms known to be seen from
-somewhere (those of the pictures so far, and of looks from five other
-sides taken as the drag begins), and whole again when the button is let
-go, and every so often meanwhile. A step of a drag of 1,024,000 atoms
-takes 16 ms in place of 175 ms once it is under way (one core, 800x480;
-about a second at the start of a drag goes on the looks from other
-sides). The wheel and the keys and commands that turn, shift and
-advance the view give drafts too, and the whole picture a third of a
-second after the last of them. A draft can lack atoms that the turn has
-just uncovered; `draft off` has every picture whole.
+hundredth can be seen. While the view of 20,000 atoms or more is moved
+(dragged, zoomed with the wheel, turned or shifted by key or command) it
+is drawn from the atoms known to be seen from somewhere: those of the
+whole pictures so far, and of looks from five other sides, which the
+viewer takes when it has nothing else to do. The whole picture is drawn
+again when the button is let go, or a third of a second after the view
+has come to rest. A draft can lack atoms that the turn has just
+uncovered; `draft off` has every picture whole.
+
+`tools/bench_frames.py` measures the pictures a second of a dragged
+view in an X11 window and in a terminal. On 32 cores, with 95% of the
+pictures coming within the time in brackets:
+
+| atoms | X11 window | `--tty=blocks` | `--tty=kitty` |
+| --- | --- | --- | --- |
+| 54,000 | 70 (16 ms) | 65 (20 ms) | 47 (31 ms) |
+| 432,000 | 59 (18 ms) | 49 (21 ms) | 66 (26 ms) |
+| 1,024,000 | 47 (23 ms) | 49 (26 ms) | 65 (21 ms) |
 
 ### The picture as a stream: `stream` and `event`
 

@@ -228,4 +228,15 @@ assert kinds(woff) == "F" * 7, kinds(woff)
 assert kinds(won) == "F" * 8, kinds(won)
 assert won[-1][1] == woff[-1][1], "at rest, the picture is the whole one"
 
+# While there is nothing to do, the viewer looks from the other sides
+# (for the drafts of the drag that may come). An atom picked after that
+# is the one under the pointer in the picture on show, as without drafts.
+click = ("event mouse 1 160 120 1 1 0 1000\nevent mouse 2 160 120 1 0 0 1050\n"
+         "event mouse 1 160 120 1 1 0 1100\nevent mouse 2 160 120 1 0 0 1150\n")
+picked = []
+for name, first in (("pon", ""), ("poff", "draft off\n")):
+    said = run("resize 320 240\n" + first + "pause 2.5\n" + click + "quit\n", name)
+    picked.append([line for line in said.split("\n") if " atom (0-" in line])
+assert picked[0] and picked[0] == picked[1], picked
+
 print("stream test passed")

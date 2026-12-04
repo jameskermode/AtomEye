@@ -134,8 +134,8 @@ static void stream_picture (int iw, int format, int quality)
         rewind (scratch);
         size = (format == STREAM_JPG) ?
             AX_write_pixmap_as_jpg (iw, quality, FALSE, scratch) :
-            /* 1: fast, and these pictures are flat enough for it */
-            AX_write_pixmap_as_png (iw, 1, scratch);
+            /* (3: a third of the time of a picture file, a sixth larger) */
+            AX_write_pixmap_as_png (iw, 3, scratch);
         rewind (scratch);
         fprintf (fp, "F %s %d %d %ld\n",
                  (format == STREAM_JPG) ? "jpg" : "png", width, height, size);

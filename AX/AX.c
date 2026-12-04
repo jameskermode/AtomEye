@@ -857,6 +857,19 @@ int AX_write_pixmap_as_png (int iw, int compression_level, FILE *fp)
     }
 
     png_init_io(png_ptr, fp);
+    /* A level that was asked for (a picture file is written with the */
+    /* library's own, as it always was: the level given for it was not */
+    /* passed on). With a low one, for pictures that are sent as they  */
+    /* are drawn, also one way of predicting a row in place of trying  */
+    /* five for each. 1600x1180 of 54,000 atoms: 535 ms and 918 kB as  */
+    /* a file is written, 165 ms and 1063 kB at level 3, 95 ms and     */
+    /* 1369 kB at level 1.                                             */
+    if (compression_level >= 0)
+    {
+        png_set_compression_level (png_ptr, compression_level);
+        if (compression_level <= 3)
+            png_set_filter (png_ptr, PNG_FILTER_TYPE_BASE, PNG_FILTER_SUB);
+    }
 
     AX_C( {
         png_set_IHDR (png_ptr, info_ptr,

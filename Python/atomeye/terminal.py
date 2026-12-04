@@ -37,6 +37,7 @@ import signal
 import struct
 import sys
 import time
+import zlib
 
 from . import viewport
 
@@ -63,6 +64,10 @@ SHIFT, CONTROL, ALT = 1, 2, 4
 # then in sight, which is what the drafts of a drag are drawn from).
 STARTUP = ("change_atom_r_ratio -2", "toggle_bond_mode")
 STARTUP_UP_TO = 20000
+# a picture shown as itself (kitty, iTerm2) is at most this wide while the
+# view moves, and of the terminal's own pixels once it has rested
+MOVING_WIDTH = 800
+RESTED = 0.4
 
 
 def as_typed(events):
@@ -138,38 +143,86 @@ def _code(r, g, b, depth):
 FINE = 4
 
 
+# What is written for a cell in 24-bit colour, with every number three
+# digits long: the colour of the upper half, of the lower, the block.
+_CELL = b"\x1b[38;2;000;000;000m\x1b[48;2;000;000;000m\xe2\x96\x80"
+_DIGITS = (7, 11, 15, 26, 30, 34)     # where the six numbers begin
+
+
 def blocks(raw, columns, rows, depth=24, before=None, fine=FINE):
-    """The text that draws a raw picture (R, G, B a pixel) of
-    fine * columns x 2 * fine * rows pixels as half blocks, each the mean
-    of the pixels it covers, and those means, to pass as "before" with
-    the next picture: rows that are the same are left as they are on the
-    screen."""
+    """What draws a raw picture (R, G, B a pixel) of fine * columns x
+    2 * fine * rows pixels as half blocks, each the mean of the pixels
+    it covers (bytes, to be written as they are), and those means, to
+    pass as "before" with the next picture: rows that are the same are
+    left as they are on the screen."""
     import numpy
     pixels = numpy.frombuffer(raw, numpy.uint8, 6 * fine * fine * columns * rows)
-    cells = (pixels.reshape(rows, 2, fine, columns, fine, 3)
-             .sum(axis=(2, 4), dtype=numpy.uint32) // (fine * fine)).astype(numpy.uint8)
+    # (the means as sums of slices: numpy's own sum over the two short
+    # axes took seven times as long, 19 ms for 200x60 cells)
+    wide = pixels.reshape(2 * fine * rows, columns, 3 * fine).astype(numpy.uint16)
+    across = wide[:, :, 0:3].copy()
+    for k in range(1, fine):
+        across += wide[:, :, 3 * k:3 * k + 3]
+    across = across.reshape(2 * rows, fine, columns, 3)
+    down = across[:, 0].copy()
+    for k in range(1, fine):
+        down += across[:, k]
+    cells = (down // (fine * fine)).astype(numpy.uint8).reshape(rows, 2, columns, 3)
     if before is not None and before.shape == cells.shape:
-        changed = (cells != before).any(axis=(1, 2, 3)).nonzero()[0].tolist()
+        changed = (cells != before).any(axis=(1, 2, 3)).nonzero()[0]
     else:
-        changed = range(rows)
+        changed = numpy.arange(rows)
+    if not len(changed):
+        return b"", cells
+    if depth != 24:
+        return _blocks_one_by_one(cells, changed.tolist(), columns, depth), cells
+    # All the cells of the rows that changed at once: the text of each
+    # with its numbers put in, and of that only what is needed kept: a
+    # colour that is not the last cell's, and no noughts before a number.
+    # (Cell by cell in Python this took 30 ms for 200x60, as long as the
+    # picture took to draw.)
+    now = cells[changed]                               # (n, 2, columns, 3)
+    colour = now.transpose(0, 2, 1, 3).reshape(len(changed), columns, 6)
+    text = numpy.empty((len(changed), columns, len(_CELL)), numpy.uint8)
+    text[:] = numpy.frombuffer(_CELL, numpy.uint8)
+    keep = numpy.ones(text.shape, bool)
+    for k, at in enumerate(_DIGITS):
+        value = colour[:, :, k]
+        text[:, :, at] = value // 100 + 48
+        text[:, :, at + 1] = value // 10 % 10 + 48
+        text[:, :, at + 2] = value % 10 + 48
+        keep[:, :, at] = value >= 100
+        keep[:, :, at + 1] = value >= 10
+    same = numpy.zeros((len(changed), columns, 2), bool)
+    same[:, 1:, 0] = (colour[:, 1:, :3] == colour[:, :-1, :3]).all(axis=2)
+    same[:, 1:, 1] = (colour[:, 1:, 3:] == colour[:, :-1, 3:]).all(axis=2)
+    keep[:, :, :19] &= ~same[:, :, :1]
+    keep[:, :, 19:38] &= ~same[:, :, 1:]
+    out = []
+    for n, row in enumerate(changed.tolist()):
+        out.append(b"\x1b[%d;1H" % (row + 1))
+        out.append(text[n][keep[n]].tobytes())
+        out.append(b"\x1b[0m")
+    return b"".join(out), cells
+
+
+def _blocks_one_by_one(cells, changed, columns, depth):
+    """The same for the 256 colours of xterm, a cell at a time."""
     text = []
     for row in changed:
         upper, lower = cells[row].tolist()
         out, ink, paper = ["%s[%d;1H" % (ESC, row + 1)], None, None
         for column in range(columns):
             top, bottom = upper[column], lower[column]
-            # (only the colour that is not the last cell's is said)
-            if top != ink and bottom != paper:
-                out.append("%s[38;%s;48;%sm" % (ESC, _code(*top, depth), _code(*bottom, depth)))
-            elif top != ink:
+            if top != ink:
                 out.append("%s[38;%sm" % (ESC, _code(*top, depth)))
-            elif bottom != paper:
+            if bottom != paper:
                 out.append("%s[48;%sm" % (ESC, _code(*bottom, depth)))
             ink, paper = top, bottom
             out.append("\u2580")
         out.append("%s[0m" % ESC)
         text.append("".join(out))
-    return "".join(text), cells
+    return "".join(text).encode("utf-8")
 
 
 def panel(lines, columns, rows):
@@ -180,28 +233,30 @@ def panel(lines, columns, rows):
         line = line.replace("\t", " ")[:columns - 2]
         out.append("%s[%d;1H%s[0;38;5;255;48;5;236m %s%s[0m" % (
             ESC, rows - len(lines) + 1 + i, ESC, line.ljust(columns - 1), ESC))
-    return "".join(out)
+    return "".join(out).encode("utf-8")
 
 
-def kitty(png, columns, rows):
-    """The text that shows a PNG over columns x rows cells by the kitty
-    graphics protocol, in place of the one shown before."""
-    data = base64.b64encode(png).decode()
-    pieces = [data[i:i + 4096] for i in range(0, len(data), 4096)] or [""]
-    out = ["%s[H" % ESC]
-    for i, piece in enumerate(pieces):
+def kitty(raw, width, height, columns, rows):
+    """What shows a raw picture (R, G, B a pixel) over columns x rows
+    cells by the kitty graphics protocol, in place of the one shown
+    before. The pixels are sent deflated, quickly: making a PNG of them
+    took five times as long as drawing them."""
+    data = base64.b64encode(zlib.compress(raw, 1))
+    out = [b"\x1b[H"]
+    for at in range(0, max(1, len(data)), 4096):
         # (z: under what is written over it, the background of that too)
-        control = ("a=T,f=100,i=1,p=1,q=2,C=1,z=-1073741825,c=%d,r=%d," % (columns, rows)
-                   if i == 0 else "")
-        out.append("%s_G%sm=%d;%s%s\\" % (ESC, control, i < len(pieces) - 1, piece, ESC))
-    return "".join(out)
+        control = (b"a=T,f=24,o=z,s=%d,v=%d,i=1,p=1,q=2,C=1,z=-1073741825,c=%d,r=%d,"
+                   % (width, height, columns, rows) if at == 0 else b"")
+        out.append(b"\x1b_G%sm=%d;%s\x1b\\" % (control, at + 4096 < len(data),
+                                                 data[at:at + 4096]))
+    return b"".join(out)
 
 
 def iterm(picture, columns, rows):
-    """The text that shows a PNG or JPEG over columns x rows cells as an
-    iTerm2 inline image."""
-    return "%s[H%s]1337;File=inline=1;size=%d;width=%d;height=%d;preserveAspectRatio=0:%s\a" % (
-        ESC, ESC, len(picture), columns, rows, base64.b64encode(picture).decode())
+    """What shows a PNG or JPEG over columns x rows cells as an iTerm2
+    inline image."""
+    return b"\x1b[H\x1b]1337;File=inline=1;size=%d;width=%d;height=%d;preserveAspectRatio=0:%s\a" % (
+        len(picture), columns, rows, base64.b64encode(picture))
 
 
 def parse(data):
@@ -373,22 +428,32 @@ def run(path, how=None, stdin=None, stdout=None):
     status, said = "", ""
     try:
         def layout():
-            """columns and rows of the picture, and its size in pixels"""
+            """columns and rows of the picture, its size in pixels, and
+            the size it is drawn at while the view moves: a picture of
+            the terminal's own pixels takes four times as long to draw
+            and to send as one of half as many each way, which the
+            terminal spreads over the same cells"""
             columns, rows, x, y = terminal.size()
             rows = max(2, rows - 1)   # (the last line says things)
             if how == "blocks":
-                return columns, rows, FINE * columns, 2 * FINE * rows
+                size = (FINE * columns, 2 * FINE * rows)
+                return columns, rows, size, size
             if x and y:
                 width, height = x, y * rows // (rows + 1)
             else:
                 width, height = 10 * columns, 20 * rows
             scale = min(1.0, 1600.0 / width, 1200.0 / height)
-            return columns, rows, int(width * scale) & ~1, int(height * scale) & ~1
+            whole = (int(width * scale) & ~1, int(height * scale) & ~1)
+            scale = min(1.0, MOVING_WIDTH / whole[0])
+            return columns, rows, whole, (int(whole[0] * scale) & ~1,
+                                          int(whole[1] * scale) & ~1)
 
-        columns, rows, width, height = layout()
+        columns, rows, whole, moving = layout()
+        width, height = whole
+        touched = time.monotonic()
         session = viewport.Session(
             name, width, height,
-            format={"blocks": "raw", "kitty": "png", "iterm": "jpg=85"}[how])
+            format={"blocks": "raw", "kitty": "raw", "iterm": "jpg=85"}[how])
         # (the names of the commands, for Tab at the command prompt)
         session.send("commands")
         bonds, names = None, []
@@ -445,6 +510,8 @@ def run(path, how=None, stdin=None, stdout=None):
         # What the viewer says in one go (the lines of an answer come
         # together), and whether it is on show over the picture
         burst, burst_at, over, picture, loaded = [], 0.0, [], None, False
+        frame_log = (open(os.environ["ATOMEYE_TTY_LOG"], "a")
+                     if os.environ.get("ATOMEYE_TTY_LOG") else None)
         move, awaiting = None, 0.0
         settled = True
 
@@ -456,10 +523,14 @@ def run(path, how=None, stdin=None, stdout=None):
             if how == "blocks":
                 text, shown = blocks(picture, columns, rows, depth, shown)
             elif how == "kitty":
-                text = kitty(picture, columns, rows)
+                text = kitty(picture, width, height, columns, rows)
             else:
                 text = iterm(picture, columns, rows)
             terminal.write(text + panel(over, columns, rows))
+            if frame_log:
+                # (for tools/bench_frames.py: when, and how much was written)
+                frame_log.write("%.6f %d\n" % (time.monotonic(), len(text)))
+                frame_log.flush()
             if over:
                 shown = None    # (those rows are not the picture's now)
             if how != "blocks":
@@ -518,7 +589,8 @@ def run(path, how=None, stdin=None, stdout=None):
         while running:
             if resized[0]:
                 resized[0] = False
-                columns, rows, width, height = layout()
+                columns, rows, whole, moving = layout()
+                width, height = whole
                 shown = last_line = picture = None
                 over = []
                 terminal.write("%s[2J" % ESC)
@@ -531,6 +603,17 @@ def run(path, how=None, stdin=None, stdout=None):
             if held == b"\x1b" and time.monotonic() - pending_escape > 0.05:
                 events, held = [("key", "Escape", 0)], b""
             lines = []
+            if events:
+                touched = time.monotonic()
+                if (width, height) != moving:
+                    # the view is about to move: the smaller picture
+                    width, height = moving
+                    lines.append("resize %d %d" % moving)
+            elif ((width, height) != whole and not move and not awaiting
+                  and time.monotonic() - touched > RESTED):
+                # it has rested: the terminal's own pixels
+                width, height = whole
+                session.send("resize %d %d" % whole)
             if over and any(e[0] == "key" or (e[0] == "mouse" and e[1] == 1) for e in events):
                 # read: the picture has its foot back
                 over, burst = [], []

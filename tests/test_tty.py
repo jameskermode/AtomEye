@@ -51,17 +51,32 @@ picture = bytearray(3 * (2 * fine) * (4 * fine))        # 2 columns, 2 rows
 for j in range(fine):                                   # the first cell's top: red
     for i in range(fine):
         picture[3 * (j * 2 * fine + i)] = 200
+BLOCK = "\u2580".encode()
 text, cells = terminal.blocks(bytes(picture), 2, 2)
-# (of a colour that is the last cell's, nothing is said again)
-assert text.startswith("\x1b[1;1H\x1b[38;2;200;0;0;48;2;0;0;0m\u2580\x1b[38;2;0;0;0m\u2580\x1b[0m"), repr(text)
-assert text.count("\u2580") == 4
+# (of a colour that is the last cell's, nothing is said again, and no
+# noughts before a number)
+assert text.startswith(b"\x1b[1;1H\x1b[38;2;200;0;0m\x1b[48;2;0;0;0m" + BLOCK
+                       + b"\x1b[38;2;0;0;0m" + BLOCK + b"\x1b[0m\x1b[2;1H"), text
+assert text.count(BLOCK) == 4
 again, _ = terminal.blocks(bytes(picture), 2, 2, before=cells)
-assert again == ""
+assert again == b""
 picture[-1] = 160                                        # one pixel of the last cell
 changed, _ = terminal.blocks(bytes(picture), 2, 2, before=cells)
-assert changed.startswith("\x1b[2;1H") and "\x1b[48;2;0;0;%dm" % (160 // fine ** 2) in changed
-assert changed.count("\u2580") == 2
-assert "48;5;" in terminal.blocks(bytes(picture), 2, 2, depth=8)[0]
+assert changed.startswith(b"\x1b[2;1H") and b"\x1b[48;2;0;0;%dm" % (160 // fine ** 2) in changed
+assert changed.count(BLOCK) == 2
+few = terminal.blocks(bytes(picture), 2, 2, depth=8)[0]
+assert b"48;5;" in few and few.count(BLOCK) == 4
+# the same picture cell by cell and all at once
+import random
+random.seed(1)
+noise = bytes(random.choice((0, 7, 99, 100, 255)) for _ in range(3 * (5 * fine) * (2 * 3 * fine)))
+fast = terminal.blocks(noise, 5, 3)[0].decode()
+for row in range(3):
+    for column in range(5):
+        for half in (0, 1):
+            mean = [sum(noise[3 * ((fine * (2 * row + half) + j) * 5 * fine + fine * column + i) + c]
+                        for j in range(fine) for i in range(fine)) // fine ** 2 for c in range(3)]
+            assert ("%d;2;%d;%d;%d" % ((38, 48)[half], *mean)) in fast, (row, column, half, mean)
 
 # -- a command completed
 names = ["load_config", "load_config_first", "load_script", "rotate", "resize"]
@@ -110,11 +125,10 @@ def session(how, columns=60, rows=20):
     return pid, fd, until
 
 
-BLOCK = "▀".encode()
 for how in (None, "kitty", "iterm"):
     pid, fd, until = session(how)
     name = how or "blocks"
-    picture = {"blocks": BLOCK, "kitty": rb"\x1b_Ga=T,f=100", "iterm": rb"\]1337;File=inline=1"}[name]
+    picture = {"blocks": BLOCK, "kitty": rb"\x1b_Ga=T,f=24", "iterm": rb"\]1337;File=inline=1"}[name]
     first = until(picture)
     assert b"\x1b[?1049h" in first and b"\x1b[?1006h" in first, name
     if name == "blocks":
@@ -122,8 +136,15 @@ for how in (None, "kitty", "iterm"):
         assert first.count(BLOCK) % (60 * 19) == 0 or first.count(BLOCK) >= 60 * 19, first.count(BLOCK)
         assert len(set(re.findall(rb"\x1b\[38;2;[0-9;]*m", first))) > 20
     elif name == "kitty":
-        data = re.search(rb"\x1b_Ga=T,f=100,[^;]*c=60,r=19,m=([01]);([A-Za-z0-9+/=]*)\x1b\\", first)
-        assert data and base64.b64decode(data.group(2))[:4] == b"\x89PNG", first[:200]
+        # raw pixels, deflated, in pieces: of the size it says
+        head = re.search(rb"\x1b_Ga=T,f=24,o=z,s=(\d+),v=(\d+),[^;]*c=60,r=19,m=[01];", first)
+        assert head, first[:200]
+        rest = first[head.start():]
+        last = re.search(rb"m=0;[A-Za-z0-9+/=]*\x1b\\", rest)
+        pieces = re.findall(rb"\x1b_G[^;]*;([A-Za-z0-9+/=]*)\x1b\\", rest[:last.end()])
+        import zlib
+        pixels = zlib.decompress(base64.b64decode(b"".join(pieces)))
+        assert len(pixels) == 3 * int(head.group(1)) * int(head.group(2)), len(pixels)
     else:
         data = re.search(rb"File=inline=1;size=(\d+);width=60;height=19;[^:]*:([A-Za-z0-9+/=]*)\x07", first)
         assert data and len(base64.b64decode(data.group(2))) == int(data.group(1))
