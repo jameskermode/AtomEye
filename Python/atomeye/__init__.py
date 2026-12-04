@@ -1143,6 +1143,19 @@ def _serve(arguments):
     raise FileNotFoundError('atomeye-serve is not in this installation')
 
 
+def _own_python(env):
+    """Have the viewer convert "ase:file" with this Python if it has ASE.
+
+    The viewer runs ``python3`` from the PATH otherwise, which is not the
+    one ASE was installed into with ``uv tool install "atomeye[ase]"`` or
+    ``pipx install``: that one is not on the PATH. A Python named already
+    is left, and so is the PATH's when this one has no ASE.
+    """
+    import importlib.util
+    if not env.get('ATOMEYE_PYTHON') and importlib.util.find_spec('ase'):
+        env['ATOMEYE_PYTHON'] = sys.executable
+
+
 def main():
     """Run the standalone viewer: the ``atomeye`` command installed with pip.
 
@@ -1158,6 +1171,7 @@ def main():
         from . import terminal
         sys.exit(terminal.main(sys.argv[1:]))
     binary = find_binary()
+    _own_python(os.environ)
     if os.name == 'nt':
         # Windows has no exec: os.execv would start the viewer and return
         # to the prompt at once, leaving both reading the same terminal

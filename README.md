@@ -35,6 +35,10 @@ your own to put it in, install it as a tool with
     uv tool install atomeye
     atomeye config.xyz
 
+With `uv tool install "atomeye[ase]"` the command also opens whatever
+[ASE](https://wiki.fysik.dtu.dk/ase/) reads (`atomeye ase:OUTCAR`, see
+below), using the ASE installed alongside it.
+
 Or try them without installing anything:
 
     uv run --with atomeye atomeye config.xyz
@@ -439,8 +443,9 @@ again as Extended XYZ while you look:
     load_config ase:vasprun.xml:20
 
 The viewer runs Python (`python3`, or the one named by the environment
-variable `ATOMEYE_PYTHON`; from the `atomeye` Python package, the Python
-you are in), which reads the file a frame at a time and adds each to a
+variable `ATOMEYE_PYTHON`; from the `atomeye` Python package, and from
+the `atomeye` command when the environment it was installed into has
+ASE, the Python of that environment), which reads the file a frame at a time and adds each to a
 temporary Extended XYZ file. The first frame is on show as soon as it
 has been written, and the others can be stepped to as they arrive;
 asking for one that has not been reached yet (`:last`, say) waits for
