@@ -231,9 +231,14 @@ picture of the view.
   Chrome or Edge (Android, desktop) choose "Install app". It then starts
   like any other application, full screen, and works offline.
 - *Open a file* from the device with **Open**, or by dropping it on the
-  page: Extended XYZ, CFG or PDB, gzipped or not. Several files chosen
-  together are shown as a sequence, a frame each. Installed on Android,
-  AtomEye is also offered when a file is shared from another application.
+  page: Extended XYZ, CFG, PDB or a NetCDF trajectory (the classic
+  formats), gzipped or not. Several files chosen together are shown as a
+  sequence, a frame each. Installed on Android, AtomEye is also offered
+  when a file is shared from another application.
+- *Other formats* (VASP, CIF, LAMMPS, an ASE `.traj`, ...) are read with
+  ASE, which runs in the browser too. Python and ASE are fetched from the
+  network the first time that is needed (a few tens of megabytes, which
+  the browser keeps); the file itself stays on the device.
 - *Frames:* a slider and **Play** appear when there is more than one.
 - The view is drawn at the full resolution of the screen, and at a lower
   one if that proves too slow for a large configuration.
@@ -242,7 +247,10 @@ picture of the view.
   Such a link can be shared; whoever follows it sees the same
   configuration. The server holding the file has to allow other sites to
   read it (CORS): files on GitHub and in gists work, and the address of a
-  file's page on GitHub is understood.
+  file's page on GitHub is understood. A long Extended XYZ trajectory
+  shows as soon as its first frame has come (or the frame of the link),
+  and the others can be stepped to as they arrive: the count beside the
+  slider ends in `+` meanwhile.
 
 #### Files on a computer you reach with ssh: `atomeye-serve`
 

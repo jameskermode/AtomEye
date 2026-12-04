@@ -343,6 +343,53 @@ export function countFrames(xyz) {
   return frames;
 }
 
+// The same count for a file that arrives a piece at a time, as bytes:
+// push(bytes) takes the next piece and returns how many whole frames
+// there are so far; end() counts a last frame whose last line has no
+// end, once all of the file has come.
+export function frameCounter() {
+  let frames = 0;
+  let need = 0;      // lines still to come of the frame begun; -1: no more frames
+  let line = [];     // the bytes so far of a line that says how many atoms
+  let open = false;  // is there a line begun and not ended?
+  return {
+    get frames() { return frames; },
+    push(bytes) {
+      let i = 0;
+      while (i < bytes.length && need >= 0) {
+        if (need === 0) {
+          const c = bytes[i++];
+          if (c !== 10) {
+            if (line.length < 32) line.push(c);
+            continue;
+          }
+          const text = String.fromCharCode(...line).trim();
+          line = [];
+          if (text) need = /^\d+$/.test(text) ? parseInt(text, 10) + 1 : -1;
+        } else {
+          const end = bytes.indexOf(10, i);
+          if (end < 0) {
+            open = true;
+            break;
+          }
+          i = end + 1;
+          open = false;
+          if (--need === 0) frames++;
+        }
+      }
+      return frames;
+    },
+    end() {
+      if (need === 1 && open) {
+        need = 0;
+        open = false;
+        frames++;
+      }
+      return frames;
+    },
+  };
+}
+
 // What a new viewer does first, as a script of AtomEye commands (as the
 // desktop viewer runs ~/.A): atoms at a third of their usual size and
 // bonds drawn, so that the structure can be seen straight away rather
@@ -429,9 +476,11 @@ export async function createViewer(options = {}) {
       restarting = boot().then(() => {
         restarting = null;
         if (good && !destroyed) {
-          const { data, frame, name } = good;
+          const { data, frame, name, more } = good;
           try {
-            begin(target(writeConfig(data, name), frame), frame);
+            const path = writeConfig(data, name);
+            for (const bytes of more || []) appendConfig(bytes);
+            begin(target(path, frame), frame);
           } catch (err) {
             good = null;
           }
@@ -440,8 +489,9 @@ export async function createViewer(options = {}) {
     return message;
   }
 
-  const hasFrames = (path) => /\.(ext)?xyz$/i.test(path);
-  // what to ask the viewer for: a frame of an Extended XYZ file
+  const hasFrames = (path) => /\.((ext)?xyz|nc)$/i.test(path);
+  // what to ask the viewer for: a frame of an Extended XYZ file or of
+  // a NetCDF trajectory
   const target = (path, frame) => hasFrames(path) ? `${path}:${frame}` : path;
 
   // Start the program with its first configuration.
@@ -496,6 +546,13 @@ export async function createViewer(options = {}) {
     }
     current = path;
     return path;
+  }
+
+  // More of the file that was written last, at its end.
+  function appendConfig(bytes) {
+    const file = core.FS.open(current, "a");
+    core.FS.write(file, bytes, 0, bytes.length);
+    core.FS.close(file);
   }
 
   // Copy the framebuffer to the canvas if it has changed.
@@ -559,6 +616,28 @@ export async function createViewer(options = {}) {
       }
       if (!message) good = { data, frame, name };
       return message;
+    },
+
+    // More of the file passed to load(), which is still arriving: bytes
+    // to go at its end. What is shown stays; frames that are whole now
+    // can be asked for with frame().
+    append(bytes) {
+      if (restarting) return BUSY;
+      if (!current) return "nothing is loaded";
+      try {
+        appendConfig(bytes);
+      } catch (e) {
+        return String((e && e.message) || e);
+      }
+      if (good) (good.more = good.more || []).push(bytes);
+      return "";
+    },
+
+    // How many frames the viewer has found in the file it read last (a
+    // trajectory: Extended XYZ or NetCDF), as it was then; 0 for a file
+    // of another kind.
+    get frames() {
+      return started && current && hasFrames(current) ? core._atomeye_wasm_frames() : 0;
     },
 
     // Show another frame of the text passed to load().
