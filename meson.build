@@ -355,7 +355,8 @@ endif
 if get_option('python').enabled() and not get_option('python_extension')
   # The package with the viewer program in it and no compiled module: its
   # wheel does not depend on the version of Python (py3-none-<platform>).
-  py.install_sources('Python/atomeye/__init__.py', subdir: 'atomeye')
+  py.install_sources('Python/atomeye/__init__.py', 'Python/atomeye/viewport.py',
+    subdir: 'atomeye')
 endif
 
 if get_option('python').enabled() and get_option('python_extension')
@@ -387,7 +388,8 @@ if get_option('python').enabled() and get_option('python_extension')
     install: true,
     install_tag: 'python-runtime',
   )
-  py.install_sources('Python/atomeye/__init__.py', subdir: 'atomeye')
+  py.install_sources('Python/atomeye/__init__.py', 'Python/atomeye/viewport.py',
+    subdir: 'atomeye')
 
   test('ase', py,
     args: [files('tests/test_ase.py')],
@@ -397,9 +399,32 @@ if get_option('python').enabled() and get_option('python_extension')
   )
 endif
 
+# "atomeye --serve" is tools/atomeye-serve, which stays one file that can
+# be copied to a machine and run there by itself: the package has a copy.
+if get_option('python').enabled()
+  import('fs').copyfile('tools/atomeye-serve', '_serve.py',
+    install: true,
+    install_dir: py.get_install_dir() / 'atomeye',
+    install_tag: 'python-runtime',
+  )
+endif
+
 # The viewer as a separate process, driven from Python through a pipe; this
 # needs only the standalone binary, not the extension module.
 if get_option('python').enabled() and have_extxyz
+  # views drawn by the viewer here and sent as pictures, through
+  # tools/atomeye-serve (not on Windows, which has no named pipes)
+  if host_machine.system() != 'windows'
+    test('viewport', py,
+      args: [files('tests/test_viewport.py'), meson.current_source_dir()],
+      env: {
+        'PYTHONPATH': meson.current_source_dir() / 'Python',
+        'ATOMEYE_BINARY': viewer.full_path(),
+      },
+      depends: viewer,
+      timeout: 300,
+    )
+  endif
   test('process', py,
     args: [files('tests/test_process.py')],
     env: {

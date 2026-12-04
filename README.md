@@ -269,6 +269,17 @@ goes back to it), and `…/?url=data/run1/traj.xyz` opens one. The address
 contains a random word, so that other users of that computer cannot read
 the files by guessing it.
 
+With the Python package installed there (`pip install atomeye`), the
+same server is `atomeye --serve ~/runs`, and it can also draw a
+configuration itself and send the picture instead of the file: what to
+use when the file is large and the line is slow, since a picture costs
+the same whatever the number of atoms. A view is asked for with
+`POST …/view` (`{"file": "run1/traj.xyz", "width": 800, "height": 600}`),
+read as a stream of pictures from `GET …/view/<id>` and driven by
+commands sent to `POST …/view/<id>`; `atomeye.viewport.Client` does this
+from Python. Pictures are JPEG while the view moves and a PNG that loses
+nothing once it has been still for a third of a second. Not on Windows.
+
 iPadOS stops a tunnel soon after its ssh application goes to the
 background, so run the ssh command on a computer that is always on and
 reachable from the tablet instead, and publish the port from there; with

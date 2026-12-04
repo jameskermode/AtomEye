@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Views drawn by a viewer here and sent as pictures: atomeye.viewport
+through "atomeye --serve" (tools/atomeye-serve).
+
+    test_viewport.py <source directory>
+
+with the package on PYTHONPATH and the viewer named by ATOMEYE_BINARY.
+"""
+import http.client
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+
+from atomeye import viewport
+
+source = os.path.abspath(sys.argv[1])
+assert viewport.available() is None, viewport.available()
+
+root = tempfile.mkdtemp()
+shutil.copy(os.path.join(source, "tests", "si.xyz"), root)
+os.makedirs(os.path.join(root, "run"))
+shutil.copy(os.path.join(source, "tests", "si.xyz"), os.path.join(root, "run", "a.xyz"))
+os.makedirs(os.path.join(root, ".hidden"))
+shutil.copy(os.path.join(source, "tests", "si.xyz"), os.path.join(root, ".hidden"))
+# (the application is not looked at here: its files only have to exist)
+app = tempfile.mkdtemp()
+for name in ("index.html", "atomeye.js", "atomeye-core.mjs"):
+    open(os.path.join(app, name), "w").close()
+
+server = subprocess.Popen(
+    [sys.executable, "-u", "-c", "import atomeye; atomeye.main()", "--serve",
+     root, "--app", app, "--port", "8811", "--quiet"],
+    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+said = ""
+for line in server.stdout:
+    said += line
+    if line.startswith("Ctrl-C"):
+        break
+base = re.search(r"(http://localhost:\d+\S*)/files", said)
+assert base, said
+base = base.group(1)
+url = urllib.parse.urlsplit(base)
+
+
+def ask(method, path, body=None):
+    connection = http.client.HTTPConnection(url.netloc, timeout=30)
+    connection.request(method, url.path + path, body)
+    response = connection.getresponse()
+    out = response.status, response.read()
+    connection.close()
+    return out
+
+
+def until(view, wanted, most=200):
+    """The records up to the first whose line starts with wanted"""
+    got = []
+    for line, body in view.records():
+        got.append((line, body))
+        if line.startswith(wanted):
+            return got
+        assert len(got) < most and not line.startswith("X"), [g[0] for g in got]
+    raise AssertionError([g[0] for g in got])
+
+
+try:
+    # a view opens with what the viewer printed and its first picture
+    view = viewport.Client(base, "data/si.xyz", 320, 240)
+    got = until(view, "F ")
+    assert any(line.startswith("O ") and "coordination" in line.lower()
+               for line, _ in got), got
+    first = got[-1]
+    assert first[0].startswith("F jpg 320 240 ") and first[1][:3] == b"\xff\xd8\xff"
+
+    # once it has been still for a while, a picture that loses nothing
+    still = until(view, "F png")[-1]
+    assert still[1][:4] == b"\x89PNG"
+
+    # a drag: nothing for the press, a picture for the move
+    view.send("event mouse 1 100 100 1 1 0", "event mouse 0 140 110 1 1 0",
+              "event mouse 2 140 110 1 0 0")
+    got = until(view, "F png")
+    lines = [line.split()[0] + " " + (line.split()[1] if " " in line else "")
+             for line, _ in got if not line.startswith("O")]
+    assert lines == ["N ", "F jpg", "N ", "F png"], lines
+    assert got[1][1] != first[1] and got[-1][1] != still[1]
+
+    # a key that needs an argument asks, and takes the answer
+    view.send("event key s 2")
+    question = until(view, "P ")[-1][0]
+    assert question == "P Input new window width height\t320 240", question
+    view.send("answer 200 150")
+    assert until(view, "F jpg")[-1][0].startswith("F jpg 200 150 ")
+
+    # what is typed as a command is printed back
+    view.send("nonsense")
+    assert until(view, "O unknown command")
+
+    # ended from here: the stream says so and the view is gone
+    assert ask("DELETE", "/view/" + view.name)[0] == 204
+    assert until(view, "X")[-1][0].startswith("X")
+    assert ask("POST", "/view/" + view.name, b"resize 100 100")[0] == 404
+    view.close()
+
+    # a file in a directory, named without "data/"; the format asked for
+    view = viewport.Client(base, "run/a.xyz", 160, 120, format="png")
+    assert until(view, "F ")[-1][0].startswith("F png 160 120 ")
+    # the viewer told to quit: the stream ends
+    view.send("quit")
+    assert until(view, "X")[-1][0] == "X the viewer has ended"
+    view.close()
+
+    # only files below the directory, and none that are hidden
+    for bad in ("../si.xyz", ".hidden/si.xyz", "nothere.xyz", "run", "/etc/passwd"):
+        status, _ = ask("POST", "/view", ('{"file": "%s"}' % bad).encode())
+        assert status == 404, (bad, status)
+    assert ask("POST", "/view", b"not json")[0] == 404
+    assert ask("GET", "/view/nonesuch")[0] == 404
+    assert ask("POST", "/files")[0] == 405
+    # and the files are served as before
+    status, body = ask("GET", "/data/si.xyz")
+    assert status == 200 and body == open(os.path.join(root, "si.xyz"), "rb").read()
+
+    # whoever was looking goes away: the viewer is ended
+    view = viewport.Client(base, "si.xyz", 160, 120)
+    until(view, "F ")
+    view._stream.close()
+    for _ in range(100):
+        view.send("event key Tab 0")
+        if ask("POST", "/view/" + view.name, b"")[0] == 404:
+            break
+        time.sleep(0.2)
+    else:
+        raise AssertionError("the view outlived its reader")
+finally:
+    server.terminate()
+    server.wait()
+
+print("viewport test passed")
