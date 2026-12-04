@@ -515,6 +515,31 @@ version of AtomEye 3 preserved in
 (see [Using the viewer](#using-the-viewer)). Nothing is linked in for
 the first two: they run the `ssh` and `curl` programs of the computer.
 
+### The picture as a stream: `stream` and `event`
+
+For showing a viewer that runs on another machine without sending the
+atoms: the offscreen viewer writes each picture it draws to a file or a
+pipe, and takes mouse and key events as commands. A picture costs the
+same whatever the number of atoms.
+
+    stream /tmp/pictures jpg=80     # raw, jpg, jpg=<quality> or png
+    event mouse 1 100 100 1 1 0     # left button pressed at (100, 100)
+    event mouse 0 140 110 1 1 0     # dragged: the view turns
+    event mouse 2 140 110 1 0 0     # released
+    event wheel 100 100 1 0
+    event key Tab 0                 # by name, or the X key symbol's number
+    stream now png                  # the picture as it is, losing nothing
+    stream off
+
+The file receives records, each a line and, for a picture, its bytes:
+`F <format> <width> <height> <bytes>`; `N` when an event changed nothing;
+and `P <question><tab><default>` when a key needs an argument, which the
+viewer then waits for as a line `answer ...` where its commands come
+from. The arguments of `event` are those of a web page's events (buttons
+held: 1 left, 2 right, 4 middle; modifiers: 1 Shift, 2 Control, 4 Alt,
+8 Meta, 16 Caps Lock), with an optional time in milliseconds at the end,
+by which a double click is told.
+
 ### Smaller additions
 
 - `xtal_origin_half` (Shift-Z) centres the cell on fractional coordinates

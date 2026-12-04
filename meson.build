@@ -319,6 +319,15 @@ test('regress', import('python').find_installation('python3'),
   timeout: 600,
 )
 
+# The picture streamed to a file and events sent as commands: what
+# showing the viewer somewhere else (a browser, a terminal) relies on.
+if have_extxyz
+  test('stream', import('python').find_installation('python3'),
+    args: [files('tests/test_stream.py'), viewer, meson.current_source_dir() / 'tests'],
+    timeout: 300,
+  )
+endif
+
 # The interactive prompt, tab completion and history, through a
 # pseudo-terminal (so not on Windows).
 if have_extxyz and host_machine.system() != 'windows'

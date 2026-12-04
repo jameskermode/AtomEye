@@ -241,6 +241,14 @@ const char *Remote_origin (const char *name);
 
 void help_paint (int iw);
 
+/* stream.c: each redraw written to a file or a pipe */
+int stream_is_on (int iw);
+const char *stream_open (int iw, const char *name, const char *format);
+void stream_close (int iw);
+void stream_frame (int iw);
+const char *stream_still (int iw, const char *format);
+void stream_note (int iw, char letter, const char *text);
+
 /* viewport.c */
 bool foo_advance (int iw, double delta);
 bool pointer_advance (int iw, int to_x, int to_y);

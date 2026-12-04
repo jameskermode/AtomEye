@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""The picture streamed to a file ("stream") and events sent as commands
+("event"): what a program showing the viewer somewhere else relies on.
+
+    test_stream.py <path to A> <tests directory>
+
+The stream is a plain file here, read when the viewer has ended, so the
+same test runs on Windows.
+"""
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+viewer, tests = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+where = tempfile.mkdtemp()
+os.chdir(where)
+SI = os.path.join(tests, "si.xyz")
+
+
+def records(name):
+    """[(line, bytes)] of a stream file"""
+    with open(name, "rb") as f:
+        data = f.read()
+    out, at = [], 0
+    while at < len(data):
+        end = data.index(b"\n", at)
+        line = data[at:end].decode()
+        at = end + 1
+        body = b""
+        if line.startswith("F "):
+            size = int(line.split()[4])
+            body = data[at:at + size]
+            assert len(body) == size, line
+            at += size
+        out.append((line, body))
+    return out
+
+
+def png_rgb(data):
+    """The R, G, B bytes of an 8-bit RGB PNG that is not interlaced"""
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    at, packed = 8, b""
+    while at < len(data):
+        size, kind = struct.unpack(">I4s", data[at:at + 8])
+        chunk = data[at + 8:at + 8 + size]
+        if kind == b"IHDR":
+            width, height, depth, colour = struct.unpack(">IIBB", chunk[:10])
+            assert (depth, colour) == (8, 2), (depth, colour)
+        elif kind == b"IDAT":
+            packed += chunk
+        at += size + 12
+    raw = zlib.decompress(packed)
+    stride, out, before = 3 * width, bytearray(), bytearray(3 * width)
+    for j in range(height):
+        kind = raw[j * (stride + 1)]
+        row = bytearray(raw[j * (stride + 1) + 1:(j + 1) * (stride + 1)])
+        for i in range(stride):
+            a = row[i - 3] if i >= 3 else 0
+            b = before[i]
+            c = before[i - 3] if i >= 3 else 0
+            if kind == 1:
+                row[i] = (row[i] + a) & 255
+            elif kind == 2:
+                row[i] = (row[i] + b) & 255
+            elif kind == 3:
+                row[i] = (row[i] + (a + b) // 2) & 255
+            elif kind == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                row[i] = (row[i] + (a if pa <= pb and pa <= pc
+                                    else b if pb <= pc else c)) & 255
+        out += row
+        before = row
+    return bytes(out)
+
+
+def run(script, name):
+    with open(name + ".script", "w", newline="\n") as f:
+        f.write(script)
+    done = subprocess.run([viewer, "-nowindow", "-f=" + name + ".script", SI],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, universal_newlines=True)
+    assert done.returncode == 0, done.stdout
+    return done.stdout
+
+
+# every redraw is a record, and an event that changes nothing says so
+printed = run("""resize 320 240
+stream a.bin raw
+event mouse 1 100 100 1 1 0 1000
+event mouse 0 140 110 1 1 0 1010
+event mouse 0 150 110 1 0 0 1015
+event mouse 2 140 110 1 0 0 1020
+event key Tab 0
+stream now png
+stream now jpg=60
+event wheel 100 100 1 0
+event key 0xff09 0
+stream off
+event key Tab 0
+quit
+""", "a")
+got = records("a.bin")
+lines = [line for line, _ in got]
+raw = "F raw 320 240 %d" % (320 * 240 * 3)
+assert lines[:5] == [raw, "N", raw, "N", "N"], lines
+assert lines[5] == raw and lines[6].startswith("F png 320 240 "), lines
+assert lines[7].startswith("F jpg 320 240 ") and lines[8:] == [raw, raw], lines
+start, dragged, flat, still, jpg, nearer, back = [body for line, body in got
+                                                 if line.startswith("F")]
+assert dragged != start, "dragging with the left button turns the view"
+assert flat != dragged, "a key does what it does in a window"
+assert png_rgb(still) == flat, "the still is the picture, losing nothing"
+assert jpg[:3] == b"\xff\xd8\xff" and len(jpg) < len(still)
+assert nearer != flat, "the wheel moves the viewpoint"
+assert back != nearer and back != flat
+
+# a key sent as an event is the command it is bound to
+run("""resize 320 240
+toggle_parallel_projection
+stream b.bin raw
+quit
+""", "b")
+run("""resize 320 240
+event key Tab 0
+stream c.bin raw
+quit
+""", "c")
+assert records("b.bin")[0][1] == records("c.bin")[0][1]
+assert records("b.bin")[0][1] != start
+
+# a double click on an atom says what it is; on nothing, nothing
+x = y = None
+for j in range(0, 240, 4):
+    for i in range(0, 320, 4):
+        if x is None and start[3 * (j * 320 + i):][:3] != start[:3]:
+            x, y = i, j
+assert x is not None
+script = """resize 320 240
+event mouse 1 %d %d 1 1 0 1000
+event mouse 2 %d %d 1 0 0 1050
+event mouse 1 %d %d 1 1 0 1100
+quit
+"""
+assert "coordination number" in run(script % (x, y, x, y, x, y), "d")
+assert "coordination number" not in run(script % (1, 1, 1, 1, 1, 1), "e")
+
+# a key that needs an argument asks through the stream and waits for
+# "answer", passing over what was sent before it
+proc = subprocess.Popen([viewer, "-nowindow", SI], stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        universal_newlines=True)
+out, _ = proc.communicate("""resize 320 240
+stream f.bin raw
+event key s 2
+event key Tab 0
+answer 200 150
+event key s 2
+answer
+event bad
+quit
+""", timeout=120)
+assert proc.returncode == 0, out
+lines = [line for line, _ in records("f.bin")]
+assert lines == [raw, "P Input new window width height\t320 240",
+                 "F raw 200 150 %d" % (200 * 150 * 3),
+                 "P Input new window width height\t200 150", "N"], lines
+assert "syntax: event" in out, out
+
+print("stream test passed")
