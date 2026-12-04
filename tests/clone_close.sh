@@ -13,7 +13,7 @@ windows() { xwininfo -root -tree | grep -c '"si.xyz' || true; }
 "$A" "$tests/si.xyz" < commands > viewer.log 2>&1 &
 viewer=$!
 exec 3> commands
-trap 'kill $viewer 2>/dev/null; rm -rf "$work"' EXIT
+trap 'kill $viewer 2>/dev/null || true; rm -rf "$work"' EXIT
 
 wait_for() {  # <number of windows>
     i=0
