@@ -263,8 +263,16 @@ else:
     here = os.getcwd()
     os.chdir(where)
     pid, fd, until = session("blocks", path="ase:./POSCAR")
-    first = until(BLOCK)
-    assert len(set(re.findall(rb"\x1b\[38;2;[0-9;]*m", first))) > 20, "a picture of it"
+    # (ASE takes a moment to start: the picture of the atoms comes when
+    # it has read them)
+    first, tries = until(BLOCK), 0
+    while len(set(re.findall(rb"\x1b\[38;2;[0-9;]*m", first))) <= 20:
+        tries += 1
+        assert tries < 30, "a picture of it"
+        try:
+            first += until(BLOCK, 2)
+        except AssertionError:
+            pass
     os.write(fd, b"q")
     until(rb"\x1b\[\?1049l")
     assert os.waitpid(pid, 0)[1] == 0

@@ -1032,6 +1032,11 @@ void first_viewpoint (int iw)
     double tmp[3];
     tmp[0] = 0.5 * (MAX(fabs(frame->H[0][0]), fabs(frame->H[1][0])) + fabs(frame->H[2][0]));
     tmp[1] = 0.5 * (MAX(fabs(frame->H[0][1]), fabs(frame->H[1][1])) + fabs(frame->H[2][1]));
+    /* (the angle of view is that of the width: in a window wider than */
+    /* it is high the cell has to be that much further off to fit      */
+    /* from top to bottom, or its top and bottom were cut off)         */
+    if (AX_size[iw].width > AX_size[iw].height)
+        tmp[1] *= (double) AX_size[iw].width / AX_size[iw].height;
     tmp[2] = MAX(tmp[0], tmp[1]) /
         TAN(AX_3D_DEF_VIEW_ANGLE_IN_DEGREE*INITIAL_VIEW_RATIO/2.);
     V3EQV(frame->cm, AX_3D[iw].x);

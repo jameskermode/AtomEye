@@ -3832,6 +3832,16 @@ static bool proc_advance(int iw, char *instr, char **outstr)
 }
 
 
+/* first_view: the view a window of this size starts with, the whole */
+/* cell seen along z (for a view that was given its size afterwards) */
+static bool proc_first_view(int iw, char *instr, char **outstr)
+{
+    *outstr = NULL;
+    first_view_again(iw);
+    return TRUE;
+}
+
+
 /* draft on|off: whether, while the view of a large configuration is */
 /* dragged, pictures are drawn from the atoms known to be seen only  */
 /* (on to begin with); see paint_scene()                             */
@@ -4551,6 +4561,7 @@ static struct aec atomeye_commands[] = {
     {AEC_NP(capture), CUI_ARG_REQUIRED, "image_format [file_name]"},
     {"capture_png", proc_capture, "png " CUI_ARG_REQUIRED, "[file_name]"},
     {"draft", proc_draft, CUI_ARG_REQUIRED, "on|off"},
+    {"first_view", proc_first_view, NULL, NULL},
     {"commands", proc_commands, NULL, NULL},
     {"stream", proc_stream, CUI_ARG_REQUIRED,
         "file [raw|jpg|jpg=quality|png] | now [format] | off"},

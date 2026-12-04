@@ -222,7 +222,10 @@ class Session:
         self._closed = False
         self._sharp = True
         self._changed = self.read_at = time.monotonic()
-        self.send("resize %d %d" % (width, height), "stream %s %s" % (pipe, format))
+        # (first_view: the cell fitted into a picture of this shape, as
+        # if the viewer had started with it)
+        self.send("resize %d %d" % (width, height), "first_view",
+                  "stream %s %s" % (pipe, format))
         for work in (self._read_pictures, self._read_output, self._watch):
             threading.Thread(target=work, daemon=True).start()
 

@@ -19,6 +19,14 @@ runs in a web browser and in marimo and Jupyter notebooks.
   screen; it opens your own `.xyz` files and can be installed on a tablet)
 - **Download:** <https://github.com/jameskermode/AtomEye/releases>
 
+Or in the terminal you are in, an ssh session included, with nothing
+installed but [uv](https://docs.astral.sh/uv/): 2,000 atoms of silicon,
+made with ASE and turned with the mouse.
+
+    uvx --from ase ase build -x diamond -r 10 Si si.xyz; uvx atomeye --tty si.xyz
+
+![AtomEye showing a block of silicon in the kitty terminal](https://raw.githubusercontent.com/jameskermode/AtomEye/master/doc/tty-kitty.png)
+
 ## Download
 
 The viewer with its Python module is on [PyPI](https://pypi.org/project/atomeye/),

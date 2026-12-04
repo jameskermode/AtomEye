@@ -531,6 +531,7 @@ def run(path, how=None, stdin=None, stdout=None):
                      if os.environ.get("ATOMEYE_TTY_LOG") else None)
         move, awaiting = None, 0.0
         wipe = False
+        starting = time.monotonic() + 60     # until the atoms are counted
         settled = True
 
         def paint():
@@ -561,11 +562,11 @@ def run(path, how=None, stdin=None, stdout=None):
                 shown = None    # (those rows are not the picture's now)
             if how != "blocks":
                 last_line = None
-                say(said or status)
+                say(said or hint)
 
         def heard(text):
             """A line the viewer printed"""
-            nonlocal burst, burst_at, settled, said, bonds, names
+            nonlocal burst, burst_at, settled, said, bonds, names, starting
             if "commands:" in text:
                 names = text[text.index("commands:"):].split()[1:]
                 return
@@ -575,6 +576,8 @@ def run(path, how=None, stdin=None, stdout=None):
                     bonds = int(count.group(1)) <= STARTUP_UP_TO
                     if bonds:
                         session.send(*STARTUP)
+                    # (what the viewer says to that is not for showing)
+                    starting = time.monotonic() + 1.5
             now = time.monotonic()
             if now - burst_at > 0.4:
                 burst = []
@@ -583,7 +586,7 @@ def run(path, how=None, stdin=None, stdout=None):
                 return
             burst.append(text.rstrip())
             settled = False
-            if text.strip():
+            if text.strip() and now > starting:
                 said = text.strip()
                 say(said)
 
@@ -597,8 +600,11 @@ def run(path, how=None, stdin=None, stdout=None):
                 tail.pop()
             while tail and not tail[0].strip():
                 tail.pop(0)
-            # (reading a configuration says a page of things: not those)
-            if not loaded or len(tail) < 2 or len(tail) > 30:
+            # (reading a configuration says a page of things: not those,
+            # nor the last line of them, which says nothing of use)
+            if len(tail) > 30 or burst_at < starting:
+                say(hint)
+            if not loaded or len(tail) < 2 or len(tail) > 30 or burst_at < starting:
                 return
             if len(tail) < len(over):
                 shown_all()
@@ -612,8 +618,9 @@ def run(path, how=None, stdin=None, stdout=None):
             shown = None
             wipe = True
 
-        say("%s   drag: turn   wheel: in and out   `: command   q: leave"
-            % os.path.basename(name))
+        hint = ("%s   drag: turn   wheel: in and out   `: command   q: leave"
+                % os.path.basename(name))
+        say(hint)
         running = True
         while running:
             if resized[0]:
