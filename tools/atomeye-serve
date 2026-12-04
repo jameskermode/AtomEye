@@ -67,8 +67,9 @@ def fetch_app(directory, update=False):
                    os.path.join(directory, name))
 
 
-def listing(root, prefix):
-    """A page of links that open each configuration under root."""
+def listing(root, prefix, views=False):
+    """A page of links that open each configuration under root; with
+    views, also links that have it drawn here and sent as pictures."""
     rows, count = [], 0
     for folder, folders, files in os.walk(root):
         depth = 0 if folder == root else os.path.relpath(folder, root).count(os.sep) + 1
@@ -86,8 +87,13 @@ def listing(root, prefix):
                 size = os.path.getsize(os.path.join(folder, name))
             except OSError:
                 size = 0
-            rows.append('<li><a href="%s/?%s">%s</a> <small>%s</small></li>'
-                        % (prefix, html.escape(query), html.escape(name), human(size)))
+            pictures = ""
+            if views and not name.lower().endswith(".gz"):
+                pictures = (' <a class=view href="%s/?%s" title="Drawn on this computer and '
+                            'sent as pictures: for a large file on a slow line">as pictures</a>'
+                            % (prefix, html.escape(urllib.parse.urlencode({"view": path}))))
+            rows.append('<li><a href="%s/?%s">%s</a> <small>%s</small>%s</li>'
+                        % (prefix, html.escape(query), html.escape(name), human(size), pictures))
             count += 1
         rows.append("</ul>")
         if count >= MAX_LISTED:
@@ -101,7 +107,7 @@ def listing(root, prefix):
             "<style>body{font:17px/1.5 system-ui,sans-serif;margin:1rem auto;max-width:46rem;padding:0 1rem}"
             "h1{font-size:1.3rem}h2{font-size:1rem;margin:1.2rem 0 .2rem;color:#555}"
             "ul{list-style:none;padding:0;margin:0}li a{display:inline-block;padding:.35rem 0}"
-            "small{color:#777}</style>"
+            "small{color:#777}a.view{font-size:.85rem;margin-left:.6rem}</style>"
             "<h1>Configurations in %s</h1><p><a href='%s/'>The viewer</a></p>%s</html>"
             % (html.escape(root), prefix, "".join(rows)))
 
@@ -163,7 +169,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def send_head(self):
         target = self.resolve()
         if target == "list":
-            body = listing(self.root, self.prefix).encode()
+            body = listing(self.root, self.prefix, self.views is not None).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -360,6 +366,9 @@ def main():
         print("       %s/?%s" % (local, urllib.parse.urlencode({"url": "data/" + first})))
     else:
         print("       %s/?url=data/<file>     one of them" % local)
+    if views is not None:
+        print("       %s/?view=<file>         one of them, drawn here and sent as" % local)
+        print("                               pictures: for a large file on a slow line")
     print()
     print("From a tablet, run the ssh command on a computer that is always on and")
     print("reachable from the tablet, and publish the port from there: with Tailscale,")

@@ -113,9 +113,12 @@
 //                      PDB or NetCDF, gzipped or not, or anything else
 //                      that ASE reads (the server must allow other
 //                      sites to read it: CORS)
+//   ?view=<path>       a file on the computer this is served from by
+//                      "atomeye --serve", drawn there and shown here
+//                      as pictures: for a large file on a slow line
 //   &frame=<n>         which frame of it
 //   &commands=<a;b;c>  AtomEye commands to run once it is shown
-import { createViewer, countFrames, frameCounter } from "./atomeye.js";
+import { createViewer, createRemoteViewer, countFrames, frameCounter } from "./atomeye.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -141,7 +144,16 @@ window.addEventListener("unhandledrejection", (e) =>
 // from one action (information about an atom, say) for a moment on top.
 const lines = [];
 let burst = [], burstTimer = 0, quiet = true;
+// (a viewer somewhere else says what it read a moment after it was
+// asked: that is not news either, for as long as it keeps coming)
+let hush = 0;
+function hushed(ms = 1500) {
+  quiet = true;
+  clearTimeout(hush);
+  hush = setTimeout(() => { hush = 0; quiet = false; }, ms);
+}
 function onPrint(line) {
+  if (hush) hushed(400);
   lines.push(line);
   if (lines.length > 400) lines.splice(0, lines.length - 400);
   $("log").textContent = lines.join("\n");
@@ -187,7 +199,10 @@ async function onFile(name, bytes) {
 let sharp = true, drawTimes = [];
 function viewSize() {
   const w = Math.max(64, window.innerWidth), h = Math.max(64, window.innerHeight);
-  const wanted = sharp ? Math.min(window.devicePixelRatio || 1, 3) : 1;
+  // (pictures from another computer: a pixel to a CSS pixel, which is a
+  // quarter or a ninth of the bytes on a tablet)
+  const wanted = sharp && !(viewer && viewer.remote) && !params.get("view")
+    ? Math.min(window.devicePixelRatio || 1, 3) : 1;
   const scale = Math.min(wanted, MAX_SIZE / Math.max(w, h));
   return [Math.round(w * scale), Math.round(h * scale)];
 }
@@ -315,10 +330,10 @@ let items = [], frames = 1, index = 0;
 // more of the file on show is still arriving, and what counts each try
 // to open something: one that is overtaken by another gives up
 let arriving = false, opening = 0;
-function setSource(url) {
+function setSource(url, how = "url") {
   source = url;
   const here = new URL(location.href);
-  here.search = url ? "?" + new URLSearchParams({ url }) : "";
+  here.search = url ? "?" + new URLSearchParams({ [how]: url }) : "";
   history.replaceState(null, "", here);
   $("link").hidden = !url;
 }
@@ -366,7 +381,8 @@ function goto(frame) {
   } catch (e) {
     message = e.message;
   }
-  quiet = false;
+  if (viewer.remote) hushed();
+  else quiet = false;
   if (message) {
     fail(message);
     play(false);
@@ -441,8 +457,53 @@ async function arrive(name, body, frame, mine) {
     showFrames();
   }
 }
+// The viewer that runs here in the page, in place of one that showed
+// pictures drawn somewhere else
+const callbacks = () => ({ onPrint, onKey, onStop: (message) => fail(message) });
+async function local() {
+  if (!viewer || !viewer.remote) return;
+  viewer.destroy();
+  const [width, height] = viewSize();
+  viewer = await createViewer({ canvas, width, height, onFile, onDraw, ...callbacks() });
+  window.viewer = viewer;
+}
+// A file on the computer this is served from, drawn there
+async function openView(file, frame = 0) {
+  const mine = ++opening;
+  arriving = false;
+  play(false);
+  const [width, height] = viewSize();
+  // (the viewer says which frame of how many it has read, the first
+  // time before there is a viewer here to ask)
+  let remote = null, said = [1, 0];
+  const counted = () => {
+    if (viewer !== remote) return;
+    frames = Math.max(1, said[0]);
+    index = Math.min(said[1], frames - 1);
+    showFrames();
+  };
+  remote = await createRemoteViewer({
+    canvas, base: ".", file, frame, width, height, ...callbacks(),
+    onFrames: (count, at) => {
+      said = [count, at];
+      if (remote) counted();
+    },
+  });
+  if (mine !== opening) {
+    remote.destroy();
+    return;
+  }
+  if (viewer) viewer.destroy();
+  viewer = window.viewer = remote;
+  items = [{ name: baseName(file) }];
+  counted();
+  hushed();
+  setSource(file, "view");
+  document.title = `${baseName(file)} - AtomEye`;
+}
 async function openUrl(url, frame = 0) {
   url = fileAddress(url.trim());
+  await local();
   const mine = ++opening;
   arriving = false;
   const response = await request(url);
@@ -463,6 +524,7 @@ async function openUrl(url, frame = 0) {
   }
 }
 async function openFiles(files) {
+  await local();
   const mine = ++opening;
   const list = [];
   for (const file of files)
@@ -521,15 +583,27 @@ async function start() {
   } catch (e) {
     problem = e.message;
   }
-  const [width, height] = viewSize();
-  viewer = await createViewer({ canvas, width, height, onPrint, onFile, onKey, onDraw,
-                                onStop: (message) => fail(message) });
-  window.viewer = viewer;
+  if (!list && params.get("view")) {
+    // drawn where the file is; if that cannot be, fetched and drawn here
+    try {
+      await openView(params.get("view"), frame);
+    } catch (e) {
+      problem = `${e.message}. Fetching the file to draw it here instead.`;
+      params.set("url", "data/" + params.get("view").replace(/^data\//, ""));
+      params.delete("view");
+    }
+  }
+  if (!viewer) {
+    const [width, height] = viewSize();
+    viewer = await createViewer({ canvas, width, height, onFile, onDraw, ...callbacks() });
+    window.viewer = viewer;
+  }
   // (a long Extended XYZ file shows before all of it has come, and the
   // commands of the address are not kept waiting for the rest)
   let whole = null;
   try {
-    if (!list && params.get("url")) {
+    if (viewer.remote) { /* on show already */ }
+    else if (!list && params.get("url")) {
       whole = openUrl(params.get("url"), frame);
       await Promise.race([whole, new Promise((shown) => {
         const look = setInterval(() => {
@@ -540,7 +614,7 @@ async function start() {
       whole.catch((e) => fail(e.message));
     } else show(list || await demo(), list ? frame : 0);
   } catch (e) {
-    problem = e.message;
+    problem = problem ? `${problem} ${e.message}` : e.message;
     source = null;
     await viewer.ready;
     show(await demo());
@@ -548,7 +622,7 @@ async function start() {
   $("link").hidden = !source;
   for (const line of (params.get("commands") || "").split(/[;\n]/))
     if (line.trim()) run(line.trim());
-  quiet = false;
+  if (!hush) quiet = false;
   if (problem) fail(problem);
   canvas.focus({ preventScroll: true });
 
@@ -591,6 +665,12 @@ $("play").addEventListener("click", () => play(!playing));
 $("help").addEventListener("click", () => viewer && viewer.showHelp());
 $("image").addEventListener("click", () => {
   const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+  if (viewer && viewer.remote) {
+    // (capture_png would write the file where the viewer runs)
+    canvas.toBlob(async (blob) =>
+      onFile(`atomeye-${stamp}.png`, new Uint8Array(await blob.arrayBuffer())), "image/png");
+    return;
+  }
   run(`capture_png atomeye-${stamp}.png`);
 });
 $("link").addEventListener("click", async () => {

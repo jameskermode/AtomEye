@@ -294,6 +294,9 @@ class Client:
             if not line:
                 return
             line = line.decode("utf-8", "replace").rstrip("\n")
+            if not line:
+                # (sent to keep a quiet connection open)
+                continue
             body = b""
             if line.startswith("F "):
                 size = int(line.split()[4])
