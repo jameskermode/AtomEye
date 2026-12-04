@@ -46,7 +46,9 @@ assert got == [
     ("key", 120, terminal.ALT),
     ("mouse", 1, 10, 5, 1, 1, 0), ("mouse", 0, 12, 6, 1, 1, 0), ("mouse", 2, 12, 6, 1, 0, 0),
     ("mouse", 1, 3, 4, 3, 2, 0), ("mouse", 1, 3, 4, 1, 1, terminal.CONTROL),
-    ("wheel", 7, 8, 1, 0), ("wheel", 7, 8, -1, 0), ("quit",)], got
+    ("wheel", 7, 8, 1, 0, False), ("wheel", 7, 8, -1, 0, False), ("quit",)], got
+assert terminal.parse(b"\x1b[<66;7;8M\x1b[<67;7;8M")[0] == [
+    ("wheel", 7, 8, 1, 0, True), ("wheel", 7, 8, -1, 0, True)]
 assert rest == b"\x1b[<0;1", rest
 assert terminal.parse(b"\x1b") == ([], b"\x1b")
 
@@ -234,6 +236,15 @@ for how in (None, "kitty", "iterm"):
         back = until(picture)
         cleared = back.rfind(b"\x1b[19;1H\x1b[0m\x1b[2K")
         assert cleared >= 0 and re.search(picture, back[cleared:]), back[-300:]
+    if name == "blocks":
+        # the backslash has swipes (the wheel, up and down and sideways)
+        # turn the view; again, they move in and out
+        os.write(fd, b"\\")
+        until(rb"swipes turn the view")
+        os.write(fd, b"\x1b[<64;20;8M\x1b[<64;20;8M\x1b[<66;20;8M")
+        turned = until(BLOCK)
+        os.write(fd, b"\\")
+        until(rb"swipes move in and out")
     # q is the viewer's key for closing: the terminal is put back
     os.write(fd, b"q")
     last = until(rb"\x1b\[\?1049l")

@@ -327,7 +327,10 @@ name or shows the names it could be, as it does in the console of the
 browser application, which the backtick opens and closes there too. What the viewer says
 in answer, the properties of an atom that was right-clicked or a
 distance, is shown over the foot of the picture, all its lines, until
-the next key or click. `q` or Ctrl-C leaves. With 20,000 atoms or fewer
+the next key or click. On a screen that is touched and has no dragging (Blink on an
+iPad sends a swipe as the wheel), the backslash has swipes turn the view
+in place of moving in and out, and `ATOMEYE_TTY_SWIPE=1` starts that
+way; the arrow keys turn it too. `q` or Ctrl-C leaves. With 20,000 atoms or fewer
 it starts with small atoms and bonds, as the browser application does.
 Not on Windows.
 
