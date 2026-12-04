@@ -177,6 +177,24 @@ try:
             assert one[0] != "C" or next_one[5] == "1", (one, next_one)
         session.close()
 
+    # a file that ASE reads: listed, and drawn here when asked for as
+    # the viewer is asked, "ase:file"
+    try:
+        import ase.build
+        import ase.io
+    except ImportError:
+        print("no ASE here: ase:file not tried")
+    else:
+        ase.io.write(os.path.join(root, "run", "POSCAR"),
+                     ase.build.bulk("Cu", cubic=True) * (2, 2, 2), format="vasp")
+        page = ask("GET", "/files")[1].decode()
+        assert "?view=ase%3Arun%2FPOSCAR" in page and "?url=data%2Frun%2FPOSCAR" in page, page[-600:]
+        view = viewport.Client(base, "ase:run/POSCAR", 160, 120)
+        got = until(view, "F ")
+        assert got[-1][0].startswith("F jpg 160 120 "), got[-1][0]
+        view.close()
+        assert ask("POST", "/view", b'{"file": "ase:../si.xyz"}')[0] == 404
+
     # whoever was looking goes away: the viewer is ended
     view = viewport.Client(base, "si.xyz", 160, 120)
     until(view, "F ")

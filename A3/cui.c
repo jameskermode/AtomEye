@@ -3710,7 +3710,23 @@ static bool proc_look_at_the_anchor(int iw, char *instr, char **outstr)
     *outstr = NULL;
     if (instr && sscanf(instr, " %s", buf) == 1) {
         if (strcmp(buf, "upright") == 0) {
+            /* The view along z again, from as far off as it was. (Only */
+            /* the directions used to be set, and the viewpoint then    */
+            /* moved sideways to face the anchor: how far it was from   */
+            /* the anchor along the new z was whatever the turning had  */
+            /* left, so the picture jumped nearer or further, or the    */
+            /* viewpoint ended inside the atoms.)                       */
+            double away[3], distance;
+            if (n[iw].anchor >= 0)
+                V3SUB(frame->B->BALL[n[iw].anchor].x, AX_3D[iw].x, away);
+            else V3SUB(n[iw].hook, AX_3D[iw].x, away);
+            distance = V3LENGTH(away);
             M3IDENTITY(AX_3D[iw].V);
+            if (n[iw].anchor >= 0)
+                V3EQV(frame->B->BALL[n[iw].anchor].x, AX_3D[iw].x);
+            else V3EQV(n[iw].hook, AX_3D[iw].x);
+            V3SUBmuL(AX_3D[iw].x, distance, AX_3D[iw].V[2]);
+            return TRUE;
         }
         else if (strcmp(buf, "reset") == 0) {
             n[iw].anchor = -1;
@@ -3829,6 +3845,16 @@ static bool proc_advance(int iw, char *instr, char **outstr)
     bool moved = proc_advance_whole(iw, instr, outstr);
     if (moved) draft_moving[iw] = 1;
     return moved;
+}
+
+
+/* first_view: the view a window of this size starts with, the whole */
+/* cell seen along z (for a view that was given its size afterwards) */
+static bool proc_first_view(int iw, char *instr, char **outstr)
+{
+    *outstr = NULL;
+    first_view_again(iw);
+    return TRUE;
 }
 
 
@@ -4551,6 +4577,7 @@ static struct aec atomeye_commands[] = {
     {AEC_NP(capture), CUI_ARG_REQUIRED, "image_format [file_name]"},
     {"capture_png", proc_capture, "png " CUI_ARG_REQUIRED, "[file_name]"},
     {"draft", proc_draft, CUI_ARG_REQUIRED, "on|off"},
+    {"first_view", proc_first_view, NULL, NULL},
     {"commands", proc_commands, NULL, NULL},
     {"stream", proc_stream, CUI_ARG_REQUIRED,
         "file [raw|jpg|jpg=quality|png] | now [format] | off"},

@@ -250,19 +250,29 @@ def panel(lines, columns, rows):
     return "".join(out).encode("utf-8")
 
 
-def kitty(raw, width, height, columns, rows):
+def kitty(raw, width, height, columns, rows, image=1, drop=0):
     """What shows a raw picture (R, G, B a pixel) over columns x rows
-    cells by the kitty graphics protocol, in place of the one shown
-    before. The pixels are sent deflated, quickly: making a PNG of them
-    took five times as long as drawing them."""
+    cells by the kitty graphics protocol, as the image numbered
+    "image", in place of the one that had that number. The pixels are
+    sent deflated, quickly: making a PNG of them took five times as
+    long as drawing them.
+
+    Each picture is given the other number of two than the last, and
+    the last is taken away ("drop") when the new one is there: sent
+    under the same number, the terminal takes the old picture away
+    when the new one begins to arrive and shows nothing until all of
+    it has, which on a slow line or a busy machine is a flash of blank
+    now and then."""
     data = base64.b64encode(zlib.compress(raw, 1))
     out = [b"\x1b[H"]
     for at in range(0, max(1, len(data)), 4096):
         # (z: under what is written over it, the background of that too)
-        control = (b"a=T,f=24,o=z,s=%d,v=%d,i=1,p=1,q=2,C=1,z=-1073741825,c=%d,r=%d,"
-                   % (width, height, columns, rows) if at == 0 else b"")
+        control = (b"a=T,f=24,o=z,s=%d,v=%d,i=%d,p=1,q=2,C=1,z=-1073741825,c=%d,r=%d,"
+                   % (width, height, image, columns, rows) if at == 0 else b"")
         out.append(b"\x1b_G%sm=%d;%s\x1b\\" % (control, at + 4096 < len(data),
                                                  data[at:at + 4096]))
+    if drop:
+        out.append(b"\x1b_Ga=d,d=I,i=%d,q=2\x1b\\" % drop)
     return b"".join(out)
 
 
@@ -427,9 +437,10 @@ def run(path, how=None, stdin=None, stdout=None):
     how = how_to_show(how)
     depth = colours()
     frame = 0
-    name = path
-    if not os.path.exists(path) and ":" in path:
-        name, _, number = path.rpartition(":")
+    # ("ase:file" and "ase+format:file" are read with ASE, as by the viewer)
+    reader, name = viewport.through_ase(path)
+    if not os.path.exists(name) and ":" in name:
+        name, _, number = name.rpartition(":")
         frame = int(number) if number.isdigit() else 0
     if not os.path.isfile(name):
         print("atomeye --tty: %s: no such file" % name, file=sys.stderr)
@@ -467,12 +478,13 @@ def run(path, how=None, stdin=None, stdout=None):
         touched = time.monotonic()
         session = viewport.Session(
             name, width, height,
-            format={"blocks": "raw", "kitty": "raw", "iterm": "jpg=85"}[how])
+            format={"blocks": "raw", "kitty": "raw", "iterm": "jpg=85"}[how],
+            reader=reader)
         # (the names of the commands, for Tab at the command prompt)
         session.send("commands")
         bonds, names = None, []
         if frame:
-            session.send("load_config %s:%d" % (os.path.basename(name), frame))
+            session.send("load_config %s%s:%d" % (reader, os.path.basename(name), frame))
         shown, held, last_line = None, b"", None
         pending_escape = 0.0
 
@@ -529,11 +541,13 @@ def run(path, how=None, stdin=None, stdout=None):
                      if os.environ.get("ATOMEYE_TTY_LOG") else None)
         move, awaiting = None, 0.0
         wipe = False
+        image, image_size = 1, None     # (of the kitty protocol: see kitty())
+        starting = time.monotonic() + 60     # until the atoms are counted
         settled = True
 
         def paint():
             """The picture that came last, and what is written over it"""
-            nonlocal shown, last_line, wipe
+            nonlocal shown, last_line, wipe, image, image_size
             if picture is None:
                 return
             body, wide, high = picture
@@ -547,7 +561,9 @@ def run(path, how=None, stdin=None, stdout=None):
             if how == "blocks":
                 text, shown = blocks(body, columns, rows, depth, shown)
             elif how == "kitty":
-                text = kitty(body, wide, high, columns, rows)
+                drop, image = (image if image_size else 0), 3 - image
+                image_size = (wide, high)
+                text = kitty(body, wide, high, columns, rows, image, drop)
             else:
                 text = iterm(body, columns, rows)
             terminal.write(clear + text + panel(over, columns, rows))
@@ -559,11 +575,11 @@ def run(path, how=None, stdin=None, stdout=None):
                 shown = None    # (those rows are not the picture's now)
             if how != "blocks":
                 last_line = None
-                say(said or status)
+                say(said or hint)
 
         def heard(text):
             """A line the viewer printed"""
-            nonlocal burst, burst_at, settled, said, bonds, names
+            nonlocal burst, burst_at, settled, said, bonds, names, starting
             if "commands:" in text:
                 names = text[text.index("commands:"):].split()[1:]
                 return
@@ -573,6 +589,8 @@ def run(path, how=None, stdin=None, stdout=None):
                     bonds = int(count.group(1)) <= STARTUP_UP_TO
                     if bonds:
                         session.send(*STARTUP)
+                    # (what the viewer says to that is not for showing)
+                    starting = time.monotonic() + 1.5
             now = time.monotonic()
             if now - burst_at > 0.4:
                 burst = []
@@ -581,7 +599,7 @@ def run(path, how=None, stdin=None, stdout=None):
                 return
             burst.append(text.rstrip())
             settled = False
-            if text.strip():
+            if text.strip() and now > starting:
                 said = text.strip()
                 say(said)
 
@@ -595,8 +613,11 @@ def run(path, how=None, stdin=None, stdout=None):
                 tail.pop()
             while tail and not tail[0].strip():
                 tail.pop(0)
-            # (reading a configuration says a page of things: not those)
-            if not loaded or len(tail) < 2 or len(tail) > 30:
+            # (reading a configuration says a page of things: not those,
+            # nor the last line of them, which says nothing of use)
+            if len(tail) > 30 or burst_at < starting:
+                say(hint)
+            if not loaded or len(tail) < 2 or len(tail) > 30 or burst_at < starting:
                 return
             if len(tail) < len(over):
                 shown_all()
@@ -610,8 +631,9 @@ def run(path, how=None, stdin=None, stdout=None):
             shown = None
             wipe = True
 
-        say("%s   drag: turn   wheel: in and out   `: command   q: leave"
-            % os.path.basename(name))
+        hint = ("%s   drag: turn   wheel: in and out   `: command   q: leave"
+                % os.path.basename(name))
+        say(hint)
         running = True
         while running:
             if resized[0]:
@@ -724,7 +746,7 @@ def run(path, how=None, stdin=None, stdout=None):
 
 
 def main(arguments):
-    """``atomeye --tty[=blocks|kitty|iterm] file[:frame]``"""
+    """``atomeye --tty[=blocks|kitty|iterm] [ase:]file[:frame]``"""
     how = None
     if arguments and arguments[0].startswith("--tty="):
         how = arguments[0][6:]

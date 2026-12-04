@@ -12,3 +12,5 @@
 Notes export-ignore
 Bugs export-ignore
 *.old export-ignore
+*.gif binary
+doc/tty-kitty.gif export-ignore

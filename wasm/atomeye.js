@@ -976,8 +976,11 @@ export async function createRemoteViewer(options = {}) {
   const canvas = options.canvas || null;
   const onPrint = options.onPrint || ((line) => console.log(line));
   const base = (options.base || ".").replace(/\/+$/, "");
-  const file = String(options.file || "").replace(/^data\//, "");
-  const name = file.split("/").pop();
+  // ("ase:file" and "ase+format:file" are read with ASE where the file is)
+  const asked = String(options.file || "");
+  const reader = (/^ase(\+[A-Za-z0-9_.-]+)?:/.exec(asked) || [""])[0];
+  const file = reader + asked.slice(reader.length).replace(/^data\//, "");
+  const name = reader + file.split("/").pop();
   const ask = options.prompt ||
     ((question, answer) =>
       typeof window !== "undefined" && window.prompt

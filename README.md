@@ -19,6 +19,15 @@ runs in a web browser and in marimo and Jupyter notebooks.
   screen; it opens your own `.xyz` files and can be installed on a tablet)
 - **Download:** <https://github.com/jameskermode/AtomEye/releases>
 
+Or in the terminal you are in, an ssh session included, with nothing
+installed but [uv](https://docs.astral.sh/uv/): 2,000 atoms of silicon,
+made with ASE and turned with the mouse (here in kitty, after Tab for a
+view without perspective).
+
+    uvx --from ase ase build -x diamond -r 10 Si si.xyz; uvx atomeye --tty si.xyz
+
+![AtomEye turning a block of silicon in the kitty terminal](https://raw.githubusercontent.com/jameskermode/AtomEye/master/doc/tty-kitty.gif)
+
 ## Download
 
 The viewer with its Python module is on [PyPI](https://pypi.org/project/atomeye/),
@@ -278,7 +287,11 @@ same server is `atomeye --serve ~/runs`, and it can also draw a
 configuration itself and send the picture instead of the file: what to
 use when the file is large and the line is slow, since a picture costs
 the same whatever the number of atoms. The list then has a second link
-beside each file, **as pictures** (`…/?view=run1/traj.xyz`). The
+beside each file, **as pictures** (`…/?view=run1/traj.xyz`), and names
+files that ASE reads too, by the names they usually have (`POSCAR`,
+`OUTCAR`, `.cif`, `.traj`, ...): in the browser those are converted
+there, and as pictures they are read by the ASE of that computer
+(`…/?view=ase:run1/OUTCAR`). The
 application looks and works the same: dragging, touch gestures, the
 wheel, every key, the frame slider and the console act on the viewer at
 the other end, and a key that asks a question asks it in the browser.
@@ -298,6 +311,7 @@ For a quick look with no browser and no tunnel, the same view can be
 drawn in the terminal you are in:
 
     atomeye --tty traj.xyz:10
+    atomeye --tty ase:OUTCAR         # read with ASE, as by the viewer
 
 Each character cell is two pixels (half blocks in two colours), which
 works in any terminal with colours and through tmux; in kitty, Ghostty

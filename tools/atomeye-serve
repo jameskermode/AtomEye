@@ -39,6 +39,19 @@ MAX_LISTED = 2000
 MAX_DEPTH = 4
 
 
+# Files the viewer does not read itself but ASE does, by the names they
+# usually have: listed too. In the browser they are converted there (by
+# ASE under Pyodide); drawn here, by the ASE of this computer.
+WITH_ASE = (".traj", ".cif", ".vasp", ".poscar", ".lammpstrj", ".cell",
+            ".castep", ".geom", ".gen", ".res", ".xsf", ".con", ".cube")
+WITH_ASE_NAMES = ("POSCAR", "CONTCAR", "OUTCAR", "XDATCAR", "vasprun.xml")
+
+
+def with_ase(name):
+    return (name.lower().endswith(WITH_ASE) or name in WITH_ASE_NAMES
+            or name.startswith(("POSCAR.", "CONTCAR.", "OUTCAR.", "XDATCAR.")))
+
+
 def is_configuration(name):
     name = name.lower()
     if name.endswith(".gz"):
@@ -75,7 +88,7 @@ def listing(root, prefix, views=False):
         depth = 0 if folder == root else os.path.relpath(folder, root).count(os.sep) + 1
         # (not the whole of a home directory: a few levels down)
         folders[:] = sorted(d for d in folders if not d.startswith(".")) if depth < MAX_DEPTH else []
-        names = sorted(f for f in files if is_configuration(f))
+        names = sorted(f for f in files if is_configuration(f) or with_ase(f))
         if not names:
             continue
         relative = os.path.relpath(folder, root)
@@ -89,9 +102,11 @@ def listing(root, prefix, views=False):
                 size = 0
             pictures = ""
             if views and not name.lower().endswith(".gz"):
+                # (".traj" the viewer gives to ASE by itself)
+                reader = "ase:" if with_ase(name) and not name.lower().endswith(".traj") else ""
                 pictures = (' <a class=view href="%s/?%s" title="Drawn on this computer and '
                             'sent as pictures: for a large file on a slow line">as pictures</a>'
-                            % (prefix, html.escape(urllib.parse.urlencode({"view": path}))))
+                            % (prefix, html.escape(urllib.parse.urlencode({"view": reader + path}))))
             rows.append('<li><a href="%s/?%s">%s</a> <small>%s</small>%s</li>'
                         % (prefix, html.escape(query), html.escape(name), human(size), pictures))
             count += 1
@@ -100,7 +115,8 @@ def listing(root, prefix, views=False):
             rows.append("<p>(only the first %d are listed)</p>" % MAX_LISTED)
             break
     if not count:
-        rows.append("<p>No .xyz, .extxyz, .cfg, .pdb or .nc files here.</p>")
+        rows.append("<p>No .xyz, .extxyz, .cfg, .pdb or .nc files here, nor any "
+                    "with a name that ASE's files usually have.</p>")
     return ("<!doctype html><html lang=en><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width, initial-scale=1'>"
             "<title>Configurations - AtomEye</title>"
@@ -274,7 +290,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if name == "":
             try:
                 ask = json.loads(self.body() or b"{}")
-                file = str(ask["file"])
+                # ("ase:file", "ase+format:file": read with ASE)
+                reader, file = viewport.through_ase(str(ask["file"]))
                 if file.startswith("data/"):
                     file = file[5:]
                 parts = [p for p in file.split("/") if p]
@@ -286,7 +303,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     raise ValueError
             except (ValueError, KeyError, TypeError):
                 return self.answer(404, "no such file\n")
-            options = {}
+            options = {"reader": reader} if reader else {}
             for key in ("width", "height"):
                 if isinstance(ask.get(key), int) and 16 <= ask[key] <= 4096:
                     options[key] = ask[key]
