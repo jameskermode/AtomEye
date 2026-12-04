@@ -354,13 +354,23 @@ void Neighborlist_Recreate
         pe ("Neighborlist_Recreate: checksum failed.\n");
     N->list = &N->idx[2*(*np)] + 1;
     /* Each atom writes only to its own stretch of the list, so the atoms */
-    /* can be shared among threads, as long as no stretch overflows: an   */
-    /* overflow makes room by moving the stretches of other atoms         */
-    /* (Iappend). Those are counted here instead, and if there are any    */
-    /* the list is made again, one atom at a time, below.                 */
+    /* can be shared among threads, as long as no stretch overflows. What */
+    /* does not fit is counted for each atom, and if there was any, the   */
+    /* stretches are made the sizes that are needed and the list is made  */
+    /* again. (Making room for one neighbour at a time by moving the      */
+    /* stretches of the other atoms, as Iappend does, takes a time that   */
+    /* goes as the square of the number of atoms: a configuration much    */
+    /* denser than its elements suggest, one whose cell is too small for  */
+    /* its atoms above all, then never finished loading.)                 */
     {
-        int a, b, c, bin, other, overflow = 0;
+        int a, b, c, bin, other, overflow, *more;
         double dsa[DIMENSION], dxa[DIMENSION];
+        long long needed;
+        more = (int *) calloc (MAX(1,*np), sizeof(int));
+        if (more == NULL)
+            pe ("Neighborlist_Recreate: out of memory.\n");
+      fill:
+        overflow = 0;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic,2048) reduction(+:overflow) \
     private(b,c,bin,other,dsa,dxa)
@@ -385,13 +395,41 @@ void Neighborlist_Recreate
                     {
                         if (N->idx[2*a+1] < N->idx[2*a+2])
                             N->list[N->idx[2*a+1]++] = other;
-                        else overflow++;
+                        else
+                        {
+                            more[a]++;
+                            overflow++;
+                        }
                     }
                 }
             }
         if (overflow)
-            for (a=0; a<*np; a++) N->idx[2*a+1] = N->idx[2*a];
-        else goto atom_atom_done;
+        {
+            for (needed=0,a=0; a<*np; a++)
+            {
+                more[a] += N->idx[2*a+1] - N->idx[2*a];
+                needed += more[a];
+            }
+            if (needed > INT_MAX / 2)
+                pe ("Neighborlist_Recreate: the atoms have %.0f neighbours "
+                    "each on average,\ntoo many to list. Is the cell of this "
+                    "configuration right for its atoms?\n",
+                    2. * needed / *np);
+            Fprintf (info, "(more neighbours than expected, %.1f for an atom "
+                     "on average:\n the list is made again with room for "
+                     "them)\n", (N->pairwise ? 2. : 1.) * needed / *np);
+            n = (int) needed;
+            REALLOC( Neighborlist_Recreate, N->idx, 2*(*np)+1+n, int );
+            N->idx[0] = N->idx[1] = 0;
+            for (a=1; a<*np; a++)
+                N->idx[2*a] = N->idx[2*a+1] = N->idx[2*a-1] + more[a-1];
+            N->idx[2*(*np)] = n;
+            N->list = &N->idx[2*(*np)] + 1;
+            memset (more, 0, (*np) * sizeof(int));
+            goto fill;
+        }
+        free (more);
+        goto atom_atom_done;
     }
     for (i=0; i<*np; i++)
     { /* already compressed bin-bin list */
