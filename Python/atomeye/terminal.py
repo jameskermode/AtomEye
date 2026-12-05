@@ -22,6 +22,12 @@ mouse for selecting text); the wheel moves in and out; a double
 click or a right click on an atom says what it is; the keys are
 AtomEye's (F1 lists them in a window, not here). q or Ctrl-C leaves.
 
+Where there is no dragging, on a screen that is touched (Blink on an
+iPad sends a swipe as the wheel), the backslash has swipes turn the
+view, up and down and sideways, and the backslash again has them move
+in and out as before; with ATOMEYE_TTY_SWIPE set it starts that way.
+The arrow keys turn the view too.
+
 ` (the backtick) asks for a command on the last line, as at AtomEye's
 prompt: "load_config other.xyz", "rotate 1 0.2". Tab completes its
 name, or shows the names it could be; Esc or the backtick again gives
@@ -69,6 +75,9 @@ STARTUP = ("change_atom_r_ratio -2", "toggle_bond_mode")
 STARTUP_UP_TO = 20000
 # a picture shown as itself (kitty, iTerm2) is at most this wide while the
 # view moves, and of the terminal's own pixels once it has rested
+# a step of the wheel turns the view this far (in units of pi) when
+# swipes turn it
+SWIPE_TURN = 0.02
 MOVING_WIDTH = 800
 RESTED = 0.4
 
@@ -289,7 +298,7 @@ def parse(data):
 
     ("key", name or number of the key symbol, modifiers)
     ("mouse", kind, column, row, button, buttons, modifiers)   from 1
-    ("wheel", column, row, direction, modifiers)
+    ("wheel", column, row, direction, modifiers, sideways)
     ("quit",)
     """
     out, at = [], 0
@@ -313,7 +322,10 @@ def parse(data):
             modifiers = (SHIFT if b & 4 else 0) | (ALT if b & 8 else 0) | \
                 (CONTROL if b & 16 else 0)
             if b & 64:
-                out.append(("wheel", x, y, 1 if not b & 1 else -1, modifiers))
+                # (up, down; and sideways, which a finger on a screen
+                # sends too: left, right)
+                out.append(("wheel", x, y, 1 if not b & 1 else -1, modifiers,
+                            bool(b & 2)))
             else:
                 button = (1, 2, 3)[b & 3] if b & 3 < 3 else 1
                 held = {1: 1, 2: 4, 3: 2}[button]
@@ -540,6 +552,10 @@ def run(path, how=None, stdin=None, stdout=None):
         frame_log = (open(os.environ["ATOMEYE_TTY_LOG"], "a")
                      if os.environ.get("ATOMEYE_TTY_LOG") else None)
         move, awaiting = None, 0.0
+        # (a screen that is touched, as of Blink on an iPad, sends a swipe
+        # as the wheel and has no drag: the backslash has swipes turn
+        # the view, and ATOMEYE_TTY_SWIPE starts that way)
+        swipes, turn = bool(os.environ.get("ATOMEYE_TTY_SWIPE")), [0.0, 0.0]
         wipe = False
         image, image_size = 1, None     # (of the kitty protocol: see kitty())
         starting = time.monotonic() + 60     # until the atoms are counted
@@ -688,9 +704,18 @@ def run(path, how=None, stdin=None, stdout=None):
                     paint()
                     if typed.strip():
                         lines.append(typed.strip())
+                elif event == ("key", 92, 0):
+                    # the backslash: whether swipes turn the view
+                    swipes = not swipes
+                    last_line = None
+                    say("swipes turn the view (\\ again: they move in and out)" if swipes
+                        else "swipes move in and out (\\ again: they turn the view)")
                 elif event[0] == "key":
                     lines.append("event key %s %d %d" % (event[1], event[2], ms))
-                elif event[0] == "wheel":
+                elif event[0] == "wheel" and swipes:
+                    # (how far, kept until the viewer has drawn the last)
+                    turn[0 if not event[5] else 1] += SWIPE_TURN * event[3]
+                elif event[0] == "wheel" and not event[5]:
                     x, y = cell(event[1], event[2])
                     lines.append("event wheel %d %d %d %d %d" % (x, y, event[3], event[4], ms))
                 elif event[0] == "mouse":
@@ -717,6 +742,10 @@ def run(path, how=None, stdin=None, stdout=None):
             if move and (not awaiting or time.monotonic() - awaiting > 10):
                 session.send(move)
                 move, awaiting = None, time.monotonic()
+            if (turn[0] or turn[1]) and (not awaiting or time.monotonic() - awaiting > 10):
+                session.send(*["rotate %d %.4f" % (axis, turn[axis])
+                               for axis in (0, 1) if turn[axis]])
+                turn, awaiting = [0.0, 0.0], time.monotonic()
             for line, body in session.read(0 if ready else 0.02):
                 kind = line[:1]
                 if kind in ("F", "N"):
