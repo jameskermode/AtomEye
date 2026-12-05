@@ -3,6 +3,13 @@ Shimizu; with their permission it is now distributed under the MIT
 licence. The viewer with its Python module and the notebook widget are
 also on PyPI: `pip install atomeye` and `pip install atomeye-widget`.
 
+New in 3.3.2:
+
+- **`atomeye --tty` where there is no dragging** (Blink Shell on iOS,
+  where a swipe is the scroll wheel): the backslash makes swipes turn
+  the view, and again makes them move in and out as before.
+  `ATOMEYE_TTY_SWIPE=1` starts that way.
+
 New in 3.3.1:
 
 - **Faster where it was sluggish.** Dragging a large configuration no
