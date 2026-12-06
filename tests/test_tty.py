@@ -112,9 +112,10 @@ assert terminal.how_to_show("kitty", {"TMUX": "x"}) == "kitty"
 def session(how, columns=60, rows=20, path=SI + ":1", locale="en_GB.UTF-8"):
     pid, fd = pty.fork()
     if pid == 0:
-        os.environ.update(TERM="xterm-256color", COLORTERM="truecolor", LANG=locale)
-        for name in ("TMUX", "STY", "KITTY_WINDOW_ID", "TERM_PROGRAM", "LC_TERMINAL",
-                     "LC_ALL", "LC_CTYPE"):
+        # (LC_ALL: with LANG alone, where the machine has no such locale,
+        # Python makes LC_CTYPE C.UTF-8 for itself)
+        os.environ.update(TERM="xterm-256color", COLORTERM="truecolor", LC_ALL=locale)
+        for name in ("TMUX", "STY", "KITTY_WINDOW_ID", "TERM_PROGRAM", "LC_TERMINAL"):
             os.environ.pop(name, None)
         os.execv(sys.executable, [sys.executable, "-c", "import atomeye; atomeye.main()",
                                   "--tty" + ("=" + how if how else ""), path])
