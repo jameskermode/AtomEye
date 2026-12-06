@@ -152,6 +152,15 @@ def colours(environ=os.environ):
     return 8 if "256" in environ.get("TERM", "") else 24
 
 
+def says_utf8(environ=os.environ):
+    """Whether the locale says the terminal reads UTF-8 (the first of
+    the three that is set, as the C library takes them)."""
+    for name in ("LC_ALL", "LC_CTYPE", "LANG"):
+        if environ.get(name):
+            return "utf8" in environ[name].lower().replace("-", "")
+    return False
+
+
 def _code(r, g, b, depth):
     if depth == 24:
         return "2;%d;%d;%d" % (r, g, b)
@@ -172,12 +181,14 @@ _CELL = b"\x1b[38;2;000;000;000m\x1b[48;2;000;000;000m\xe2\x96\x80"
 _DIGITS = (7, 11, 15, 26, 30, 34)     # where the six numbers begin
 
 
-def blocks(raw, columns, rows, depth=24, before=None, fine=FINE):
+def blocks(raw, columns, rows, depth=24, before=None, fine=FINE, plain=False):
     """What draws a raw picture (R, G, B a pixel) of fine * columns x
     2 * fine * rows pixels as half blocks, each the mean of the pixels
     it covers (bytes, to be written as they are), and those means, to
     pass as "before" with the next picture: rows that are the same are
-    left as they are on the screen."""
+    left as they are on the screen. "plain" is for a terminal that
+    does not read UTF-8 and so has no half block: a space for a cell,
+    of the colour of both its halves."""
     import numpy
     pixels = numpy.frombuffer(raw, numpy.uint8, 6 * fine * fine * columns * rows)
     # (the means as sums of slices: numpy's own sum over the two short
@@ -197,8 +208,8 @@ def blocks(raw, columns, rows, depth=24, before=None, fine=FINE):
         changed = numpy.arange(rows)
     if not len(changed):
         return b"", cells
-    if depth != 24:
-        return _blocks_one_by_one(cells, changed.tolist(), columns, depth), cells
+    if depth != 24 or plain:
+        return _blocks_one_by_one(cells, changed.tolist(), columns, depth, plain), cells
     # All the cells of the rows that changed at once: the text of each
     # with its numbers put in, and of that only what is needed kept: a
     # colour that is not the last cell's, and no noughts before a number.
@@ -229,14 +240,22 @@ def blocks(raw, columns, rows, depth=24, before=None, fine=FINE):
     return b"".join(out), cells
 
 
-def _blocks_one_by_one(cells, changed, columns, depth):
-    """The same for the 256 colours of xterm, a cell at a time."""
+def _blocks_one_by_one(cells, changed, columns, depth, plain=False):
+    """The same for the 256 colours of xterm, or in spaces alone, a
+    cell at a time."""
     text = []
     for row in changed:
         upper, lower = cells[row].tolist()
         out, ink, paper = ["%s[%d;1H" % (ESC, row + 1)], None, None
         for column in range(columns):
             top, bottom = upper[column], lower[column]
+            if plain:
+                both = tuple((a + b) // 2 for a, b in zip(top, bottom))
+                if both != paper:
+                    out.append("%s[48;%sm" % (ESC, _code(*both, depth)))
+                paper = both
+                out.append(" ")
+                continue
             if top != ink:
                 out.append("%s[38;%sm" % (ESC, _code(*top, depth)))
             if bottom != paper:
@@ -407,8 +426,34 @@ class Terminal:
         tty.setraw(fd_in)
         # the other screen, no cursor, the mouse reported while a button
         # is down and in the form that has no limit on the column
-        self.write("%s[?1049h%s[?25l%s[?1000h%s[?1002h%s[?1006h%s[2J"
-                   % ((ESC,) * 6))
+        self.write("%s[?1049h%s[?25l" % (ESC, ESC))
+        # Half blocks are UTF-8. Where the locale does not say that the
+        # terminal reads it (it may all the same: the locale of another
+        # machine), the terminal is asked, then asked to (xterm and the
+        # Linux console do, for "ESC % G"), and failing that the picture
+        # is made of spaces.
+        self.utf8, self._asked = True, False
+        if not says_utf8():
+            self.utf8 = self.reads_utf8()
+            if self.utf8 is False:
+                self.write(ESC + "%G")
+                self.utf8 = self._asked = bool(self.reads_utf8())
+            self.utf8 = self.utf8 is not False
+        self.write("%s[?1000h%s[?1002h%s[?1006h%s[2J" % ((ESC,) * 4))
+
+    def reads_utf8(self, wait=0.3):
+        """Whether an e with an acute accent in UTF-8 moves the cursor
+        on by one column (not two: one for each byte); None if the
+        terminal does not say where its cursor is."""
+        self.write("\r\u00e9%s[6n\r%s[K" % (ESC, ESC))
+        reply, end = b"", time.monotonic() + wait
+        while time.monotonic() < end:
+            if select.select([self.fd], [], [], max(0, end - time.monotonic()))[0]:
+                reply += os.read(self.fd, 64)
+                found = re.search(rb"\x1b\[\d+;(\d+)R", reply)
+                if found:
+                    return int(found.group(1)) == 2
+        return None
 
     def write(self, text):
         self.out.write(text.encode("utf-8") if isinstance(text, str) else text)
@@ -429,8 +474,8 @@ class Terminal:
 
     def close(self):
         import termios
-        self.write("%s[?1006l%s[?1002l%s[?1000l%s[0m%s[?25h%s[?1049l"
-                   % ((ESC,) * 6))
+        self.write("%s[?1006l%s[?1002l%s[?1000l%s[0m%s[?25h%s[?1049l%s"
+                   % ((ESC,) * 6 + (ESC + "%@" if self._asked else "",)))
         termios.tcsetattr(self.fd, termios.TCSADRAIN, self._saved)
 
 
@@ -575,7 +620,8 @@ def run(path, how=None, stdin=None, stdout=None):
                                  for row in range(rows))
             wipe = False
             if how == "blocks":
-                text, shown = blocks(body, columns, rows, depth, shown)
+                text, shown = blocks(body, columns, rows, depth, shown,
+                                     plain=not terminal.utf8)
             elif how == "kitty":
                 drop, image = (image if image_size else 0), 3 - image
                 image_size = (wide, high)
@@ -649,6 +695,8 @@ def run(path, how=None, stdin=None, stdout=None):
 
         hint = ("%s   drag: turn   wheel: in and out   `: command   q: leave"
                 % os.path.basename(name))
+        if how == "blocks" and not terminal.utf8:
+            hint = "coarse (the terminal does not read UTF-8)   %s" % hint
         say(hint)
         running = True
         while running:

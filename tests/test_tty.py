@@ -109,11 +109,12 @@ assert terminal.how_to_show(None, {"LC_TERMINAL": "iTerm2", "TMUX": "x"}) == "bl
 assert terminal.how_to_show("kitty", {"TMUX": "x"}) == "kitty"
 
 
-def session(how, columns=60, rows=20, path=SI + ":1"):
+def session(how, columns=60, rows=20, path=SI + ":1", locale="en_GB.UTF-8"):
     pid, fd = pty.fork()
     if pid == 0:
-        os.environ.update(TERM="xterm-256color", COLORTERM="truecolor")
-        for name in ("TMUX", "STY", "KITTY_WINDOW_ID", "TERM_PROGRAM", "LC_TERMINAL"):
+        os.environ.update(TERM="xterm-256color", COLORTERM="truecolor", LANG=locale)
+        for name in ("TMUX", "STY", "KITTY_WINDOW_ID", "TERM_PROGRAM", "LC_TERMINAL",
+                     "LC_ALL", "LC_CTYPE"):
             os.environ.pop(name, None)
         os.execv(sys.executable, [sys.executable, "-c", "import atomeye; atomeye.main()",
                                   "--tty" + ("=" + how if how else ""), path])
@@ -252,6 +253,32 @@ for how in (None, "kitty", "iterm"):
     _, status = os.waitpid(pid, 0)
     assert status == 0, (name, status)
     os.close(fd)
+
+# A locale that is not UTF-8: the terminal is asked whether it reads it
+# all the same (where the cursor is after an e with an accent). One that
+# does not, and is not made to by "ESC % G", gets spaces and no blocks;
+# one that is made to gets blocks, and is put back at the end.
+assert terminal.says_utf8({"LANG": "en_GB.UTF-8"}) and terminal.says_utf8({"LC_ALL": "C.utf8"})
+assert not terminal.says_utf8({"LANG": "en_GB"}) and not terminal.says_utf8({})
+assert not terminal.says_utf8({"LC_ALL": "en_GB", "LANG": "en_GB.UTF-8"})
+for answers, plain in ((b"3", b"3"), True), ((b"3", b"2"), False), ((b"2",), False):
+    pid, fd, until = session("blocks", locale="en_GB")
+    out, left, end = b"", list(answers), time.time() + 20
+    while left and time.time() < end:
+        # (answered at once, as a terminal does: it is not waited for long)
+        if select.select([fd], [], [], 0.05)[0]:
+            out += os.read(fd, 1 << 16)
+            if out.count(b"\x1b[6n") > len(answers) - len(left):
+                os.write(fd, b"\x1b[1;" + left.pop(0) + b"R")
+    assert not left, (answers, out)
+    out += until(rb"coarse" if plain else BLOCK)
+    assert (BLOCK not in out and re.search(rb"\x1b\[48;2;\d+;\d+;\d+m +", out)) if plain \
+        else b"coarse" not in out, (answers, out[-300:])
+    assert (b"\x1b%G" in out) == (len(answers) == 2), answers
+    os.write(fd, b"q")
+    out = until(rb"\x1b\[\?1049l")
+    assert (b"\x1b%@" in out) == (answers == (b"3", b"2")), (answers, out[-80:])
+    assert os.waitpid(pid, 0)[1] == 0
 
 # Ctrl-C leaves too
 pid, fd, until = session("blocks")
