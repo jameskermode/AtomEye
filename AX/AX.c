@@ -1146,6 +1146,11 @@ int main (int argc, char *argv[])
 
 /* Set the largest available icon from an n-line stream of .xpm data */
 int AXSetIcon (int iw, int n, char *icon[])
+#ifndef HAVE_XPM
+{   /* built without libXpm: the window has no icon */
+    return(AX_WM_GIVES_NO_ICON_SIZES);
+}
+#else
 {
     int i,j,width,height,palette,size;
     double ratio;
@@ -1215,7 +1220,9 @@ int AXSetIcon (int iw, int n, char *icon[])
     }
     XFree(size_list_return);
     return(0);
-} /* end AXSetIcon() */
+}
+#endif /* HAVE_XPM */
+/* end AXSetIcon() */
 
 
 /* Check "win" and all its children for a window with "identifier" string in */

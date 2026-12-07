@@ -1,5 +1,5 @@
 project('atomeye', 'c',
-  version: '3.3.3',
+  version: '3.3.4',
   meson_version: '>=1.1.0',
   default_options: [
     # The code predates C99 in places and typedefs its own `bool`, which is
@@ -58,8 +58,15 @@ endif
 # Window system backend; see AX/AX.h and AX/AXcompat.h
 backend = get_option('window_system')
 if backend == 'x11'
-  deps += [dependency('x11'), dependency('xext'), dependency('xpm')]
+  deps += [dependency('x11'), dependency('xext')]
   backend_args = ['-DAX_BACKEND_X11']
+  # libXpm only gives the window its icon, so it is not required (it is
+  # often missing on macOS, where pip builds from the sdist with x11)
+  xpm_dep = dependency('xpm', required: false)
+  if xpm_dep.found()
+    deps += xpm_dep
+    backend_args += '-DHAVE_XPM'
+  endif
 elif backend == 'sdl3'
   deps += dependency('sdl3')
   backend_args = ['-DAX_BACKEND_SDL3']

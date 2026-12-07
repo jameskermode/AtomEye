@@ -179,8 +179,10 @@ There are two ways to drive the viewer yourself:
   viewer inside the Python process on its own thread. It adds callbacks
   when atoms are clicked and `get_visible()`, and `display()` to put a
   snapshot in a Jupyter notebook. It is not available on Windows (the
-  wheel for Windows has the viewer program without this module), and
-  see the platform notes below for macOS and SDL.
+  wheel for Windows has the viewer program without this module), nor
+  with a Python newer than the wheels were built for (such a Python
+  gets the same kind of wheel), and see the platform notes below for
+  macOS and SDL.
 
 Both have the same command methods (`capture`, `resize`,
 `aux_property_coloring`, `draw_arrows`, ...) and take `nowindow=True` to
@@ -368,7 +370,7 @@ On Debian or Ubuntu:
 
     sudo apt install build-essential pkg-config libpng-dev libjpeg-dev \
         libedit-dev libpcre2-dev libhdf5-dev
-    sudo apt install libx11-dev libxext-dev libxpm-dev   # for x11
+    sudo apt install libx11-dev libxext-dev libxpm-dev   # for x11 (libxpm: window icon, optional)
     sudo apt install libsdl3-dev                         # for sdl3
     pip install meson ninja pyleri
 

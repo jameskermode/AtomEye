@@ -3,6 +3,16 @@ Shimizu; with their permission it is now distributed under the MIT
 licence. The viewer with its Python module and the notebook widget are
 also on PyPI: `pip install atomeye` and `pip install atomeye-widget`.
 
+New in 3.3.4:
+
+- **`pip install atomeye` / `uv tool install atomeye` with Python
+  3.15**, which had no wheel and fell back to building from source:
+  there are now wheels for 3.15, and for any newer Python a wheel of
+  the viewer without the in-process `AtomEyeViewer` (as on Windows),
+  so that a new Python never means a build from source.
+- **Building from source with X11 no longer needs libXpm**, which only
+  gives the window its icon (it is often missing on macOS).
+
 New in 3.3.3:
 
 - **`atomeye --tty` in a terminal that does not read UTF-8** (a locale
