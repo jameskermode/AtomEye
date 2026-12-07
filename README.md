@@ -316,7 +316,10 @@ drawn in the terminal you are in:
 Each character cell is two pixels (half blocks in two colours), which
 works in any terminal with colours and through tmux; in kitty, Ghostty
 and WezTerm, and in iTerm2 (also through ssh), the picture itself is
-shown (`--tty=blocks`, `--tty=kitty` or `--tty=iterm` chooses). Drag
+shown (`--tty=blocks`, `--tty=kitty` or `--tty=iterm` chooses). Half
+blocks are UTF-8: where the locale is another (`LANG=en_GB`), the
+terminal is asked whether it reads UTF-8, then asked to, and failing
+that gets a coarser picture of one colour a cell. Drag
 with the mouse to turn the view (Alt-drag for the viewer's Shift-drag,
 which moves the atoms through the periodic cell: terminals keep Shift
 with the mouse for selecting text), the wheel moves in and out, the keys
