@@ -44,6 +44,32 @@ jobs:
           echo "PKG_CONFIG_PATH=$(brew --prefix)/opt/jpeg-turbo/lib/pkgconfig:/tmp/atomeye-hdf5/lib/pkgconfig" >> "$GITHUB_ENV"
       - name: Build and test wheels
         run: python -m cibuildwheel --output-dir wheelhouse
+      # For a Python newer than those built above (a new one comes out each
+      # October, before the wheels here know of it), a wheel for any Python
+      # 3: the cp313 one without the in-process extension module _atomeye,
+      # as for Windows. Installers prefer a wheel made for their own
+      # Python, so only a Python that has none gets this one; without it
+      # they would build the sdist.
+      - name: Wheel for any Python 3
+        shell: bash
+        run: |
+          python -m pip install wheel
+          src=$(ls wheelhouse/*-cp313-cp313-*.whl)
+          python -m wheel unpack "$src" -d any
+          ext=$(find any -name '_atomeye*.so')
+          test -n "$ext" && rm $ext
+          mkdir anypacked
+          python -m wheel pack any/atomeye-* -d anypacked
+          python -m wheel tags --python-tag py3 --abi-tag none --remove anypacked/*.whl
+          ls anypacked
+          ! python -m zipfile -l anypacked/*.whl | grep -q '_atomeye'
+          python -m venv tryany
+          tryany/bin/python -m pip install anypacked/*.whl ase
+          tryany/bin/python -c "import atomeye; print(atomeye.find_binary())"
+          (cd tests && ../tryany/bin/python test_process.py)
+          (cd tests && ! ../tryany/bin/python -c "import atomeye; atomeye.AtomEyeViewer()" 2> viewer.err)
+          grep -q AtomEyeProcess tests/viewer.err
+          mv anypacked/*.whl wheelhouse/
       - name: List wheel contents
         shell: bash
         run: |

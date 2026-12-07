@@ -58,10 +58,12 @@
 #include <sys/ipc.h>
 #include <sys/shm.h>
 #include <sys/types.h>
+#ifdef HAVE_XPM
 #ifdef _SunOS
 #include <SunOS/xpm.h>
 #else
 #include <X11/xpm.h>
+#endif
 #endif
 #else
 #include <sys/types.h>
