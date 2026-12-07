@@ -317,4 +317,15 @@ else:
     assert os.waitpid(pid, 0)[1] == 0
     os.chdir(here)
 
+# A viewer that gives up (here the Python it converts with, which is not
+# one with ASE) says why once the screen is put back, where it can be
+# read, and the command fails; it had been a blank screen and status 0.
+os.environ["ATOMEYE_PYTHON"] = "false"
+pid, fd, until = session("blocks", path="ase:" + SI)
+said = until(rb"\x1b\[\?1049l[\s\S]*conversion by ASE stopped")
+assert b"the viewer has ended" in said, said[-300:]
+status = os.waitpid(pid, 0)[1]
+assert os.waitstatus_to_exitcode(status) == 1, status
+del os.environ["ATOMEYE_PYTHON"]
+
 print("tty test passed")
