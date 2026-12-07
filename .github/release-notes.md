@@ -3,6 +3,13 @@ Shimizu; with their permission it is now distributed under the MIT
 licence. The viewer with its Python module and the notebook widget are
 also on PyPI: `pip install atomeye` and `pip install atomeye-widget`.
 
+New in 3.3.3:
+
+- **`atomeye --tty` in a terminal that does not read UTF-8** (a locale
+  such as `LANG=en_GB`, as on a Raspberry Pi, where every half block
+  was an â): the terminal is asked whether it reads UTF-8, then asked
+  to, and failing that gets a coarser picture of one colour a cell.
+
 New in 3.3.2:
 
 - **`atomeye --tty` where there is no dragging** (Blink Shell on iOS,
