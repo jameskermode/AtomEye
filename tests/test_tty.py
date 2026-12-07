@@ -127,10 +127,15 @@ def session(how, columns=60, rows=20, path=SI + ":1", locale="en_GB.UTF-8"):
         while time.time() < end:
             ready, _, _ = select.select([fd], [], [], 0.05)
             if ready:
+                # (when the program has ended, reading fails on Linux
+                # and reads nothing on macOS)
                 try:
-                    out += os.read(fd, 1 << 16)
+                    more = os.read(fd, 1 << 16)
                 except OSError:
                     break
+                if not more:
+                    break
+                out += more
             elif seen and time.time() > seen:
                 return out
             if not seen and re.search(pattern, out):
