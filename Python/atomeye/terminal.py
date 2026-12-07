@@ -38,6 +38,7 @@ error) is shown over the foot of the picture, as many lines as it is,
 until the next key or click.
 """
 import base64
+import collections
 import os
 import re
 import select
@@ -508,6 +509,9 @@ def run(path, how=None, stdin=None, stdout=None):
     resized = [False]
     previous = signal.signal(signal.SIGWINCH, lambda *_: resized.__setitem__(0, True))
     status, said = "", ""
+    # (the last things the viewer said: if it ends by itself, they say
+    # why, and the screen they were shown on is gone)
+    lately = collections.deque(maxlen=12)
     try:
         def layout():
             """columns and rows of the picture, its size in pixels, and
@@ -659,6 +663,8 @@ def run(path, how=None, stdin=None, stdout=None):
             burst_at = now
             if text.strip() in ("error", "quit"):
                 return
+            if text.strip():
+                lately.append(text.rstrip())
             burst.append(text.rstrip())
             settled = False
             if text.strip() and now > starting:
@@ -819,6 +825,12 @@ def run(path, how=None, stdin=None, stdout=None):
         if session:
             session.close()
         terminal.close()
+    if status and session and session.returncode:
+        # the viewer gave up (a file it could not read, ASE missing, ...)
+        print("atomeye --tty: %s:" % status, file=sys.stderr)
+        for line in lately:
+            print("  " + line, file=sys.stderr)
+        return 1
     return 0
 
 

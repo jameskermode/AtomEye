@@ -368,6 +368,11 @@ class Session:
             return got
 
     @property
+    def returncode(self):
+        """The viewer's exit status once it has ended, else None."""
+        return self._proc.poll()
+
+    @property
     def closed(self):
         with self._lock:
             return self._closed and not self._records

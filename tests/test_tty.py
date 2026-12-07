@@ -127,10 +127,15 @@ def session(how, columns=60, rows=20, path=SI + ":1", locale="en_GB.UTF-8"):
         while time.time() < end:
             ready, _, _ = select.select([fd], [], [], 0.05)
             if ready:
+                # (when the program has ended, reading fails on Linux
+                # and reads nothing on macOS)
                 try:
-                    out += os.read(fd, 1 << 16)
+                    more = os.read(fd, 1 << 16)
                 except OSError:
                     break
+                if not more:
+                    break
+                out += more
             elif seen and time.time() > seen:
                 return out
             if not seen and re.search(pattern, out):
@@ -316,5 +321,16 @@ else:
     until(rb"\x1b\[\?1049l")
     assert os.waitpid(pid, 0)[1] == 0
     os.chdir(here)
+
+# A viewer that gives up (here the Python it converts with, which is not
+# one with ASE) says why once the screen is put back, where it can be
+# read, and the command fails; it had been a blank screen and status 0.
+os.environ["ATOMEYE_PYTHON"] = "false"
+pid, fd, until = session("blocks", path="ase:" + SI)
+said = until(rb"\x1b\[\?1049l[\s\S]*conversion by ASE stopped")
+assert b"the viewer has ended" in said, said[-300:]
+status = os.waitpid(pid, 0)[1]
+assert os.waitstatus_to_exitcode(status) == 1, status
+del os.environ["ATOMEYE_PYTHON"]
 
 print("tty test passed")
