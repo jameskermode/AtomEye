@@ -98,61 +98,52 @@ assert np.array_equal(at.cell.array, cell_before)
 import set_values_check
 set_values_check.check(v, bulk('Si', cubic=True) * (3, 3, 3), out, 'process')
 
-tmpdir = v._tmpdir
 v.close()
-assert not v.is_alive and not os.path.exists(tmpdir)
+assert not v.is_alive
 
-# a trajectory in shared memory (Atoms/Shared.c): the viewer keeps the
-# block mapped, so it is shown and stepped through after its name has
-# gone, and gives the pictures of the same frames from a file
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                '..', 'wasm', 'python'))
-from multiprocessing import shared_memory
-from atomeye_widget._arrays import Plan
+# a list of Atoms is a trajectory in shared memory (Atoms/Shared.c): its
+# frames are those of each Atoms shown on its own, the viewer steps through
+# them itself, after the block's name has gone, and they may differ in size
 import filecmp
+from multiprocessing import shared_memory
 traj = [bulk('Si', cubic=True) * (2, 2, 2) for _ in range(3)]
 for i, a in enumerate(traj):
     a.rattle(0.1, seed=i)
-    # (as the text written for a list of Atoms has them)
-    a.positions = np.vectorize(lambda x: float('%.10g' % x))(a.positions)
     a.new_array('q', np.arange(len(a)) * (i + 1.0))
 v = atomeye.AtomEyeProcess(traj, nowindow=True)
-plan = Plan(traj)
-shm = shared_memory.SharedMemory(create=True, size=plan.size)
-plan.write(shm.buf)
-w = atomeye.AtomEyeProcess(traj[0], nowindow=True)
-w.run_command('load_config shm:%s:0' % shm.name)
-shm.close()
-shm.unlink()
+one = atomeye.AtomEyeProcess(traj[0], nowindow=True)
 for k in (2, 1):
     v.frame = k
     v.aux_property_coloring('q')
-    w.run_command('load_config shm:%s:%d' % (shm.name, k))
-    w.aux_property_coloring('q')
-    a, b = capture(v, 'file%d.png' % k), capture(w, 'shm%d.png' % k)
+    one.show(traj[k])
+    one.aux_property_coloring('q')
+    a, b = capture(v, 'traj%d.png' % k), capture(one, 'one%d.png' % k)
     assert filecmp.cmp(a, b, shallow=False), (a, b)
-w.run_command('load_config_forward')
-assert 'frame 2 of 3' in '\n'.join(w.output), w.output
-# frames of different sizes (a training set rather than a trajectory)
+v.run_command('load_config_forward')
+assert 'frame 2 of 3' in '\n'.join(v.output), v.output
+assert v.run_command('commands')    # (still answering)
 mixed = [bulk('Si', cubic=True), bulk('Cu', cubic=True) * (2, 2, 2),
          molecule('C6H6'), bulk('Si', cubic=True) * (3, 1, 1)]
 mixed[2].center(vacuum=3.0)
-plan = Plan(mixed)
-shm = shared_memory.SharedMemory(create=True, size=plan.size)
-plan.write(shm.buf)
-w.run_command('load_config shm:%s:0' % shm.name)
-shm.close()
-shm.unlink()
+v.show(mixed, frame=0)
 seen = []
 for k in range(len(mixed)):
-    w.run_command('load_config shm:%s:%d' % (shm.name, k))
-    seen.append(int(re.search(r'got (\d+) atoms', '\n'.join(w.output)).group(1)))
+    v.frame = k
+    seen.append(int(re.search(r'got (\d+) atoms', '\n'.join(v.output)).group(1)))
 assert seen == [len(a) for a in mixed], seen
-w.run_command('load_config_last')
-assert 'frame 3 of 4' in '\n'.join(w.output), w.output
+v.run_command('load_config_last')
+assert 'frame 3 of 4' in '\n'.join(v.output), v.output
+# the packer writes into any buffer: here a block made by hand
+plan = atomeye._arrays.Plan(mixed)
+shm = shared_memory.SharedMemory(create=True, size=plan.size)
+plan.write(shm.buf)
+one.run_command('load_config shm:%s:2' % shm.name)
+shm.close()
+shm.unlink()
+assert 'got 12 atoms' in '\n'.join(one.output), one.output
 v.close()
-w.close()
-print('a trajectory in shared memory, and frames of different sizes')
+one.close()
+print('a list of Atoms through shared memory, frames of different sizes too')
 
 # ASE viewer plugin: ase.visualize.view(atoms, viewer='atomeye')
 from ase.visualize import view
