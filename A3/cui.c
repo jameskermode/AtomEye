@@ -3733,7 +3733,8 @@ static const double *cui_source_open
 {
     const char *name = Config_shared_name (source);
     memset (s, 0, sizeof(*s));
-#ifdef ATOMEYE_LIB
+#if defined(ATOMEYE_LIB) || defined(AX_BACKEND_WASM)
+    /* (the Python module's and the browser's: memory they have filled) */
     if (!strncmp(source, "mem:", 4))
     {
         unsigned long long at = strtoull (source+4, NULL, 16);
@@ -6662,6 +6663,18 @@ EMSCRIPTEN_KEEPALIVE int atomeye_wasm_step(void)
 }
 
 /* Run one command line; returns "" or a message such as an error. */
+/* Room in the module's memory for the page to put numbers in, for */
+/* set_aux and set_positions with "mem:ADDRESS" (wasm/atomeye.js)  */
+EMSCRIPTEN_KEEPALIVE void *atomeye_wasm_alloc(int bytes)
+{
+    return malloc ((size_t) MAX(bytes, 8));
+}
+
+EMSCRIPTEN_KEEPALIVE void atomeye_wasm_free(void *p)
+{
+    free (p);
+}
+
 EMSCRIPTEN_KEEPALIVE const char *atomeye_wasm_command(const char *line)
 {
     static char cmd[CUI_LINEMAX];

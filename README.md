@@ -228,7 +228,10 @@ The commands behind these, `set_aux NAME SOURCE ROWS [COLS]` and
 `set_positions SOURCE ROWS [the cell's nine numbers]`, take doubles row
 by row from `shm:NAME`, a block of shared memory that another program
 made (Python's `multiprocessing.shared_memory`: POSIX shared memory, or
-a named file mapping on Windows). Not in the browser.
+a named file mapping on Windows). In the browser the page puts the
+numbers in the viewer's own memory (`setProperty()` and `setPositions()`
+of `wasm/atomeye.js`), and the notebook widget has the same two methods
+as the Python viewers (below).
 
 ### Notebook widget
 
@@ -242,6 +245,19 @@ WASM notebooks) and Jupyter:
     w = AtomEyeWidget(atoms)          # in marimo: mo.ui.anywidget(w)
     w.frame = 5
     w.run_command("aux_property_coloring 0")
+
+Numbers worked out in the notebook are sent on their own, as with the
+Python viewers, without the atoms going to the browser again:
+
+    w.set_property("csp", csp)        # one per atom, or n by k
+    w.aux_property_coloring("csp")
+    w.set_positions(new_positions)    # and the cell, with cell=...
+
+They go as binary (8 bytes a number, not text) in the widget's state,
+beside the commands, so a view of the widget made later shows them too.
+They are for the frame on show: `show()` or another `frame` takes them
+away. Each change sends all the numbers set for that frame, so with very
+many atoms keep to the properties being looked at.
 
 A complete marimo notebook to try it with: save this as `widget.py` and
 run `uv run --with atomeye-widget --with ase --with marimo marimo run widget.py`.

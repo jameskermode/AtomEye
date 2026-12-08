@@ -107,17 +107,42 @@ def to_extxyz(atoms):
     return "".join(frames), len(frames)
 
 
-def _count_frames(text):
+def _frame_sizes(text):
+    """The number of atoms of each frame of Extended XYZ text."""
     lines = text.splitlines()
-    i = count = 0
+    i = 0
+    sizes = []
     while i < len(lines) and lines[i].strip():
         try:
-            i += int(lines[i].split()[0]) + 2
+            n = int(lines[i].split()[0])
         except ValueError:
             raise ValueError("not Extended XYZ text: line %d should be "
                              "a number of atoms" % (i + 1)) from None
-        count += 1
-    return count
+        sizes.append(n)
+        i += n + 2
+    return sizes
+
+
+def _count_frames(text):
+    return len(_frame_sizes(text))
+
+
+def _doubles(values, n, cols, what):
+    """values as the bytes of n rows of `cols` doubles, and its columns."""
+    import numpy as np
+    values = np.ascontiguousarray(values, dtype=np.float64)
+    if values.ndim == 1 and cols is None:
+        cols = 1
+    elif values.ndim == 2 and cols in (None, values.shape[1]):
+        cols = values.shape[1]
+    else:
+        raise ValueError("%s: expected %s, got shape %s" % (
+            what, "(%d,)" % n if cols is None else "(%d, %d)" % (n, cols),
+            values.shape))
+    if values.shape[0] != n:
+        raise ValueError("%s: expected %d rows, got shape %s"
+                         % (what, n, values.shape))
+    return values.tobytes(), cols
 
 
 class AtomEyeWidget(anywidget.AnyWidget):
@@ -147,6 +172,10 @@ class AtomEyeWidget(anywidget.AnyWidget):
     width = traitlets.Int(600).tag(sync=True)
     height = traitlets.Int(450).tag(sync=True)
     commands = traitlets.List(traitlets.Unicode()).tag(sync=True)
+    # numbers from Python for the frame on show (set_property() and
+    # set_positions()): what is under a command of `commands` goes with
+    # it, so that a new view of the widget does what the others did
+    values = traitlets.Dict().tag(sync=True)
     startup = traitlets.Unicode(None, allow_none=True).tag(sync=True)
     png = traitlets.Bytes(b"").tag(sync=True)
 
@@ -158,6 +187,7 @@ class AtomEyeWidget(anywidget.AnyWidget):
         #: (command, message) pairs the viewer has reported, mostly errors
         self.messages = []
         self.on_msg(self._on_message)
+        self._sizes = []
         if atoms is not None:
             self.show(atoms, frame)
 
@@ -181,9 +211,58 @@ class AtomEyeWidget(anywidget.AnyWidget):
         if not -n <= frame < n:
             raise IndexError("frame %d out of range: there are %d" % (frame, n))
         self.n_frames = n
+        self._sizes = _frame_sizes(text)
         with self.hold_sync():
             self.frame = frame % n
             self.xyz = text
+            self.values = {}
+
+    @traitlets.observe("frame")
+    def _frame_changed(self, change):
+        # what set_property() and set_positions() gave was for the frame
+        # that was on show
+        if self.values:
+            self.values = {}
+
+    def _queue_values(self, command, value):
+        with self.hold_sync():
+            self.values = {**self.values, command: value}
+            self.commands = self.commands + [command]
+
+    def _atoms_on_show(self):
+        if not self._sizes:
+            raise RuntimeError("nothing is shown yet")
+        return self._sizes[self.frame]
+
+    def set_property(self, name, values):
+        """Show per-atom `values` as the property `name` of the atoms on show.
+
+        Only the numbers are sent, not the atoms again: the way to show
+        something worked out in the notebook (``w.set_property("csp",
+        csp)`` and then ``w.aux_property_coloring("csp")``). An array of
+        one value per atom is `name`; one of k columns is `name0` ...
+        `name(k-1)`. A property of that name is replaced, and if it is
+        the one coloured by the colours follow. It holds for the frame on
+        show: :meth:`show` or another frame takes it away.
+        """
+        name = str(name)
+        if not name or len(name) > 60 or any(c.isspace() for c in name):
+            raise ValueError("a property name must be a word of at most 60 "
+                             "characters: %r" % (name,))
+        data, cols = _doubles(values, self._atoms_on_show(), None, "set_property")
+        self._queue_values("set_aux " + name, {"data": data, "cols": cols})
+
+    def set_positions(self, positions, cell=None):
+        """Move the atoms on show to `positions` (n by 3, Angstrom), and make
+        the cell `cell` (3 by 3, a row an edge) if it is given. Species,
+        properties and the view stay. Like :meth:`set_property`, for the
+        frame on show."""
+        data, _ = _doubles(positions, self._atoms_on_show(), 3, "set_positions")
+        value = {"data": data, "cell": None}
+        if cell is not None:
+            import numpy as np
+            value["cell"] = [float(x) for x in np.asarray(cell, dtype=float).reshape(9)]
+        self._queue_values("set_positions", value)
 
     def run_command(self, command):
         """Run an AtomEye command, such as ``"toggle_bond_mode"``,
@@ -205,7 +284,11 @@ class AtomEyeWidget(anywidget.AnyWidget):
             l for l in lines if l and not l.startswith("#")]
 
     def aux_property_coloring(self, name):
-        """Colour the atoms by the per-atom property `name`."""
+        """Colour the atoms by the per-atom property `name`, or by per-atom
+        values (sent with :meth:`set_property` as "_aux")."""
+        if not isinstance(name, (str, int)):
+            self.set_property("_aux", name)
+            name = "_aux"
         self.run_command("aux_property_coloring %s" % name)
 
     def capture(self):

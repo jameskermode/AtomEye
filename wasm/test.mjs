@@ -271,6 +271,52 @@ check("still alive", viewer.command("rotate 1 0.2") === "" && drawn(viewer.pixel
     a.destroy();
     b.destroy();
   }
+  // numbers from the page: setProperty() and setPositions() give the
+  // pictures of loading a file that has them
+  {
+    const lines = xyz.split("\n");
+    const n = Number(lines[0]);
+    const first = lines.slice(0, n + 2);
+    const q = Float64Array.from({ length: n }, (_, i) => Math.sin(1.7 * i));
+    const moved = new Float64Array(3 * n);
+    const withQ = [first[0], first[1].replace("force:R:3", "force:R:3:q:R:1")];
+    const movedText = [first[0], first[1]];
+    for (let i = 0; i < n; i++) {
+      const f = first[i + 2].trim().split(/\s+/);
+      withQ.push(`${first[i + 2]} ${q[i]}`);
+      for (let k = 0; k < 3; k++) moved[3 * i + k] = Number(f[1 + k]) + 0.2 * Math.cos(i + k);
+      movedText.push([f[0], ...moved.slice(3 * i, 3 * i + 3), ...f.slice(4)].join(" "));
+    }
+    const opts = { width: 300, height: 200, onPrint: () => {} };
+    const ref = await createViewer({ xyz: withQ.join("\n") + "\n", ...opts });
+    ref.command("aux_property_coloring q");
+    const set = await createViewer({ xyz: first.join("\n") + "\n", ...opts });
+    check("setProperty", set.setProperty("q", q) === "" &&
+          set.command("aux_property_coloring q") === "" &&
+          different(ref.pixels(), set.pixels()) === 0);
+    const bytes = new DataView(Float64Array.from(q, (x) => -x).buffer);
+    check("setProperty takes the bytes a widget's model gives",
+          set.setProperty("q", bytes) === "" && different(ref.pixels(), set.pixels()) > 0 &&
+          set.setProperty("q", new Uint8Array(q.buffer)) === "" &&
+          different(ref.pixels(), set.pixels()) === 0);
+    check("setProperty of three columns",
+          set.setProperty("f", Float64Array.from({ length: 3 * n }, (_, i) => i % 7), 3) === "" &&
+          set.command("aux_property_coloring f2") === "");
+    check("setProperty refuses what does not fit",
+          /set_aux: 63 values for 64 atoms/.test(set.setProperty("q", q.slice(1))) &&
+          /not a property name/.test(set.setProperty("two words", q)) &&
+          /not rows of 3/.test(set.setProperty("g", q.slice(2), 3)));
+    set.command("aux_property_coloring q");
+    const movedRef = await createViewer({ xyz: movedText.join("\n") + "\n", ...opts });
+    const plain = await createViewer({ xyz: first.join("\n") + "\n", ...opts });
+    check("setPositions", plain.setPositions(moved) === "" &&
+          different(movedRef.pixels(), plain.pixels()) === 0);
+    check("setPositions with a cell",
+          plain.setPositions(moved, [11, 0, 0, 0.5, 11, 0, 0, 0.3, 11]) === "" &&
+          different(movedRef.pixels(), plain.pixels()) > 0 &&
+          /nine numbers/.test(plain.setPositions(moved, [1, 2])));
+    for (const v of [ref, set, movedRef, plain]) v.destroy();
+  }
   let times = 0;
   const timed = await createViewer({ xyz, width: 300, height: 200, onDraw: (ms) => { if (ms >= 0) times++; } });
   timed.command("rotate 0 0.2");
