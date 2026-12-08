@@ -110,7 +110,7 @@
 // browser around it, and offline.
 //
 //   ?url=<address>     the configuration to show: Extended XYZ, CFG,
-//                      PDB or NetCDF, gzipped or not, or anything else
+//                      PDB, NetCDF or a LAMMPS dump, gzipped or not, or anything else
 //                      that ASE reads (the server must allow other
 //                      sites to read it: CORS)
 //   ?view=<path>       a file on the computer this is served from by
@@ -118,7 +118,7 @@
 //                      as pictures: for a large file on a slow line
 //   &frame=<n>         which frame of it
 //   &commands=<a;b;c>  AtomEye commands to run once it is shown
-import { createViewer, createRemoteViewer, completeCommand, countFrames, frameCounter } from "./atomeye.js";
+import { createViewer, createRemoteViewer, completeCommand, countFrames, frameCounter, isLammps } from "./atomeye.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view");
@@ -234,7 +234,7 @@ const baseName = (address) => decodeURIComponent(
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
 const NATIVE = /^((ext)?xyz|cfg|pdb|nc)$/;
 // (Ju Li's CFG files have all sorts of names; they say what they are)
-const forAse = (name, bytes) => !NATIVE.test(suffix(name)) &&
+const forAse = (name, bytes) => !NATIVE.test(suffix(name)) && !isLammps(name) &&
   !/Number of particles/.test(new TextDecoder().decode(bytes.subarray(0, 512)));
 let python = null;
 function ase() {
@@ -653,7 +653,7 @@ $("file").addEventListener("change", (e) => {
   if (files.length && viewer) openFiles(files).catch((err) => fail(err.message));
 });
 $("url").addEventListener("click", () => {
-  const url = window.prompt("Address of a configuration (Extended XYZ, CFG, PDB, NetCDF, or what ASE reads)", source || "https://");
+  const url = window.prompt("Address of a configuration (Extended XYZ, CFG, PDB, NetCDF, a LAMMPS dump, or what ASE reads)", source || "https://");
   if (url && url.trim() && url.trim() !== "https://") {
     play(false);
     openUrl(url).catch((err) => fail(err.message));
