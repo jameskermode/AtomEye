@@ -93,6 +93,10 @@ assert not v2.is_alive and v.is_alive
 
 assert np.array_equal(at.cell.array, cell_before)
 
+# set_property and set_positions, without loading the atoms again
+import set_values_check
+set_values_check.check(v, bulk('Si', cubic=True) * (3, 3, 3), out, 'process')
+
 tmpdir = v._tmpdir
 v.close()
 assert not v.is_alive and not os.path.exists(tmpdir)

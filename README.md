@@ -194,6 +194,33 @@ render offscreen:
     v.capture("forces.png")
     v.close()
 
+**Showing what Python works out.** Numbers computed for atoms on show
+are sent on their own, without the atoms being loaded again:
+
+    v.set_property("csp", csp)          # one value per atom, or n by k
+    v.aux_property_coloring("csp")
+    v.set_property("csp", csp_later)    # replaced; the colours follow
+    v.set_positions(new_positions)      # and the cell, with cell=...
+
+The in-process viewer reads the array where it is in memory, and
+`AtomEyeProcess` through a block of shared memory; neither writes a
+file. A million atoms: about 0.02 s for a property (0.2 s when it is the
+one coloured by, which is drawn again) and under a second for new
+positions, most of which is the neighbour list that the bonds and the
+coordination need. The viewer keeps its own copy and the `Atoms` are
+not changed, so a later `show()` or change of frame shows what the
+`Atoms` have. `aux_property_coloring()` and `draw_arrows()` send the
+named array of the `Atoms` the same way, as it is at that moment, and
+take an array of values too (or atom indices, to pick those atoms out).
+A viewer of more than `atomeye.BONDS_MAX_ATOMS` atoms (50,000) starts
+with bonds off: `toggle_bond_mode()` turns them on.
+
+The commands behind these, `set_aux NAME SOURCE ROWS [COLS]` and
+`set_positions SOURCE ROWS [the cell's nine numbers]`, take doubles row
+by row from `shm:NAME`, a block of shared memory that another program
+made (Python's `multiprocessing.shared_memory`: POSIX shared memory, or
+a named file mapping on Windows). Not in the browser.
+
 ### Notebook widget
 
 `atomeye-widget` is a separate, pure-Python package in which the viewer

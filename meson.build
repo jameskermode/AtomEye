@@ -26,6 +26,8 @@ else
   deps = [
     dependency('threads'),
     cc.find_library('m', required: false),
+    # shm_open, for set_aux and set_positions (in libc from glibc 2.34)
+    cc.find_library('rt', required: false),
     dependency('libpng'),
     dependency('libjpeg'),
     dependency('zlib'),

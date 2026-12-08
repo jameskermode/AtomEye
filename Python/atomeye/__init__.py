@@ -228,6 +228,35 @@ default_state = {
     'cutoff_lengths': []
 }
 
+#: Above this many atoms a viewer starts with bonds off (``toggle_bond_mode``
+#: turns them on): at a million atoms each picture with bonds takes seconds.
+BONDS_MAX_ATOMS = 50000
+
+
+def _initial_state(atoms):
+    """default_state, with bonds off if `atoms` (or its first frame) is large."""
+    import copy
+    state = copy.deepcopy(default_state)
+    first = atoms
+    if _is_trajectory(atoms):
+        first = atoms[0] if len(atoms) else None
+    try:
+        large = first is not None and len(first) > BONDS_MAX_ATOMS
+    except TypeError:
+        large = False
+    if large:
+        state['variables']['n->bond_mode'] = 0
+    return state
+
+
+def _per_atom(values, n, name):
+    """values as C-contiguous float64 of n rows: no copy if it is one already."""
+    values = np.ascontiguousarray(values, dtype=np.float64)
+    if values.ndim not in (1, 2) or values.shape[0] != n:
+        raise ValueError('%s: expected %d rows, got shape %s' % (name, n, values.shape))
+    return values
+
+
 name_map = {'positions': 'pos',
             'masses'   : 'mass',
             'numbers'  : 'Z' }
@@ -391,7 +420,7 @@ class AtomEyeViewer(object):
                                    'Try nowindow=True for offscreen rendering.')
             time.sleep(0.1)
         time.sleep(0.3)
-        self.set_state(default_state)
+        self.set_state(_initial_state(self.atoms))
         self.wait()
 
     def _click_hook(self, at, idx):
@@ -811,7 +840,7 @@ class AtomEyeViewer(object):
         Colour the atoms by the auxiliary property with name or index `auxprop`.
         """
         auxprop = self._property_hook(self.gcat(), auxprop)
-        self.redraw() # ensure auxprop is available
+        auxprop = self._ensure_property(auxprop)
         self.run_command("aux_property_coloring %s" % str(auxprop))
 
     def central_symmetry_coloring(self):
@@ -1019,10 +1048,85 @@ class AtomEyeViewer(object):
             self.run_command('draw_arrows off')
         else:
             property = self._property_hook(self.gcat(), property)
+            property = self._ensure_property(property)
             up1, up2, up3 = up
-            self.redraw() # ensure property is available
             self.run_command('draw_arrows %s %f %f %f %f %f %f' %
                              (str(property), scale_factor, head_height, head_width, up1, up2, up3))
+
+    def _ensure_property(self, auxprop):
+        """Have the viewer hold what auxprop names, without loading the atoms again.
+
+        A name of an array of the Atoms on show sends that array (its
+        values now); another name or a number is left to the viewer,
+        which may have it already (a column such as "force1", a property
+        set with :meth:`set_property`). Per-atom values are sent as the
+        property "_aux", and other atom indices highlight those atoms.
+        Returns what to ask the viewer for.
+        """
+        if isinstance(auxprop, (int, np.integer)):
+            return auxprop
+        if isinstance(auxprop, str):
+            arrays = getattr(self.gcat(), 'arrays', {})
+            key = {v: k for k, v in name_map.items()}.get(auxprop, auxprop)
+            if key in arrays and key != 'positions':
+                self.set_property(auxprop, arrays[key])
+            return auxprop
+        values = np.asarray(auxprop)
+        n = len(self.gcat())
+        if values.shape != (n,) or values.dtype == object:
+            # atom indices: those atoms 1, the others 0
+            index = np.atleast_1d(values).astype(int)
+            if get_fortran_indexing():
+                index = index - 1
+            values = np.zeros(n)
+            values[index] = 1.0
+        self.set_property('_aux', values)
+        return '_aux'
+
+    def set_property(self, name, values):
+        """Show per-atom `values` as the auxiliary property `name`.
+
+        Nothing else is sent and the configuration is not loaded again,
+        so this is the way to show something worked out in Python for
+        atoms already on show (``v.set_property('c_pe', pe)`` then
+        ``v.aux_property_coloring('c_pe')``). An array of one value per
+        atom is `name`; one of k columns is `name0` ... `name(k-1)`, as
+        arrays of the Atoms are. A property of that name is replaced,
+        and if it is the one coloured by, or drawn as arrows, the
+        picture follows. The viewer keeps a copy: `values` can be
+        changed or dropped afterwards. The Atoms are not changed, so a
+        later :meth:`show` or change of frame loads what they have.
+        """
+        if not name or any(c.isspace() for c in name):
+            raise ValueError('a property name must be a word: %r' % (name,))
+        if len(name) > 60:
+            raise ValueError('a property name has at most 60 characters: %r' % (name,))
+        values = _per_atom(values, len(self.gcat()), 'set_property')
+        cols = 1 if values.ndim == 1 else values.shape[1]
+        self._send_values('set_aux %s %%s %d %d' % (name, values.shape[0], cols), values)
+
+    def set_positions(self, positions, cell=None):
+        """Move the atoms on show to `positions` (n by 3, Angstrom).
+
+        The cell becomes `cell` (3 by 3, a row an edge) if it is given.
+        Species, properties and the view stay; the neighbour list,
+        bonds and coordination are worked out again. As with
+        :meth:`set_property` the Atoms are not changed.
+        """
+        positions = _per_atom(positions, len(self.gcat()), 'set_positions')
+        if positions.ndim != 2 or positions.shape[1] != 3:
+            raise ValueError('set_positions: expected shape (%d, 3), got %s'
+                             % (positions.shape[0], positions.shape))
+        command = 'set_positions %%s %d' % positions.shape[0]
+        if cell is not None:
+            cell = np.asarray(cell, dtype=float).reshape(3, 3)
+            command += ' ' + ' '.join(repr(float(x)) for x in cell.ravel())
+        self._send_values(command, positions)
+
+    def _send_values(self, command, values):
+        """Run command with %s the address of values, which is kept until it has run."""
+        self.run_command(command % ('mem:%x' % values.ctypes.data))
+        self.wait()
 
     def wait(self):
         """Sleep until this AtomEye viewer has finished processing all queued events."""
@@ -1364,7 +1468,7 @@ class AtomEyeProcess(AtomEyeViewer):
         except RuntimeError as err:
             self._cleanup()
             raise RuntimeError('AtomEye viewer did not start: %s' % err) from None
-        self.set_state(default_state)
+        self.set_state(_initial_state(self.atoms))
 
     def _read_reply(self):
         """Collect output up to the "ok" or "error" that ends a reply."""
@@ -1491,6 +1595,19 @@ class AtomEyeProcess(AtomEyeViewer):
 
     def get_visible(self):
         raise NotImplementedError('get_visible() is not available with AtomEyeProcess')
+
+    def _send_values(self, command, values):
+        """Run command with %s a block of shared memory holding values."""
+        from multiprocessing import shared_memory
+        shm = shared_memory.SharedMemory(create=True, size=max(values.nbytes, 1))
+        try:
+            view = np.ndarray(values.shape, dtype=np.float64, buffer=shm.buf)
+            view[...] = values
+            del view
+            return self.run_command(command % ('shm:' + shm.name))
+        finally:
+            shm.close()
+            shm.unlink()
 
 
 # ----------------------------------------------------------------------
