@@ -90,4 +90,8 @@ if sys.platform != 'darwin':
     capture(v2, 'cu.png')
     capture(v, 'benzene2.png')
 
+# set_property and set_positions, without loading the atoms again
+import set_values_check
+set_values_check.check(v, bulk('Si', cubic=True) * (3, 3, 3), out, 'in-process')
+
 print('atomeye ASE test passed')

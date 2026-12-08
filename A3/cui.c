@@ -3714,6 +3714,328 @@ static bool proc_load_aux(int iw, char *instr, char **outstr)
 }
 
 
+/*********************************************************************/
+/* Per-atom numbers from memory, for a program that has them already */
+/* (Python, with the atoms it is showing): set_aux makes them an     */
+/* auxiliary property and set_positions moves the atoms, neither of  */
+/* them loading the configuration again. Where the numbers are is    */
+/* the source: "shm:NAME", a block of shared memory made by another  */
+/* process (Python's multiprocessing.shared_memory: a POSIX object,  */
+/* or a named file mapping on Windows), or, in the Python module,    */
+/* "mem:ADDRESS", memory of this process, which the caller keeps     */
+/* until the command has been carried out. Doubles, row by row.      */
+/*********************************************************************/
+
+#include <stdint.h>
+#if defined(AX_BACKEND_WASM)
+#define CUI_NO_SHM
+#elif !defined(_WIN32)
+#include <sys/mman.h>
+#endif
+
+typedef struct
+{
+    const double *data;
+    size_t bytes;
+    void *base;      /* what was mapped, if anything */
+#ifdef _WIN32
+    HANDLE mapping;
+#endif
+} CuiSource;
+
+/* Make the doubles of `source` readable: at least `bytes` of them. */
+/* NULL if they are not, with what is wrong in err.                 */
+static const double *cui_source_open
+(const char *source, size_t bytes, CuiSource *s, char *err, size_t errsize)
+{
+    memset (s, 0, sizeof(*s));
+    s->bytes = bytes;
+#ifdef ATOMEYE_LIB
+    if (!strncmp(source, "mem:", 4))
+    {
+        unsigned long long at = strtoull (source+4, NULL, 16);
+        if (at == 0)
+        {
+            snprintf (err, errsize, "%s is no address", source);
+            return (NULL);
+        }
+        return (s->data = (const double *)(uintptr_t) at);
+    }
+#endif
+    if (!strncmp(source, "shm:", 4))
+    {
+#if defined(CUI_NO_SHM)
+        snprintf (err, errsize, "there is no shared memory here");
+        return (NULL);
+#elif defined(_WIN32)
+        SIZE_T have;
+        MEMORY_BASIC_INFORMATION info;
+        s->mapping = OpenFileMappingA (FILE_MAP_READ, FALSE, source+4);
+        if (s->mapping == NULL)
+        {
+            snprintf (err, errsize, "no shared memory %s", source+4);
+            return (NULL);
+        }
+        s->base = MapViewOfFile (s->mapping, FILE_MAP_READ, 0, 0, 0);
+        have = (s->base && VirtualQuery(s->base, &info, sizeof(info))) ?
+            info.RegionSize : 0;
+        if ( (s->base == NULL) || (have < bytes) )
+        {
+            snprintf (err, errsize, "shared memory %s has fewer than the "
+                      "%llu bytes asked for", source+4,
+                      (unsigned long long) bytes);
+            if (s->base) UnmapViewOfFile (s->base);
+            CloseHandle (s->mapping);
+            memset (s, 0, sizeof(*s));
+            return (NULL);
+        }
+        return (s->data = (const double *) s->base);
+#else
+        char name[256];
+        struct stat st;
+        int fd;
+        snprintf (name, sizeof(name), "/%s", source+4);
+        fd = shm_open (name, O_RDONLY, 0);
+        if (fd < 0)
+        {
+            snprintf (err, errsize, "no shared memory %s", source+4);
+            return (NULL);
+        }
+        if ( (fstat(fd, &st) != 0) || ((size_t) st.st_size < bytes) )
+        {
+            close (fd);
+            snprintf (err, errsize, "shared memory %s has fewer than the "
+                      "%llu bytes asked for", source+4,
+                      (unsigned long long) bytes);
+            return (NULL);
+        }
+        s->base = (bytes > 0) ?
+            mmap (NULL, bytes, PROT_READ, MAP_SHARED, fd, 0) : NULL;
+        close (fd);
+        if (s->base == MAP_FAILED)
+        {
+            s->base = NULL;
+            snprintf (err, errsize, "shared memory %s cannot be mapped",
+                      source+4);
+            return (NULL);
+        }
+        return (s->data = (const double *) s->base);
+#endif
+    }
+    snprintf (err, errsize, "%s: a source is shm:NAME", source);
+    return (NULL);
+} /* end cui_source_open() */
+
+static void cui_source_close (CuiSource *s)
+{
+#if defined(_WIN32)
+    if (s->base) UnmapViewOfFile (s->base);
+    if (s->mapping) CloseHandle (s->mapping);
+#elif !defined(CUI_NO_SHM)
+    if (s->base) munmap (s->base, s->bytes);
+#endif
+    memset (s, 0, sizeof(*s));
+    return;
+} /* end cui_source_close() */
+
+
+/* The auxiliary property `name` (name0, name1, ... of more than one  */
+/* column) is given values[i*cols+j], added if there is none of that  */
+/* name. The colours and arrows that show it are made again.          */
+static bool cui_set_aux
+(int iw, const char *name, const double *values, int rows, int cols,
+ char **outstr)
+{
+    char label[TERMSIZE];
+    int i, j, k, first = -1, shown = FALSE;
+    if (rows != frame->np)
+    {
+        snprintf (buf, sizeof(buf), "set_aux: %d values for %d atoms",
+                  rows, frame->np);
+        *outstr = buf;
+        return FALSE;
+    }
+    for (j=0; j<cols; j++)
+    {
+        if (cols == 1) snprintf (label, sizeof(label), "%s", name);
+        else snprintf (label, sizeof(label), "%s%d", name, j);
+        for (k=0; k<CONFIG_num_auxiliary; k++)
+            if (!strcmp(CONFIG_auxiliary_name[k], label)) break;
+        if (k == CONFIG_num_auxiliary)
+        {
+            if (k == CONFIG_MAX_AUXILIARY)
+            {
+                snprintf (buf, sizeof(buf), "set_aux: no room for %s: there "
+                          "are %d auxiliary properties already", label,
+                          CONFIG_MAX_AUXILIARY);
+                *outstr = buf;
+                return FALSE;
+            }
+            CONFIG_auxiliary[k] = NULL;
+            snprintf (CONFIG_auxiliary_name[k], TERMSIZE, "%s", label);
+            CONFIG_auxiliary_unit[k][0] = EOS;
+            CONFIG_num_auxiliary++;
+        }
+        REALLOC (cui_set_aux, CONFIG_auxiliary[k], frame->np, double);
+        if (cols == 1)
+            memcpy (CONFIG_auxiliary[k], values, (size_t)rows*sizeof(double));
+        else
+            for (i=0; i<rows; i++)
+                CONFIG_auxiliary[k][i] = values[(size_t)i*cols+j];
+        if ( (!n[iw].auxiliary_thresholds_rigid) ||
+             (n[iw].auxiliary_threshold[k][0] ==
+              n[iw].auxiliary_threshold[k][1]) )
+            reset_auxiliary_threshold (iw, k);
+        if (first < 0) first = k;
+        if ( (n[iw].color_mode == COLOR_MODE_AUXILIARY) &&
+             (n[iw].auxiliary_idx == k) ) shown = TRUE;
+        if ( n[iw].arrow_mode && (k >= n[iw].arrow_idx) &&
+             (k < n[iw].arrow_idx+3) ) shown = TRUE;
+    }
+    *outstr = NULL;
+    if (!shown) return FALSE;
+    if (n[iw].arrow_mode)
+        Config_to_3D_Arrows (n[iw].arrow_idx, n[iw].arrow_scale_factor,
+                             n[iw].arrow_head_height, n[iw].arrow_head_width,
+                             n[iw].arrow_up, n[iw].arrow_overlay,
+                             n[iw].arrow_color);
+    if (n[iw].color_mode == COLOR_MODE_AUXILIARY)
+        return (color_encode_auxiliary(iw));
+    return TRUE;
+} /* end cui_set_aux() */
+
+
+/* The atoms are put at pos[3*i..3*i+2] (Cartesian, A), and the cell  */
+/* made cell[][] if that is given. What follows from where they are   */
+/* (the neighbour list, bonds, coordination) is worked out again; the */
+/* species, properties and view stay.                                 */
+static bool cui_set_positions
+(int iw, const double *pos, int rows, double cell[3][3], char **outstr)
+{
+    int i;
+    M3 HI;
+    V3 hook_s, tmp, dx;
+    if (rows != frame->np)
+    {
+        snprintf (buf, sizeof(buf), "set_positions: %d positions for %d "
+                  "atoms", rows, frame->np);
+        *outstr = buf;
+        return FALSE;
+    }
+    if (n[iw].anchor >= 0)
+    { /* (as a load does: the view keeps its place relative to the cell) */
+        V3EQV (frame->B->BALL[n[iw].anchor].x, n[iw].hook);
+        n[iw].anchor = -1;
+    }
+    V3mM3 (n[iw].hook, frame->HI, hook_s);
+    if (cell) M3EQV (cell, frame->H);
+    M3inv (frame->H, HI);
+    for (i=0; i<rows; i++)
+        V3mM3 (&pos[3*i], HI, &(frame->s[DIMENSION*i]));
+    config_build (CONFIG_CFG_LOADED, n[iw].small_cell_err_handler, NULL,
+                  FALSE, NULL, NULL);
+    V3mM3 (hook_s, frame->H, tmp);
+    V3SUB (tmp, n[iw].hook, dx);
+    V3EQV (tmp, n[iw].hook);
+    V3AdD (dx, AX_3D[iw].x);
+    for (i=0; i<frame->np; i++)
+        V3mM3 (&(frame->s[DIMENSION*i]), frame->H, frame->B->BALL[i].x);
+    atom_xtal_origin (n[iw].xtal_origin);
+    Config_to_3D_Bonds_after_load (iw);
+    if (n[iw].arrow_mode)
+        Config_to_3D_Arrows (n[iw].arrow_idx, n[iw].arrow_scale_factor,
+                             n[iw].arrow_head_height, n[iw].arrow_head_width,
+                             n[iw].arrow_up, n[iw].arrow_overlay,
+                             n[iw].arrow_color);
+    *outstr = NULL;
+    if ((n[iw].xtal_mode) && (n[iw].color_mode == COLOR_MODE_COORD))
+        assign_coordination_color (iw);
+    else if (n[iw].color_mode == COLOR_MODE_AUXILIARY)
+        color_encode_auxiliary (iw);
+    else if (!temporary_disable_bond)
+    {
+        bond_xtal_origin_update (iw);
+        bond_atom_color_update (iw);
+    }
+    return TRUE;
+} /* end cui_set_positions() */
+
+
+/* set_aux NAME SOURCE ROWS [COLS]: see above */
+static bool proc_set_aux(int iw, char *instr, char **outstr)
+{
+    char name[128], source[256], err[300];
+    int rows, cols = 1;
+    CuiSource s;
+    const double *v;
+    bool redraw;
+    if ( (instr == NULL) ||
+         (sscanf(instr, " %127s %255s %d %d", name, source, &rows, &cols) < 3) ||
+         (rows < 0) || (cols < 1) )
+    {
+        *outstr = "usage: set_aux NAME SOURCE ROWS [COLS]";
+        return FALSE;
+    }
+    if (strlen(name) + 4 > TERMSIZE)
+    {
+        snprintf (buf, sizeof(buf), "set_aux: a name has at most %d "
+                  "characters", TERMSIZE - 4);
+        *outstr = buf;
+        return FALSE;
+    }
+    v = cui_source_open (source, (size_t)rows*cols*sizeof(double), &s, err,
+                         sizeof(err));
+    if (v == NULL)
+    {
+        snprintf (buf, sizeof(buf), "set_aux: %s", err);
+        *outstr = buf;
+        return FALSE;
+    }
+    redraw = cui_set_aux (iw, name, v, rows, cols, outstr);
+    cui_source_close (&s);
+    return (redraw);
+} /* end proc_set_aux() */
+
+
+/* set_positions SOURCE ROWS [nine numbers: the cell, a row an edge] */
+static bool proc_set_positions(int iw, char *instr, char **outstr)
+{
+    char source[256], err[300];
+    double c[9], cell[3][3];
+    int rows, got, i;
+    CuiSource s;
+    const double *v;
+    bool redraw;
+    if ( (instr == NULL) ||
+         ((got = sscanf(instr, " %255s %d %lf %lf %lf %lf %lf %lf %lf %lf %lf",
+                        source, &rows, c, c+1, c+2, c+3, c+4, c+5, c+6, c+7,
+                        c+8)) < 2) || ((got != 2) && (got != 11)) ||
+         (rows < 0) )
+    {
+        *outstr = "usage: set_positions SOURCE ROWS [the cell's nine numbers]";
+        return FALSE;
+    }
+    for (i=0; i<9; i++) cell[i/3][i%3] = c[i];
+    if ( (got == 11) && (M3DETERMINANT(cell) == 0) )
+    {
+        *outstr = "set_positions: the cell is singular";
+        return FALSE;
+    }
+    v = cui_source_open (source, (size_t)rows*3*sizeof(double), &s, err,
+                         sizeof(err));
+    if (v == NULL)
+    {
+        snprintf (buf, sizeof(buf), "set_positions: %s", err);
+        *outstr = buf;
+        return FALSE;
+    }
+    redraw = cui_set_positions (iw, v, rows, (got == 11) ? cell : NULL,
+                                outstr);
+    cui_source_close (&s);
+    return (redraw);
+} /* end proc_set_positions() */
+
+
 static bool proc_look_at_the_anchor(int iw, char *instr, char **outstr)
 {
     *outstr = NULL;
@@ -4607,6 +4929,8 @@ static struct aec atomeye_commands[] = {
     {AEC_NP(script_animate), CUI_ARG_REQUIRED, NULL},
     {AEC_NP(load_atom_color),CUI_ARG_REQUIRED, "[file_name]"},
     {AEC_NP(load_aux), CUI_ARG_REQUIRED, NULL},
+    {AEC_NP(set_aux), CUI_ARG_REQUIRED, "NAME SOURCE ROWS [COLS]"},
+    {AEC_NP(set_positions), CUI_ARG_REQUIRED, "SOURCE ROWS [CELL]"},
 
     {AEC_NP(look_at_the_anchor), NULL, NULL},
     {"reset_anchor",        proc_look_at_the_anchor,    "reset", NULL},
