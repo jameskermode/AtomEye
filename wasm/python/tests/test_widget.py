@@ -85,6 +85,33 @@ def test_values():
     with pytest.raises(RuntimeError):
         AtomEyeWidget().set_property("q", [1.0])
 
+def test_atoms_go_as_numbers():
+    np = pytest.importorskip("numpy")
+    ase_build = pytest.importorskip("ase.build")
+    from atomeye_widget._arrays import Plan
+    frames = [ase_build.bulk("Si", cubic=True),
+              ase_build.bulk("Cu", cubic=True) * (2, 2, 2),
+              ase_build.molecule("H2O")]
+    frames[2].center(vacuum=3.0)
+    w = AtomEyeWidget(frames, frame=2)
+    assert w.xyz == "" and w.data.startswith(b"AtomEye arrays 1\n")
+    assert len(w.data) == Plan(frames).size
+    assert (w.n_frames, w.frame, w._sizes) == (3, 2, [8, 32, 3])
+    # set_property() takes the size of the frame on show
+    w.set_property("q", [1.0, 2.0, 3.0])
+    w.frame = 1
+    with pytest.raises(ValueError):
+        w.set_property("q", [1.0, 2.0, 3.0])
+    w.set_property("q", np.zeros(32))
+    # text is still taken as it is
+    w.show(XYZ)
+    assert w.data == b"" and w.xyz == XYZ and w._sizes == [2]
+    # the binary state goes to the browser as a buffer, not as text
+    w.show(frames[0])
+    from ipywidgets.widgets.widget import _remove_buffers
+    _, paths, buffers = _remove_buffers(w.get_state())
+    assert ["data"] in paths and sum(len(b) for b in buffers) >= len(w.data)
+
 def test_ase_atoms():
     ase_build = pytest.importorskip("ase.build")
     np = pytest.importorskip("numpy")
@@ -115,7 +142,8 @@ def test_ase_viewer_plugin():
     atoms = bulk("Cu", cubic=True)
     w = view(atoms, viewer="atomeye_widget", repeat=(2, 2, 2), width=300)
     assert isinstance(w, AtomEyeWidget)
-    assert w.xyz.startswith("32\n") and w.width == 300
+    assert w.data.startswith(b"AtomEye arrays 1\n") and w._sizes == [32]
+    assert w.width == 300
     w = view([atoms, atoms], viewer="atomeye_widget", frame=1)
     assert (w.n_frames, w.frame) == (2, 1)
 

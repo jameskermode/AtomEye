@@ -3,7 +3,9 @@
 // atomeye_widget/static/widget.js (see build.sh).
 //
 // Model (see atomeye_widget/__init__.py):
-//   xyz       extended XYZ text of the frames to show
+//   data      the frames to show as AtomEye arrays (bytes: Atoms/Shared.c),
+//             as show() sends ASE Atoms; or
+//   xyz       extended XYZ text of them, as it is given
 //   frame     which frame of it is shown
 //   width, height
 //   commands  commands run so far, in order; new entries are run as they
@@ -79,19 +81,25 @@ async function render({ model, el }) {
 
   helpButton.addEventListener("click", () => viewer.showHelp());
 
-  let shownXyz = null, shownFrame = null, done = 0;
+  let shownXyz = null, shownData = null, shownFrame = null, done = 0;
   const report = (line, message) => {
     if (!message) return;
     print(`${line}: ${message}`);
     model.send({ type: "message", command: line, message });
   };
 
+  // (bytes from the model: a DataView in Jupyter and marimo)
+  const byteLength = (d) => (d && (d.byteLength || d.length)) || 0;
+
   function sync() {
-    const xyz = model.get("xyz"), frame = model.get("frame");
-    if (!xyz) return;
-    if (xyz !== shownXyz) {
-      report("load", viewer.load(xyz, frame));
-      shownXyz = xyz;
+    const xyz = model.get("xyz"), data = model.get("data"), frame = model.get("frame");
+    const binary = byteLength(data) > 0;
+    if (!xyz && !binary) return;
+    if (binary ? data !== shownData : xyz !== shownXyz) {
+      report("load", binary ? viewer.load(data, frame, "config.aeb")
+                            : viewer.load(xyz, frame));
+      shownXyz = binary ? null : xyz;
+      shownData = binary ? data : null;
       shownFrame = frame;
     } else if (frame !== shownFrame) {
       report(`frame ${frame}`, viewer.frame(frame));
@@ -126,6 +134,7 @@ async function render({ model, el }) {
   };
 
   model.on("change:xyz", sync);
+  model.on("change:data", sync);
   model.on("change:frame", sync);
   model.on("change:commands", sync);
   model.on("change:width", resize);
@@ -135,6 +144,7 @@ async function render({ model, el }) {
 
   return () => {
     model.off("change:xyz", sync);
+    model.off("change:data", sync);
     model.off("change:frame", sync);
     model.off("change:commands", sync);
     model.off("change:width", resize);

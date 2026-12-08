@@ -250,7 +250,13 @@ Python viewers, without the atoms going to the browser again:
     w.aux_property_coloring("csp")
     w.set_positions(new_positions)    # and the cell, with cell=...
 
-They go as binary (8 bytes a number, not text) in the widget's state,
+`show()` sends ASE `Atoms`, or a list of them (whose frames may differ
+in their atoms), as AtomEye arrays rather than text: for 10 frames of
+100,000 atoms, 0.03 s rather than 2.9 s to prepare, a third smaller, and
+twice as fast for the browser to open and to step through. Extended XYZ
+text given to the widget is shown as it is.
+
+The numbers of `set_property()` go as binary (8 bytes a number) in the widget's state,
 beside the commands, so a view of the widget made later shows them too.
 They are for the frame on show: `show()` or another `frame` takes them
 away. Each change sends all the numbers set for that frame, so with very

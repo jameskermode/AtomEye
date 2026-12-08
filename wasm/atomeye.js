@@ -667,7 +667,7 @@ export async function createViewer(options = {}) {
     return message;
   }
 
-  const hasFrames = (path) => /\.((ext)?xyz|nc)$/i.test(path);
+  const hasFrames = (path) => /\.((ext)?xyz|nc|aeb)$/i.test(path);
   // what to ask the viewer for: a frame of an Extended XYZ file or of
   // a NetCDF trajectory
   const target = (path, frame) => hasFrames(path) ? `${path}:${frame}` : path;
@@ -718,6 +718,10 @@ export async function createViewer(options = {}) {
     // at a time, which takes seconds for a large configuration)
     if (typeof data === "string")
       core.FS.writeFile(path, new TextEncoder().encode(data), { canOwn: true });
+    else if (data instanceof DataView || data instanceof ArrayBuffer)
+      // (bytes as a widget's model has them: AtomEye arrays, .aeb)
+      core.FS.writeFile(path, data instanceof ArrayBuffer ? new Uint8Array(data)
+        : new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
     else core.FS.writeFile(path, data);
     if (current) {
       try { core.FS.unlink(current); } catch (e) { /* already gone */ }
@@ -808,9 +812,10 @@ export async function createViewer(options = {}) {
     get ready() { return restarting || Promise.resolve(); },
 
     // Show a new configuration: the text (or bytes) of a file, and for
-    // Extended XYZ which frame of it. The name says what format it is in,
-    // as for the desktop viewer: .xyz or .extxyz (the default), .pdb, or
-    // anything else for Ju Li's CFG. Returns "" or an error; after an
+    // a trajectory which frame of it. The name says what format it is in,
+    // as for the desktop viewer: .xyz or .extxyz (the default), .nc,
+    // .aeb (AtomEye arrays: numbers, not text, as the notebook widget
+    // sends them), .pdb, or anything else for Ju Li's CFG. Returns "" or an error; after an
     // error the viewer shows what it showed before, though it may have
     // had to start again for that (see ready).
     load(data, frame = 0, name = "config.xyz") {
