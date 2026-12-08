@@ -3,6 +3,38 @@ Shimizu; with their permission it is now distributed under the MIT
 licence. The viewer with its Python module and the notebook widget are
 also on PyPI: `pip install atomeye` and `pip install atomeye-widget`.
 
+New in 3.3.5:
+
+- **A security fix: a gzip, bzip2 or compress file whose name has a `;`
+  or `$(` in it no longer runs a command.** Such files were unpacked
+  through the shell; the program is now run without one. Buffer
+  overruns with long command arguments and script paths are fixed too.
+- **LAMMPS text dumps are read directly** (`*.lammpstrj`, `*.dump`,
+  `dump.*`): orthogonal and tilted cells, scaled or unwrapped
+  positions, atoms put in the order of their ids, elements from an
+  `element` column, a `mass` column or `ATOMEYE_LAMMPS_TYPES="Fe Cr"`,
+  and every other column to colour by. In the browser too.
+- **Numbers from Python without loading the atoms again**:
+  `set_property(name, values)` and `set_positions(positions)` on both
+  Python viewers and on the notebook widget. A new property of a
+  million atoms takes 0.02 s where it took 17 s.
+  `aux_property_coloring()` takes per-atom values again.
+- **`AtomEyeProcess` (and so `view(atoms, viewer="atomeye")`) gets
+  atoms through shared memory, not a text file**: a million atoms open
+  in 1.8 s instead of 10 s, with the numbers exactly as they are. A
+  list of `Atoms` is a trajectory there too, and its frames may differ
+  in their atoms (a training set).
+- **The notebook widget is sent ASE `Atoms` as numbers, not text**: 10
+  frames of 100,000 atoms are ready in 0.03 s instead of 2.9 s and open
+  twice as fast.
+- **AtomEye arrays** (`NAME.aeb`, or `shm:NAME`): the layout all of this
+  uses, which the viewer opens like any other file (`Atoms/Shared.c`).
+- Viewers of more than 50,000 atoms start with bonds off
+  (`toggle_bond_mode` turns them on): with them, each picture of a
+  million atoms took seconds.
+- An in-process viewer no longer crashes Python 3.14 when a script ends
+  straight after `show()`.
+
 New in 3.3.4:
 
 - **`pip install atomeye` / `uv tool install atomeye` with Python
