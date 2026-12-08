@@ -631,6 +631,13 @@ const void *Config_shared_open
 (const char *name, ConfigShared *s, char *err, size_t errsize);
 void Config_shared_close (ConfigShared *s);
 void Config_load_shared (char *fname, FILE *info, Alib_Declare_Config);
+/* the same, "shm:NAME" or "NAME.aeb", and its frames (with Extxyz.c) */
+char *Config_arrays_name_end (char *fname);
+long long Config_arrays_frames (char *fname, long long **offset);
+long long Config_arrays_shared_size (char *fname);
+void Config_arrays_keep_only (const char *fname);
+void Config_arrays_load_at
+(char *fname, long long offset, FILE *info, Alib_Declare_Config);
 
 /* where the ".xyz" or ".extxyz" of an Extended XYZ file name ends, or */
 /* NULL if fname is not one; Config.c */

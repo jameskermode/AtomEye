@@ -55,7 +55,7 @@ char *Config_lammps_name_end (char *fname)
     static const char *ext[] = {".lammpstrj", ".lammpsdump", ".dump", NULL};
     static const char *other[] = {".xyz", ".extxyz", ".nc", ".cfg", ".pdb",
                                   ".gz", ".bz2", ".zip", ".png", ".jpg",
-                                  ".eps", ".idx", NULL};
+                                  ".eps", ".idx", ".aeb", NULL};
     char *p, *base, *end = NULL;
     size_t n;
     int i;

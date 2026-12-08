@@ -218,11 +218,8 @@ take an array of values too (or atom indices, to pick those atoms out).
 A viewer of more than `atomeye.BONDS_MAX_ATOMS` atoms (50,000) starts
 with bonds off: `toggle_bond_mode()` turns them on.
 
-A whole configuration can be given the same way, as `A shm:NAME` or
-`load_config shm:NAME`: the block of shared memory begins with lines of
-text that say what is in it and where, followed by the arrays
-(`Atoms/Shared.c` has the layout; `_shared()` in the Python package
-writes it).
+A whole configuration, or a trajectory, can be given the same way, as
+`A shm:NAME` or `load_config shm:NAME:3`: see AtomEye arrays below.
 
 The commands behind these, `set_aux NAME SOURCE ROWS [COLS]` and
 `set_positions SOURCE ROWS [the cell's nine numbers]`, take doubles row
@@ -517,6 +514,23 @@ such a file that it cannot read it (`nccopy -k cdf5 in.nc out.nc`
 converts one). Through `ssh` a NetCDF-4 file too is fetched in pieces:
 what HDF5 needs to find its way, and the compressed block of each frame
 shown. Not in the browser.
+
+**AtomEye arrays** are configurations and trajectories as the numbers
+they are, for a program that has them already: Python's viewer process
+gets them in a block of shared memory (`shm:NAME`), the browser viewer as
+the bytes of a file (`NAME.aeb`), and such a file can be written to disk
+too. Lines of text say what is where (the number of atoms, the cell as
+its three edges, and each array's name, type, columns and place), and
+the arrays follow, doubles and 32-bit integers in the computer's own
+byte order; a trajectory adds a table of where each frame begins.
+Frames need not have the same atoms, or the same number of them (a
+training set rather than a trajectory). They are stepped through as an
+Extended XYZ file's are (`shm:NAME:3`, `:last`, Delete and Insert).
+Shared memory stays mapped while it is shown, so the program that made
+it can let it go as soon as the first frame has been read; it is
+released when something else is loaded. `Atoms/Shared.c` has the
+layout, and `atomeye_widget/_arrays.py` writes it (from ASE Atoms, or a
+list of them).
 
 **LAMMPS dumps** in text, as `dump atom` and `dump custom` write them,
 are read directly and stepped through in the same way: files named

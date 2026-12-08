@@ -206,6 +206,12 @@ static int extxyz_index_check (char *fname)
         st.st_size = size;
         st.st_mtime = 0;
     }
+    else if ((size = Config_arrays_shared_size (fname)) >= 0)
+    { /* shared memory: a new one each time, by its name */
+        st.st_size = size;
+        st.st_mtime = 0;
+        stamp = 0;
+    }
     else
     {
         if (stat(fname, &st) != 0)
@@ -279,6 +285,17 @@ static void extxyz_index_extend (char *fname, int want)
     FILE *fp = NULL;
     long long start;
     int found, lammps = (Config_lammps_name_end (fname) != NULL);
+    if (Config_arrays_name_end (fname))
+    { /* so does the table of frames of AtomEye arrays */
+        long long k, frames, *offset = NULL;
+        if (extxyz_index.complete) return;
+        frames = Config_arrays_frames (fname, &offset);
+        for (k=0; k<frames; k++) extxyz_index_add (offset[k]);
+        free (offset);
+        extxyz_index.next = extxyz_index.size;
+        extxyz_index.complete = 1;
+        return;
+    }
     if (Config_netcdf_name_end (fname))
     { /* its header says where they all are */
         long long k, frames, each;
@@ -485,6 +502,11 @@ void Config_extxyz_load_at
     if (Config_netcdf_name_end (fname))
     {
         Config_netcdf_load_at (fname, offset, info, Config_Alib_to_Alib);
+        return;
+    }
+    if (Config_arrays_name_end (fname))
+    {
+        Config_arrays_load_at (fname, offset, info, Config_Alib_to_Alib);
         return;
     }
     if (Config_lammps_name_end (fname))
