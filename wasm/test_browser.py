@@ -42,6 +42,65 @@ try {
 </script></body></html>
 """
 
+# The notebook widget (the bundle in atomeye_widget/static), with a model
+# that does what anywidget's does: Python's numbers arrive as the bytes of
+# a DataView, beside the commands they go with. Three views: one given
+# the numbers after it is shown, one made afterwards (which does what the
+# first did, from the model), and one of a file that has the property.
+WIDGET_PAGE = """<!doctype html>
+<html><body><div id="live"></div><div id="later"></div><div id="file"></div>
+<script type="module">
+import widget from "./widget.js";
+function model(state) {
+  const handlers = {};
+  return {
+    get: (k) => state[k],
+    set: (k, v) => { state[k] = v; },
+    save_changes() {},
+    send() {},
+    on: (e, f) => { (handlers[e] = handlers[e] || []).push(f); },
+    off() {},
+    change(values) {   // what Python's hold_sync() sends, then the events
+      Object.assign(state, values);
+      for (const k of Object.keys(values)) (handlers["change:" + k] || []).forEach((f) => f());
+    },
+  };
+}
+const pixels = (id) => {
+  const c = document.querySelector("#" + id + " canvas");
+  return Array.from(c.getContext("2d").getImageData(0, 0, c.width, c.height).data);
+};
+const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+try {
+  const lines = (await (await fetch("si.xyz")).text()).split("\\n");
+  const n = Number(lines[0]);
+  const q = Float64Array.from({ length: n }, (_, i) => Math.sin(1.7 * i));
+  const plain = lines.slice(0, n + 2).join("\\n") + "\\n";
+  const withQ = [lines[0], lines[1].replace("force:R:3", "force:R:3:q:R:1"),
+                 ...lines.slice(2, n + 2).map((l, i) => l + " " + q[i])].join("\\n") + "\\n";
+  const base = { frame: 0, width: 300, height: 220, startup: null, png: null };
+  const m = model({ ...base, xyz: plain, commands: [], values: {} });
+  await widget.render({ model: m, el: document.getElementById("live") });
+  const before = pixels("live");
+  m.change({ values: { "set_aux q": { data: new DataView(q.buffer), cols: 1 } },
+             commands: ["set_aux q", "aux_property_coloring q"] });
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  await widget.render({ model: m, el: document.getElementById("later") });
+  const f = model({ ...base, xyz: withQ, commands: ["aux_property_coloring q"], values: {} });
+  await widget.render({ model: f, el: document.getElementById("file") });
+  await new Promise((r) => setTimeout(r, 300));
+  window.result = {
+    changed: !same(before, pixels("live")),
+    live: same(pixels("live"), pixels("file")),
+    later: same(pixels("later"), pixels("file")),
+    log: Array.from(document.querySelectorAll("pre")).map((p) => p.textContent).join("|"),
+  };
+} catch (e) {
+  window.result = { error: String(e && e.stack || e) };
+}
+</script></body></html>
+"""
+
 failures = 0
 
 
@@ -58,6 +117,11 @@ with tempfile.TemporaryDirectory() as root:
     shutil.copy(os.path.join(here, "..", "tests", "si.xyz"), root)
     with open(os.path.join(root, "index.html"), "w") as f:
         f.write(PAGE)
+    bundle = os.path.join(here, "python", "atomeye_widget", "static", "widget.js")
+    if os.path.exists(bundle):
+        shutil.copy(bundle, root)
+        with open(os.path.join(root, "widget.html"), "w") as f:
+            f.write(WIDGET_PAGE)
 
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *args):
@@ -143,6 +207,19 @@ with tempfile.TemporaryDirectory() as root:
         box = canvas.bounding_box()
         check("resize", (box["width"], box["height"]) == (360, 300), str(box))
         check("no JavaScript errors", not errors, "; ".join(errors))
+
+        if os.path.exists(os.path.join(root, "widget.html")):
+            page = browser.new_page()
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto("http://127.0.0.1:%d/widget.html" % server.server_address[1])
+            page.wait_for_function("window.result", timeout=60000)
+            result = page.evaluate("window.result")
+            shown = bool(result.get("changed") and result.get("live"))
+            check("widget: values from Python are shown", shown,
+                  "" if shown else str(result))
+            check("widget: and by a view made later", bool(result.get("later")),
+                  "" if result.get("later") else str(result))
+            check("widget: no JavaScript errors", not errors, "; ".join(errors))
         browser.close()
     server.shutdown()
 

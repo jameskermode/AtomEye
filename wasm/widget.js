@@ -9,6 +9,10 @@
 //   commands  commands run so far, in order; new entries are run as they
 //             appear, and all of them when a new view is created, so that
 //             every view of the widget looks the same
+//   values    numbers from Python, under the command of `commands` they go
+//             with: "set_aux NAME" ({data: bytes of doubles, cols}) and
+//             "set_positions" ({data, cell}), run with setProperty() and
+//             setPositions(); gone when the configuration or frame changes
 //   png       filled in on request with the canvas as a PNG
 
 import { createViewer } from "./atomeye.js";
@@ -94,9 +98,18 @@ async function render({ model, el }) {
       shownFrame = frame;
     }
     const commands = model.get("commands") || [];
+    const values = model.get("values") || {};
     if (commands.length < done) done = commands.length;  // list was reset
-    for (; done < commands.length; done++)
-      report(commands[done], viewer.command(commands[done]));
+    for (; done < commands.length; done++) {
+      const line = commands[done], value = values[line];
+      if (line.startsWith("set_aux ") || line === "set_positions") {
+        // (no value: it was for a configuration or frame since replaced)
+        if (!value) continue;
+        report(line, line === "set_positions"
+          ? viewer.setPositions(value.data, value.cell)
+          : viewer.setProperty(line.slice(8), value.data, value.cols));
+      } else report(line, viewer.command(line));
+    }
   }
 
   const resize = () => {

@@ -764,6 +764,40 @@ export async function createViewer(options = {}) {
   }
 
   const now = () => (typeof performance !== "undefined" ? performance.now() : 0);
+  // The bytes of `values` as doubles: themselves if they are bytes
+  // already (DataView, Uint8Array, ArrayBuffer), else converted.
+  function doubleBytes(values) {
+    if (values instanceof ArrayBuffer) return new Uint8Array(values);
+    if (values instanceof DataView || values instanceof Uint8Array)
+      return new Uint8Array(values.buffer, values.byteOffset, values.byteLength);
+    const doubles = values instanceof Float64Array ? values : Float64Array.from(values);
+    return new Uint8Array(doubles.buffer, doubles.byteOffset, doubles.byteLength);
+  }
+
+  // Run line with %s the address in the module's memory of a copy of
+  // values, and %rows the number of rows of cols of them.
+  function sendDoubles(line, values, cols) {
+    if (!started) return restarting ? BUSY : "nothing is loaded";
+    let bytes;
+    try {
+      bytes = doubleBytes(values);
+    } catch (e) {
+      return "not numbers: " + ((e && e.message) || e);
+    }
+    if (bytes.byteLength % (8 * cols))
+      return `${bytes.byteLength} bytes are not rows of ${cols} doubles`;
+    const rows = bytes.byteLength / (8 * cols);
+    const p = core._atomeye_wasm_alloc(bytes.byteLength);
+    if (!p) return "out of memory";
+    try {
+      core.HEAPU8.set(bytes, p);   // (HEAPU8 again: memory may have grown)
+      return viewer.command(line.replace("%s", "mem:" + p.toString(16))
+                                .replace("%rows", String(rows)));
+    } finally {
+      core._atomeye_wasm_free(p);
+    }
+  }
+
   function stepNow() {
     const before = core._atomeye_wasm_frame(), t0 = now();
     core._atomeye_wasm_step();
@@ -835,6 +869,32 @@ export async function createViewer(options = {}) {
       const message = viewer.command(`load_config ${current}:${index}`);
       if (!message && good && started) good.frame = index;
       return message;
+    },
+
+    // Per-atom numbers worked out elsewhere (a notebook) for the atoms
+    // on show, without loading them again. values: a Float64Array, an
+    // array of numbers, or the bytes of doubles (a DataView, Uint8Array
+    // or ArrayBuffer, as a widget's model gives them), row by row, with
+    // cols columns. They become the auxiliary property `name` (name0,
+    // name1, ... of more than one column), replacing one of that name;
+    // the colours follow if it is the one coloured by. Returns "" or an
+    // error, as command() does. The viewer keeps its own copy.
+    setProperty(name, values, cols = 1) {
+      if (!/^\S{1,60}$/.test(String(name))) return `not a property name: "${name}"`;
+      return sendDoubles(`set_aux ${name} %s %rows ${cols}`, values, cols);
+    },
+
+    // Move the atoms on show (n by 3 numbers, as for setProperty(), in
+    // Angstrom), and make the cell `cell` (nine numbers, a row an edge)
+    // if that is given. Returns "" or an error.
+    setPositions(values, cell = null) {
+      let line = "set_positions %s %rows";
+      if (cell) {
+        const c = Array.from(cell, Number);
+        if (c.length !== 9 || !c.every(Number.isFinite)) return "a cell is nine numbers";
+        line += " " + c.map((x) => String(x)).join(" ");
+      }
+      return sendDoubles(line, values, 3);
     },
 
     // Run a command as if typed at AtomEye's prompt; returns "" or the

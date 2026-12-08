@@ -45,6 +45,46 @@ def test_widget_state():
     assert w.messages == [("x", "unknown command")]
 
 
+
+def test_values():
+    np = pytest.importorskip("numpy")
+    w = AtomEyeWidget(XYZ + XYZ.replace("Si 1.3", "Si 1.5"))
+    w.set_property("q", [0.5, -0.5])
+    w.set_property("f", np.arange(6.0).reshape(2, 3))
+    w.set_positions([[0, 0, 0], [1, 1, 1]], cell=np.eye(3) * 6)
+    w.aux_property_coloring(np.array([1.0, 2.0]))
+    assert w.commands == ["set_aux q", "set_aux f", "set_positions",
+                          "set_aux _aux", "aux_property_coloring _aux"]
+    q = w.values["set_aux q"]
+    assert q["cols"] == 1 and np.frombuffer(q["data"]).tolist() == [0.5, -0.5]
+    assert w.values["set_aux f"]["cols"] == 3
+    assert w.values["set_positions"]["cell"] == [6, 0, 0, 0, 6, 0, 0, 0, 6]
+    # the latest values of a name are what a new view gets
+    w.set_property("q", [1.0, 2.0])
+    assert np.frombuffer(w.values["set_aux q"]["data"]).tolist() == [1.0, 2.0]
+    assert w.commands.count("set_aux q") == 2
+    for bad in ([1.0], [[1.0, 2.0]], np.zeros((2, 2, 2))):
+        with pytest.raises(ValueError):
+            w.set_property("q", bad)
+    with pytest.raises(ValueError):
+        w.set_property("two words", [1.0, 2.0])
+    with pytest.raises(ValueError):
+        w.set_positions(np.zeros((2, 2)))
+    # the bytes go to the browser as binary buffers (ipywidgets and
+    # marimo take them out of the state the same way)
+    from ipywidgets.widgets.widget import _remove_buffers
+    state, paths, buffers = _remove_buffers(w.get_state())
+    assert ["values", "set_aux q", "data"] in paths
+    assert sum(len(b) for b in buffers) >= 8 * (2 + 6 + 6 + 2)
+    # they were for the frame on show
+    w.frame = 1
+    assert w.values == {}
+    w.set_property("q", [3.0, 4.0])
+    w.show(XYZ)
+    assert w.values == {}
+    with pytest.raises(RuntimeError):
+        AtomEyeWidget().set_property("q", [1.0])
+
 def test_ase_atoms():
     ase_build = pytest.importorskip("ase.build")
     np = pytest.importorskip("numpy")
