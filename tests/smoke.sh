@@ -103,4 +103,14 @@ for picture in 1 2 3; do
     cmp t1-$picture.png t2-$picture.png
     cmp t1-$picture.png t5-$picture.png
 done
+# AtomEye arrays (Atoms/Shared.c): the frames of traj.aeb, made from
+# traj.xyz by make_aeb.py, are the pictures of traj.xyz's, byte for byte,
+# whether asked for by number or stepped to
+cp "$tests/traj.xyz" "$tests/traj.aeb" .
+for f in traj.xyz traj.aeb; do
+    printf 'capture_png %s-0.png\nload_config_forward\ncapture_png %s-1.png\nload_config %s:2\ncapture_png %s-2.png\nquit\n' $f $f $f $f > aeb.script
+    "$A" -nowindow -f=aeb.script $f:0 < /dev/null > aeb.log 2>&1 || { cat aeb.log; exit 1; }
+done
+grep -q 'reading from "traj.aeb" frame 2 of 3' aeb.log || { cat aeb.log; exit 1; }
+for k in 0 1 2; do cmp traj.xyz-$k.png traj.aeb-$k.png; done
 echo "smoke test passed"

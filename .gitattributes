@@ -4,6 +4,7 @@
 *.png binary
 *.jpg binary
 *.nc binary
+*.aeb binary
 *.cmd text eol=crlf
 
 # Reference material collected while AtomEye was written, some of it by

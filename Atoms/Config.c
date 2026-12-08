@@ -2739,7 +2739,18 @@ int main (int argc, char *argv[])
 int Config_Load (char *fname, FILE *info, Alib_Declare_Config)
 {
     char *p, *q;
-    if (Config_shared_name (fname))
+    /* (shared memory of what was shown before is let go) */
+    Config_arrays_keep_only (fname);
+#ifdef HAVE_EXTXYZ
+    if (Config_arrays_name_end (fname) &&
+        (Config_arrays_name_end (fname) == Config_extxyz_name_end (fname)))
+    { /* (its frames are stepped through as an Extended XYZ file's are) */
+        Fprintf(info, "AtomEye arrays: \"%s\"\n", fname);
+        Config_load_extxyz_filename(fname, info, Config_Alib_to_Alib);
+        return(CONFIG_CFG_LOADED);
+    }
+#endif
+    if (Config_arrays_name_end (fname))
     {
         Config_load_shared (fname, info, Config_Alib_to_Alib);
         return(CONFIG_CFG_LOADED);
@@ -3301,6 +3312,8 @@ char *Config_extxyz_name_end (char *fname)
         else if (!strncasecmp(p, ".extxyz", 7)) end = p + 7;
 #ifdef HAVE_EXTXYZ
     p = Config_netcdf_name_end (fname);
+    if (p > end) end = p;
+    p = Config_arrays_name_end (fname);
     if (p > end) end = p;
 #endif
     return (end);
