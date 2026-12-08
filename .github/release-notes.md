@@ -3,7 +3,7 @@ Shimizu; with their permission it is now distributed under the MIT
 licence. The viewer with its Python module and the notebook widget are
 also on PyPI: `pip install atomeye` and `pip install atomeye-widget`.
 
-New in 3.3.5:
+New in 3.4.0:
 
 - **A security fix: a gzip, bzip2 or compress file whose name has a `;`
   or `$(` in it no longer runs a command.** Such files were unpacked
