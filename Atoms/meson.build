@@ -14,6 +14,7 @@ atoms_src = files(
   'ChainofStates.c',
   'Extxyz.c',
   'Netcdf.c',
+  'Lammps.c',
   'Shared.c',
 )
 atoms_inc = include_directories('.')

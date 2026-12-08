@@ -282,7 +282,7 @@ bool xtal_origin_goto (int iw)
     }
     V3mM3 (AX_3D[iw].x, frame->HI, old_s);
     xterm_get_focus(iw); clear_stdin_buffer();
-    sprintf (danswer, "%g %g %g", old_s[0],old_s[1],old_s[2]);
+    snprintf (danswer, sizeof(danswer), "%g %g %g", old_s[0],old_s[1],old_s[2]);
     answer = readline_gets("\nCrystal origin s0,s1,s2",danswer);
     sscanf (answer, "%lf %lf %lf", s, s+1, s+2);
     xterm_release_focus(iw);
