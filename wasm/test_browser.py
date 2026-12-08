@@ -89,7 +89,24 @@ try {
   const f = model({ ...base, xyz: withQ, commands: ["aux_property_coloring q"], values: {} });
   await widget.render({ model: f, el: document.getElementById("file") });
   await new Promise((r) => setTimeout(r, 300));
+  // a trajectory as AtomEye arrays (what show() sends of ASE Atoms) is
+  // shown as the Extended XYZ file it was made from, frame by frame
+  const aeb = new DataView(await (await fetch("traj.aeb")).arrayBuffer());
+  const trajText = await (await fetch("traj.xyz")).text();
+  const ta = model({ ...base, data: aeb, xyz: "", frame: 1, commands: [], values: {} });
+  const tx = model({ ...base, data: new DataView(new ArrayBuffer(0)), xyz: trajText, frame: 1,
+                     commands: [], values: {} });
+  const div = (id) => { const d = document.createElement("div"); d.id = id; document.body.append(d); return d; };
+  await widget.render({ model: ta, el: div("ta") });
+  await widget.render({ model: tx, el: div("tx") });
+  await new Promise((r) => setTimeout(r, 300));
+  const binary = [same(pixels("ta"), pixels("tx"))];
+  ta.change({ frame: 2 });
+  tx.change({ frame: 2 });
+  await new Promise((r) => setTimeout(r, 300));
+  binary.push(same(pixels("ta"), pixels("tx")));
   window.result = {
+    binary,
     changed: !same(before, pixels("live")),
     live: same(pixels("live"), pixels("file")),
     later: same(pixels("later"), pixels("file")),
@@ -115,6 +132,8 @@ with tempfile.TemporaryDirectory() as root:
     shutil.copy(os.path.join(here, "atomeye.js"), root)
     shutil.copy(os.path.join(build, "atomeye-core.mjs"), root)
     shutil.copy(os.path.join(here, "..", "tests", "si.xyz"), root)
+    for name in ("traj.xyz", "traj.aeb"):
+        shutil.copy(os.path.join(here, "..", "tests", name), root)
     with open(os.path.join(root, "index.html"), "w") as f:
         f.write(PAGE)
     bundle = os.path.join(here, "python", "atomeye_widget", "static", "widget.js")
@@ -219,6 +238,9 @@ with tempfile.TemporaryDirectory() as root:
                   "" if shown else str(result))
             check("widget: and by a view made later", bool(result.get("later")),
                   "" if result.get("later") else str(result))
+            ok = result.get("binary") == [True, True]
+            check("widget: Atoms sent as numbers, and their frames", ok,
+                  "" if ok else str(result))
             check("widget: no JavaScript errors", not errors, "; ".join(errors))
         browser.close()
     server.shutdown()

@@ -317,6 +317,26 @@ check("still alive", viewer.command("rotate 1 0.2") === "" && drawn(viewer.pixel
           /nine numbers/.test(plain.setPositions(moved, [1, 2])));
     for (const v of [ref, set, movedRef, plain]) v.destroy();
   }
+  // AtomEye arrays (.aeb: numbers, as the notebook widget sends ASE
+  // Atoms) are a trajectory as the Extended XYZ file they were made from
+  {
+    const text = fs.readFileSync(path.join(here, "..", "tests", "traj.xyz"), "utf8");
+    const aeb = new Uint8Array(fs.readFileSync(path.join(here, "..", "tests", "traj.aeb")));
+    const opts = { width: 300, height: 200, onPrint: () => {} };
+    const a = await createViewer({ xyz: text, frame: 1, ...opts });
+    const b = await createViewer({ xyz: new DataView(aeb.buffer), name: "traj.aeb", frame: 1, ...opts });
+    check("AtomEye arrays", b.frames === 3 && different(a.pixels(), b.pixels()) === 0);
+    let same = true;
+    for (const k of [2, 0]) {
+      same = same && a.frame(k) === "" && b.frame(k) === "" && different(a.pixels(), b.pixels()) === 0;
+    }
+    check("and their frames", same);
+    check("loaded again, from an ArrayBuffer",
+          b.load(aeb.buffer.slice(0), 2, "config.aeb") === "" && a.frame(2) === "" &&
+          different(a.pixels(), b.pixels()) === 0);
+    a.destroy();
+    b.destroy();
+  }
   let times = 0;
   const timed = await createViewer({ xyz, width: 300, height: 200, onDraw: (ms) => { if (ms >= 0) times++; } });
   timed.command("rotate 0 0.2");

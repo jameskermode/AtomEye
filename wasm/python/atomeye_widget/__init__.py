@@ -41,15 +41,12 @@ def _extxyz_frame(atoms):
     the viewer can show (real, integer and logical ones) are included.
     """
     import numpy as np
+    from ._arrays import padded_cell
 
     n = len(atoms)
-    cell = np.array(atoms.get_cell(), dtype=float)
+    cell = padded_cell(atoms)
     pbc = np.asarray(atoms.get_pbc(), dtype=bool)
     pos = np.asarray(atoms.positions, dtype=float)
-    for i, p in enumerate(pbc):
-        if not p and n > 0:
-            extent = pos[:, i].max() - pos[:, i].min()
-            cell[i, i] = max(cell[i, i], max(1.0, 2 * extent))
 
     props = ["species:S:1", "pos:R:3"]
     columns = [pos]
@@ -167,6 +164,9 @@ class AtomEyeWidget(anywidget.AnyWidget):
 
     _esm = _STATIC / "widget.js"
 
+    # what is shown: ASE Atoms as AtomEye arrays (numbers, not text:
+    # _arrays.py), or Extended XYZ text as it was given
+    data = traitlets.Bytes(b"").tag(sync=True)
     xyz = traitlets.Unicode("").tag(sync=True)
     frame = traitlets.Int(0).tag(sync=True)
     width = traitlets.Int(600).tag(sync=True)
@@ -206,15 +206,30 @@ class AtomEyeWidget(anywidget.AnyWidget):
         return frame % n if n else frame
 
     def show(self, atoms, frame=0):
-        """Show a new configuration or trajectory, keeping the view."""
-        text, n = to_extxyz(atoms)
+        """Show a new configuration or trajectory, keeping the view.
+
+        ASE Atoms, or a list of them (whose frames may differ in their
+        atoms), go to the browser as the numbers they are; Extended XYZ
+        text as it is.
+        """
+        if isinstance(atoms, str):
+            text, n = to_extxyz(atoms)
+            data, sizes = b"", _frame_sizes(text)
+        else:
+            from ._arrays import pack
+            frames = [atoms] if hasattr(atoms, "get_positions") else list(atoms)
+            if not frames:
+                raise ValueError("no frames to show")
+            text, n = "", len(frames)
+            data, sizes = pack(atoms), [len(a) for a in frames]
         if not -n <= frame < n:
             raise IndexError("frame %d out of range: there are %d" % (frame, n))
         self.n_frames = n
-        self._sizes = _frame_sizes(text)
+        self._sizes = sizes
         with self.hold_sync():
             self.frame = frame % n
             self.xyz = text
+            self.data = data
             self.values = {}
 
     @traitlets.observe("frame")

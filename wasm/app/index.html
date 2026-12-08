@@ -232,7 +232,7 @@ const baseName = (address) => decodeURIComponent(
 // library, which runs here in the browser too (Pyodide): fetched from
 // the network the first time that is needed, and kept by the browser.
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
-const NATIVE = /^((ext)?xyz|cfg|pdb|nc)$/;
+const NATIVE = /^((ext)?xyz|cfg|pdb|nc|aeb)$/;
 // (Ju Li's CFG files have all sorts of names; they say what they are)
 const forAse = (name, bytes) => !NATIVE.test(suffix(name)) && !isLammps(name) &&
   !/Number of particles/.test(new TextDecoder().decode(bytes.subarray(0, 512)));
