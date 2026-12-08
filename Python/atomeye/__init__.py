@@ -279,6 +279,26 @@ name_map = _arrays.NAME_MAP
 
 viewers = {}
 
+# In-process viewers run on threads of their own, which call back into
+# Python (on_redraw) for what to show. When the interpreter exits, what
+# they have been asked to do is finished first; after that the callbacks
+# do nothing, as the interpreter is being taken down around them.
+_exiting = False
+
+
+def _finish_viewers():
+    global _exiting
+    for viewer in list(viewers.values()):
+        if getattr(viewer, 'is_alive', False) and hasattr(viewer, '_atomeye'):
+            try:
+                viewer.wait()
+            except Exception:
+                pass
+    _exiting = True
+
+
+atexit.register(_finish_viewers)
+
 class AtomEyeViewer(object):
     """
     View an atomic configuration or trajectory with AtomEye
@@ -500,6 +520,9 @@ class AtomEyeViewer(object):
             
     @staticmethod
     def on_redraw(mod, iw):
+        # (None once the module's globals are taken down at exit)
+        if _exiting is not False:
+            return (0, '', 0, None, None)
         if (mod, iw) not in viewers:
             raise RuntimeError('Unexpected window id %d' % iw)
         self = viewers[(mod,iw)]
