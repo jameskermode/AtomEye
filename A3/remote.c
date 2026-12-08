@@ -2303,6 +2303,8 @@ static int remote_localize_ase (char *name, int size)
 int Remote_localize (char *name, int size)
 {
     int fetched;
+    /* shared memory, not a computer called "shm" (Atoms/Shared.c) */
+    if (Config_shared_name (name)) return (0);
 #ifdef REMOTE_PARTIAL
     int unpacked;
     /* ("ase:file" would be a file on the computer "ase" otherwise) */

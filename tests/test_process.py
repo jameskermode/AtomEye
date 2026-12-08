@@ -42,8 +42,8 @@ v.resize(300, 300)
 capture(v, 'si.png')
 
 # the viewer read back what was written: atom count, species and arrays
-reply = v.run_command('load_config %s:0' % v._file)
-assert 'got %d atoms' % len(at) in reply, reply
+v.redraw()
+assert 'got %d atoms' % len(at) in '\n'.join(v.output), v.output
 v.aux_property_coloring('force0')
 v.aux_property_coloring('tag2')
 capture(v, 'si_tag.png')

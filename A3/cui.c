@@ -3096,7 +3096,8 @@ static bool proc_load_config(int iw, char *instr, char **outstr)
 #ifdef USE_P3D
     if (!p3dp_enabled) {
 #endif
-      if (!Config_extxyz_name_end(config_fname)) {
+      if (!Config_extxyz_name_end(config_fname) &&
+          !Config_shared_name(config_fname)) {
     if (!Fexists(config_fname)) {
         if (AX_display[iw])
             printf("\n** %s: **\n** There is no such file! **\n", config_fname);
@@ -3718,20 +3719,11 @@ static bool proc_load_aux(int iw, char *instr, char **outstr)
 /*********************************************************************/
 
 #include <stdint.h>
-#if defined(AX_BACKEND_WASM)
-#define CUI_NO_SHM
-#elif !defined(_WIN32)
-#include <sys/mman.h>
-#endif
 
 typedef struct
 {
     const double *data;
-    size_t bytes;
-    void *base;      /* what was mapped, if anything */
-#ifdef _WIN32
-    HANDLE mapping;
-#endif
+    ConfigShared shared;
 } CuiSource;
 
 /* Make the doubles of `source` readable: at least `bytes` of them. */
@@ -3739,8 +3731,8 @@ typedef struct
 static const double *cui_source_open
 (const char *source, size_t bytes, CuiSource *s, char *err, size_t errsize)
 {
+    const char *name = Config_shared_name (source);
     memset (s, 0, sizeof(*s));
-    s->bytes = bytes;
 #ifdef ATOMEYE_LIB
     if (!strncmp(source, "mem:", 4))
     {
@@ -3753,79 +3745,27 @@ static const double *cui_source_open
         return (s->data = (const double *)(uintptr_t) at);
     }
 #endif
-    if (!strncmp(source, "shm:", 4))
+    if (name == NULL)
     {
-#if defined(CUI_NO_SHM)
-        snprintf (err, errsize, "there is no shared memory here");
+        snprintf (err, errsize, "%s: a source is shm:NAME", source);
         return (NULL);
-#elif defined(_WIN32)
-        SIZE_T have;
-        MEMORY_BASIC_INFORMATION info;
-        s->mapping = OpenFileMappingA (FILE_MAP_READ, FALSE, source+4);
-        if (s->mapping == NULL)
-        {
-            snprintf (err, errsize, "no shared memory %s", source+4);
-            return (NULL);
-        }
-        s->base = MapViewOfFile (s->mapping, FILE_MAP_READ, 0, 0, 0);
-        have = (s->base && VirtualQuery(s->base, &info, sizeof(info))) ?
-            info.RegionSize : 0;
-        if ( (s->base == NULL) || (have < bytes) )
-        {
-            snprintf (err, errsize, "shared memory %s has fewer than the "
-                      "%llu bytes asked for", source+4,
-                      (unsigned long long) bytes);
-            if (s->base) UnmapViewOfFile (s->base);
-            CloseHandle (s->mapping);
-            memset (s, 0, sizeof(*s));
-            return (NULL);
-        }
-        return (s->data = (const double *) s->base);
-#else
-        char name[256];
-        struct stat st;
-        int fd;
-        snprintf (name, sizeof(name), "/%s", source+4);
-        fd = shm_open (name, O_RDONLY, 0);
-        if (fd < 0)
-        {
-            snprintf (err, errsize, "no shared memory %s", source+4);
-            return (NULL);
-        }
-        if ( (fstat(fd, &st) != 0) || ((size_t) st.st_size < bytes) )
-        {
-            close (fd);
-            snprintf (err, errsize, "shared memory %s has fewer than the "
-                      "%llu bytes asked for", source+4,
-                      (unsigned long long) bytes);
-            return (NULL);
-        }
-        s->base = (bytes > 0) ?
-            mmap (NULL, bytes, PROT_READ, MAP_SHARED, fd, 0) : NULL;
-        close (fd);
-        if (s->base == MAP_FAILED)
-        {
-            s->base = NULL;
-            snprintf (err, errsize, "shared memory %s cannot be mapped",
-                      source+4);
-            return (NULL);
-        }
-        return (s->data = (const double *) s->base);
-#endif
     }
-    snprintf (err, errsize, "%s: a source is shm:NAME", source);
-    return (NULL);
+    if (Config_shared_open (name, &s->shared, err, errsize) == NULL)
+        return (NULL);
+    if (s->shared.size < bytes)
+    {
+        snprintf (err, errsize, "shared memory %s has fewer than the %llu "
+                  "bytes asked for", name, (unsigned long long) bytes);
+        Config_shared_close (&s->shared);
+        return (NULL);
+    }
+    return (s->data = (const double *) s->shared.base);
 } /* end cui_source_open() */
 
 static void cui_source_close (CuiSource *s)
 {
-#if defined(_WIN32)
-    if (s->base) UnmapViewOfFile (s->base);
-    if (s->mapping) CloseHandle (s->mapping);
-#elif !defined(CUI_NO_SHM)
-    if (s->base) munmap (s->base, s->bytes);
-#endif
-    memset (s, 0, sizeof(*s));
+    Config_shared_close (&s->shared);
+    s->data = NULL;
     return;
 } /* end cui_source_close() */
 
@@ -3950,6 +3890,126 @@ static bool cui_set_positions
     }
     return TRUE;
 } /* end cui_set_positions() */
+
+
+/* Load a configuration from per-atom arrays (Config_load_arrays()): */
+/* the library's atomeyelib_load_atoms() and the load_arrays command. */
+/* The view keeps its place relative to the cell, as a load does.     */
+static int cui_load_arrays
+(int iw, int n_atom, double lattice[3][3], int n_property,
+ Config_property *properties, const char *title, char **outstr)
+{
+    static char errbuf[CONFIG_PROPERTY_ERRMSG_SIZE+64];
+    char errmsg[CONFIG_PROPERTY_ERRMSG_SIZE];
+    int i, j, k, old_np;
+    V3 hook_s, tmp, dx;
+    char *old_symbol=NULL;
+    bool incompatible_config;
+    
+    if (n[iw].anchor >= 0) {
+      /* the new configuration may not even have the atom */
+      V3EQV (frame->B->BALL[n[iw].anchor].x, n[iw].hook);
+      n[iw].anchor = -1;
+    }
+    /* hook_s[] is what is kept invariant */
+    V3mM3 (n[iw].hook, frame->HI, hook_s);
+
+    old_np = frame->np;
+    CLONE(frame->symbol, SYMBOL_SIZE*frame->np, char, old_symbol);
+    if (Config_load_arrays(n_atom, lattice, NULL,
+                           n_property, properties, errmsg,
+                           NULL, Config_Aapp_to_Alib) != 0) {
+      /* nothing was changed, so keep showing the old configuration */
+      snprintf(errbuf, sizeof(errbuf), "configuration has %s", errmsg);
+      fprintf(stderr, "atomeyelib_load_atoms: %s\n", errbuf);
+      *outstr = errbuf;
+      Free(old_symbol);
+      return FALSE;
+    }
+
+#ifndef ATOMEYE_LIB
+    config_build (CONFIG_CFG_LOADED, n[iw].small_cell_err_handler, stdout,
+                  TRUE, NULL, NULL);
+#else
+    config_build (CONFIG_CFG_LOADED, n[iw].small_cell_err_handler, NULL,
+                  FALSE, NULL, NULL);
+#endif
+    V3mM3 (hook_s, frame->H, tmp);
+    V3SUB (tmp, n[iw].hook, dx);
+    V3EQV (tmp, n[iw].hook);
+    V3AdD (dx, AX_3D[iw].x);
+
+    if  ( ComputeLeastSquareStrain )
+    {
+        if (ConfigChecksum(Config_Aapp_to_Alib) != ref->checksum) {
+            static char buf2[CUI_LINEMAX];
+            snprintf(buf2, sizeof(buf2),
+                    "This configuration is not isoatomic with the imprinted "
+                    "reference\n%s. Least-square strain NOT calculated.\n",
+                    ref_fbasename);
+            *outstr = buf2;
+            fprintf(stderr, "%s", buf2);
+        }
+        else LeastSquareStrain_Append();
+    }
+
+    incompatible_config = (frame->np != old_np) ||
+        memcmp(frame->symbol, old_symbol, SYMBOL_SIZE*MIN(frame->np,old_np));
+    Free(old_symbol);
+
+    if (incompatible_config)
+        Config_to_3D_Balls (n[iw].atom_r_ratio);
+    else for (i=0; i<frame->np; i++) V3mM3 ( &(frame->s[DIMENSION*i]), frame->H, frame->B->BALL[i].x );
+
+    atom_xtal_origin (n[iw].xtal_origin);
+    /* rigid thresholds stay, unless they were never set */
+    for (i=0; i<CONFIG_num_auxiliary; i++)
+        if ((!n[iw].auxiliary_thresholds_rigid) ||
+            (n[iw].auxiliary_threshold[i][0]==n[iw].auxiliary_threshold[i][1]))
+            reset_auxiliary_threshold(iw,i);
+    for (i=0; i<MAX_GEO_MEASURES; i++)
+        if (geolist[i].has_evaluated)
+            if ((!n[iw].auxiliary_thresholds_rigid) ||
+                (n[iw].auxiliary_threshold[CONFIG_MAX_AUXILIARY+i][0] ==
+                 n[iw].auxiliary_threshold[CONFIG_MAX_AUXILIARY+i][1]))
+                reset_auxiliary_threshold(iw,CONFIG_MAX_AUXILIARY+i);
+    snprintf(fbasename, sizeof(fbasename), "%s", title);
+    Config_to_3D_Bonds_after_load (iw);
+
+    if (n[iw].arrow_idx >= CONFIG_num_auxiliary) {
+      n[iw].arrow_idx = 0;
+      n[iw].arrow_mode = 0;
+    }
+
+    if (n[iw].arrow_mode)
+      Config_to_3D_Arrows(n[iw].arrow_idx, n[iw].arrow_scale_factor, 
+			  n[iw].arrow_head_height, n[iw].arrow_head_width, 
+			  n[iw].arrow_up, n[iw].arrow_overlay, n[iw].arrow_color);
+
+    snprintf(fbasename, sizeof(fbasename), "%s", title);
+    strncpy (AX_title[iw],title,AX_MAXSTRSIZE);
+    AX_title[iw][AX_MAXSTRSIZE-1] = '\0';
+    AXSetName (iw);
+
+    if ((n[iw].xtal_mode) && (n[iw].color_mode == COLOR_MODE_COORD))
+        assign_coordination_color(iw);
+    else if (n[iw].color_mode == COLOR_MODE_AUXILIARY)
+        color_encode_auxiliary(iw);
+    else if (n[iw].color_mode == COLOR_MODE_SCRATCH)
+        /*scratch_color (iw);*/
+        proc_scratch_coloring(iw, "", outstr);
+    else {
+      if (!temporary_disable_bond) {
+	bond_xtal_origin_update (iw);
+	bond_atom_color_update (iw);
+      }
+    }
+    return TRUE;
+
+error:
+    *outstr = "parameter error";
+    return FALSE;  
+}
 
 
 /* set_aux NAME SOURCE ROWS [COLS]: see above */
@@ -6529,118 +6589,11 @@ void atomeyelib_free_atoms(Atomeyelib_atoms *atoms)
 }
 
 /* Copy data from Atoms C structure in memory */
-int atomeyelib_load_atoms(int iw, Atomeyelib_atoms *atoms, char **outstr) 
+int atomeyelib_load_atoms(int iw, Atomeyelib_atoms *atoms, char **outstr)
 {
-    static char errbuf[CONFIG_PROPERTY_ERRMSG_SIZE+64];
-    char errmsg[CONFIG_PROPERTY_ERRMSG_SIZE];
-    int i, j, k, old_np;
-    V3 hook_s, tmp, dx;
-    char *old_symbol=NULL;
-    bool incompatible_config;
-    
-    if (n[iw].anchor >= 0) {
-      /* the new configuration may not even have the atom */
-      V3EQV (frame->B->BALL[n[iw].anchor].x, n[iw].hook);
-      n[iw].anchor = -1;
-    }
-    /* hook_s[] is what is kept invariant */
-    V3mM3 (n[iw].hook, frame->HI, hook_s);
-
-    old_np = frame->np;
-    CLONE(frame->symbol, SYMBOL_SIZE*frame->np, char, old_symbol);
-    if (Config_load_arrays(atoms->n_atom, atoms->lattice, NULL,
-                           atoms->n_property, atoms->properties, errmsg,
-                           NULL, Config_Aapp_to_Alib) != 0) {
-      /* nothing was changed, so keep showing the old configuration */
-      snprintf(errbuf, sizeof(errbuf), "configuration has %s", errmsg);
-      fprintf(stderr, "atomeyelib_load_atoms: %s\n", errbuf);
-      *outstr = errbuf;
-      Free(old_symbol);
-      return FALSE;
-    }
-
-#ifndef ATOMEYE_LIB
-    config_build (CONFIG_CFG_LOADED, n[iw].small_cell_err_handler, stdout,
-                  TRUE, NULL, NULL);
-#else
-    config_build (CONFIG_CFG_LOADED, n[iw].small_cell_err_handler, NULL,
-                  FALSE, NULL, NULL);
-#endif
-    V3mM3 (hook_s, frame->H, tmp);
-    V3SUB (tmp, n[iw].hook, dx);
-    V3EQV (tmp, n[iw].hook);
-    V3AdD (dx, AX_3D[iw].x);
-
-    if  ( ComputeLeastSquareStrain )
-    {
-        if (ConfigChecksum(Config_Aapp_to_Alib) != ref->checksum) {
-            static char buf2[CUI_LINEMAX];
-            snprintf(buf2, sizeof(buf2),
-                    "This configuration is not isoatomic with the imprinted "
-                    "reference\n%s. Least-square strain NOT calculated.\n",
-                    ref_fbasename);
-            *outstr = buf2;
-            fprintf(stderr, "%s", buf2);
-        }
-        else LeastSquareStrain_Append();
-    }
-
-    incompatible_config = (frame->np != old_np) ||
-        memcmp(frame->symbol, old_symbol, SYMBOL_SIZE*MIN(frame->np,old_np));
-    Free(old_symbol);
-
-    if (incompatible_config)
-        Config_to_3D_Balls (n[iw].atom_r_ratio);
-    else for (i=0; i<frame->np; i++) V3mM3 ( &(frame->s[DIMENSION*i]), frame->H, frame->B->BALL[i].x );
-
-    atom_xtal_origin (n[iw].xtal_origin);
-    /* rigid thresholds stay, unless they were never set */
-    for (i=0; i<CONFIG_num_auxiliary; i++)
-        if ((!n[iw].auxiliary_thresholds_rigid) ||
-            (n[iw].auxiliary_threshold[i][0]==n[iw].auxiliary_threshold[i][1]))
-            reset_auxiliary_threshold(iw,i);
-    for (i=0; i<MAX_GEO_MEASURES; i++)
-        if (geolist[i].has_evaluated)
-            if ((!n[iw].auxiliary_thresholds_rigid) ||
-                (n[iw].auxiliary_threshold[CONFIG_MAX_AUXILIARY+i][0] ==
-                 n[iw].auxiliary_threshold[CONFIG_MAX_AUXILIARY+i][1]))
-                reset_auxiliary_threshold(iw,CONFIG_MAX_AUXILIARY+i);
-    strcpy(fbasename,atoms->title);
-    Config_to_3D_Bonds_after_load (iw);
-
-    if (n[iw].arrow_idx >= CONFIG_num_auxiliary) {
-      n[iw].arrow_idx = 0;
-      n[iw].arrow_mode = 0;
-    }
-
-    if (n[iw].arrow_mode)
-      Config_to_3D_Arrows(n[iw].arrow_idx, n[iw].arrow_scale_factor, 
-			  n[iw].arrow_head_height, n[iw].arrow_head_width, 
-			  n[iw].arrow_up, n[iw].arrow_overlay, n[iw].arrow_color);
-
-    strcpy(fbasename,atoms->title);
-    strncpy (AX_title[iw],atoms->title,AX_MAXSTRSIZE);
-    AX_title[iw][AX_MAXSTRSIZE-1] = '\0';
-    AXSetName (iw);
-
-    if ((n[iw].xtal_mode) && (n[iw].color_mode == COLOR_MODE_COORD))
-        assign_coordination_color(iw);
-    else if (n[iw].color_mode == COLOR_MODE_AUXILIARY)
-        color_encode_auxiliary(iw);
-    else if (n[iw].color_mode == COLOR_MODE_SCRATCH)
-        /*scratch_color (iw);*/
-        proc_scratch_coloring(iw, "", outstr);
-    else {
-      if (!temporary_disable_bond) {
-	bond_xtal_origin_update (iw);
-	bond_atom_color_update (iw);
-      }
-    }
-    return TRUE;
-
-error:
-    *outstr = "parameter error";
-    return FALSE;  
+    return cui_load_arrays(iw, atoms->n_atom, atoms->lattice,
+                           atoms->n_property, atoms->properties,
+                           atoms->title, outstr);
 }
 
 void atomeyelib_wait(int iw) {

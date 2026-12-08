@@ -2739,6 +2739,11 @@ int main (int argc, char *argv[])
 int Config_Load (char *fname, FILE *info, Alib_Declare_Config)
 {
     char *p, *q;
+    if (Config_shared_name (fname))
+    {
+        Config_load_shared (fname, info, Config_Alib_to_Alib);
+        return(CONFIG_CFG_LOADED);
+    }
     Fprintf(info, "Guessing file format of \"%s\":\n",
             fname);
 #ifdef HAVE_EXTXYZ
