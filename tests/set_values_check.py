@@ -90,4 +90,5 @@ def check(v, atoms, outdir, tag):
         else:
             raise AssertionError('set_property%r was not refused' % (bad[0],))
     v.show(atoms)
+    v.wait()   # (the in-process viewer's show() only asks for a redraw)
     print('%s: set_property and set_positions give the pictures of a load' % tag)
