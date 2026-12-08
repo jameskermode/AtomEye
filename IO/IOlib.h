@@ -300,6 +300,13 @@ typedef char TermString[TERMSIZE];
   (valtype==IOVAL_DOUBLE) ? (*DOUBLEP(ptr)) : 0 )
 
 #define ISINT(i)     ((i)==INT(i))
+/* readline's chardefs.h has its own; these are the ones meant here */
+#undef ISDIGIT
+#undef ISLOWER
+#undef ISUPPER
+#undef ISALPHA
+#undef ISALNUM
+#undef ISBLANK
 #define ISDIGIT(c)   ((((char)(c))>='0')&&(((char)(c))<='9'))
 #define ISLOWER(c)   ((((char)(c))>='a')&&(((char)(c))<='z'))
 #define ISUPPER(c)   ((((char)(c))>='A')&&(((char)(c))<='Z'))

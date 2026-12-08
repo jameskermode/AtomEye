@@ -114,7 +114,7 @@ bool treat_numeral_event (int iw, int number)
                     if ( V3EQZERO(n[iw].fp[number].dx_input) )
                         V3ASSIGN(1,1,1,n[iw].fp[number].dx_input);
                 }
-                sprintf (danswer, "%g %g %g %g %g %g",
+                snprintf (danswer, sizeof(danswer), "%g %g %g %g %g %g",
                          V3E(n[iw].fp[number].dx_input),
                          V3E(n[iw].fp[number].s0));
                 while (1)
@@ -325,7 +325,7 @@ bool capture_png (int iw)
     fname = buffer+4;
     while (1)
     {
-        sprintf (danswer, "%s.png %d", fbasename, new_resolution);
+        snprintf (danswer, sizeof(danswer), "%s.png %d", fbasename, new_resolution);
         answer = readline_gets("\nSave screen on", danswer);
         sscanf(answer, "%s %d", fname, &new_resolution);
         if (new_resolution > 1) break;
@@ -371,7 +371,7 @@ bool capture_jpg (int iw)
     fname = buffer+4;
     while (1)
     {
-        sprintf (danswer, "%s.jpg %d", fbasename, new_resolution);
+        snprintf (danswer, sizeof(danswer), "%s.jpg %d", fbasename, new_resolution);
         answer = readline_gets("\nSave screen on", danswer);
         sscanf(answer, "%s %d", fname, &new_resolution);
         if (new_resolution > 1) break;
@@ -418,7 +418,7 @@ bool capture_eps (int iw)
     fname = buffer+4;
     while (1)
     {
-        sprintf (danswer, "%s.eps %d", fbasename, new_resolution);
+        snprintf (danswer, sizeof(danswer), "%s.eps %d", fbasename, new_resolution);
         answer = readline_gets("\nSave screen on", danswer);
         sscanf(answer, "%s %d", fname, &new_resolution);
         if (new_resolution > 1) break;
@@ -480,7 +480,7 @@ bool observer_goto (int iw)
     char danswer[MAX_FILENAME_SIZE],*answer;
     V3mM3 (AX_3D[iw].x, frame->HI, s);
     xterm_get_focus(iw); clear_stdin_buffer();
-    sprintf (danswer, "%g %g %g", s[0],s[1],s[2]);
+    snprintf (danswer, sizeof(danswer), "%g %g %g", s[0],s[1],s[2]);
     answer = readline_gets("\nObserver goto",danswer);
     xterm_release_focus(iw);
     sscanf(answer, "%lf %lf %lf", s, s+1, s+2);
@@ -494,7 +494,7 @@ bool resize_window (int iw)
     char danswer[MAX_FILENAME_SIZE],*answer;
     int new_width, new_height;
     xterm_get_focus(iw); clear_stdin_buffer();
-    sprintf (danswer, "%d %d", AX_size[iw].width, AX_size[iw].height);
+    snprintf (danswer, sizeof(danswer), "%d %d", AX_size[iw].width, AX_size[iw].height);
     answer = readline_gets("\nInput new window width height",danswer);
     xterm_release_focus(iw);
     sscanf(answer, "%d %d", &new_width, &new_height);
@@ -531,7 +531,7 @@ bool bgcolor_change (int iw)
         printf("\nColor choices at:\n%s\n", RGB_URL);
         rgb_url_printed = 1;
     }
-    sprintf (danswer, "%.3f %.3f %.3f",
+    snprintf (danswer, sizeof(danswer), "%.3f %.3f %.3f",
              n[iw].bgcolor[0], n[iw].bgcolor[1], n[iw].bgcolor[2]);
     answer = readline_gets("\nChange background color",danswer);
     sscanf (answer, "%lf %lf %lf", c, c+1, c+2);
@@ -1013,7 +1013,7 @@ bool bond_color_change (int iw, int i, bool invisible)
             rgb_url_printed = 1;
         }
         sprintf (question, "\nChange color [radius] of bond-%d", i);
-        sprintf (danswer, "%.3f %.3f %.3f [%.3f]",
+        snprintf (danswer, sizeof(danswer), "%.3f %.3f %.3f [%.3f]",
                  frame->C->CYLINDER[i].r, frame->C->CYLINDER[i].g, frame->C->CYLINDER[i].b,
                  frame->C->CYLINDER[i].radius);
         answer = readline_gets(question,danswer);
@@ -1060,7 +1060,7 @@ bool atom_color_change (int iw, int i, bool invisible)
         }
         sprintf (question, "\nChange color [radius] of atom-%d (\"%s\")",
                  i, COMPACT_SYMBOL(Symbol(frame->symbol,i)));
-        sprintf (danswer, "%.3f %.3f %.3f [%.3f]",
+        snprintf (danswer, sizeof(danswer), "%.3f %.3f %.3f [%.3f]",
                  frame->B->BALL[i].r, frame->B->BALL[i].g, frame->B->BALL[i].b,
                  frame->B->BALL[i].radius / n[iw].atom_r_ratio);
         answer = readline_gets(question,danswer);
@@ -1112,7 +1112,7 @@ bool normal_color_change (int iw, int t, bool invisible)
         }
         sprintf (question, "\nChange color [radius] of type-%d (\"%s\") atoms",
                  t, COMPACT_SYMBOL(Symbol(frame->symbol,frame->ct->first[t])));
-        sprintf (danswer, "%.3f %.3f %.3f [%.3f]",
+        snprintf (danswer, sizeof(danswer), "%.3f %.3f %.3f [%.3f]",
                  ATOM_Color_R(frame->ct->Z[t]), ATOM_Color_G(frame->ct->Z[t]),
                  ATOM_Color_B(frame->ct->Z[t]), ATOM_Radius(frame->ct->Z[t]));
         answer = readline_gets(question,danswer);
@@ -1178,7 +1178,7 @@ bool change_coordination_color (int iw, int coord, bool invisible)
         }
         sprintf (question, "\nChange color of %d-coordinated atoms",
                  coord);
-        sprintf (danswer, "%.3f %.3f %.3f", CoordColor[coord].r,
+        snprintf (danswer, sizeof(danswer), "%.3f %.3f %.3f", CoordColor[coord].r,
                  CoordColor[coord].g, CoordColor[coord].b);
         answer = readline_gets(question,danswer);
         sscanf (answer, "%lf %lf %lf", c, c+1, c+2);
@@ -1305,7 +1305,7 @@ bool typein_auxiliary_threshold (int iw)
     xterm_get_focus(iw); clear_stdin_buffer();
     threshold[0] = n[iw].auxiliary_threshold[n[iw].auxiliary_idx][0];
     threshold[1] = n[iw].auxiliary_threshold[n[iw].auxiliary_idx][1];
-    sprintf (danswer, "%g %g", threshold[0], threshold[1]);
+    snprintf (danswer, sizeof(danswer), "%g %g", threshold[0], threshold[1]);
     answer = readline_gets
         (str3("\n", 
               OUW(n[iw].auxiliary_idx,CONFIG_num_auxiliary) ? 

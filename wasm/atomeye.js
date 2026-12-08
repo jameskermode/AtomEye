@@ -319,6 +319,16 @@ function createHelp(canvas, onClose, onKey) {
 
 const WORK = "/work";
 
+// Whether a file of this name is a LAMMPS dump, as the viewer decides it
+// (Atoms/Lammps.c): .lammpstrj, .lammpsdump, .dump, or dump.<anything>
+// that does not say it is something else
+export function isLammps(path) {
+  const name = path.split(/[\\/]/).pop();
+  return /\.(lammpstrj|lammpsdump|dump)$/i.test(name) ||
+    (/^dump\.[^:]/i.test(name) &&
+     !/\.(xyz|extxyz|nc|cfg|pdb|gz|bz2|zip|png|jpg|eps|idx|aeb)/i.test(name.slice(4)));
+}
+
 // The number of frames in Extended XYZ text (each: a line with the
 // number of atoms, a comment line, and a line per atom).
 export function countFrames(xyz) {
@@ -667,9 +677,9 @@ export async function createViewer(options = {}) {
     return message;
   }
 
-  const hasFrames = (path) => /\.((ext)?xyz|nc|aeb)$/i.test(path);
-  // what to ask the viewer for: a frame of an Extended XYZ file or of
-  // a NetCDF trajectory
+  const hasFrames = (path) => /\.((ext)?xyz|nc|aeb)$/i.test(path) || isLammps(path);
+  // what to ask the viewer for: a frame of an Extended XYZ file, of a
+  // NetCDF trajectory, of AtomEye arrays or of a LAMMPS dump
   const target = (path, frame) => hasFrames(path) ? `${path}:${frame}` : path;
 
   // Start the program with its first configuration.

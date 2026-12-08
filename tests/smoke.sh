@@ -113,4 +113,37 @@ for f in traj.xyz traj.aeb; do
 done
 grep -q 'reading from "traj.aeb" frame 2 of 3' aeb.log || { cat aeb.log; exit 1; }
 for k in 0 1 2; do cmp traj.xyz-$k.png traj.aeb-$k.png; done
+# A compressed CFG is opened through gzip or bzip2, run without a shell:
+# nothing in the file's name is a command.
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *)
+    for z in gzip bzip2; do
+        command -v $z > /dev/null || continue
+        $z -c "$tests/fe.cfg" > "-a;touch pwned-$z;b.cfg"
+        printf 'quit\n' > z.script
+        "$A" -nowindow -f=z.script "./-a;touch pwned-$z;b.cfg" < /dev/null > $z.log 2>&1 || { cat $z.log; exit 1; }
+        grep -q '54 atoms found' $z.log || { cat $z.log; exit 1; }
+        test ! -e pwned-$z
+    done
+    ;;
+esac
+# LAMMPS dumps: the pictures, coloured by a column, are those of the same
+# atoms written as Extended XYZ (tests/*_lammps_ref.xyz). fecr has its ids
+# shuffled, its cell's corner away from 0 and its types named by
+# ATOMEYE_LAMMPS_TYPES; sio a tilted cell, scaled positions and elements.
+cp "$tests/fecr.lammpstrj" "$tests/fecr_lammps_ref.xyz" "$tests/sio.lammpstrj" "$tests/sio_lammps_ref.xyz" .
+for case in "fecr c_pe" "sio q"; do
+    set -- $case
+    for f in $1.lammpstrj $1_lammps_ref.xyz; do
+        printf 'resize 200 160\nrotate 1 0.3\ncapture_png %s-plain.png\naux_property_coloring %s\ncapture_png %s-col.png\nquit\n' "$f" "$2" "$f" > lmp.script
+        ATOMEYE_LAMMPS_TYPES="Fe Cr" "$A" -nowindow -f=lmp.script $f:last < /dev/null > lmp.log 2>&1 || { cat lmp.log; exit 1; }
+    done
+    cmp $1.lammpstrj-plain.png $1_lammps_ref.xyz-plain.png
+    cmp $1.lammpstrj-col.png $1_lammps_ref.xyz-col.png
+done
+printf 'load_config_first\nquit\n' > lmp.script
+"$A" -nowindow -f=lmp.script fecr.lammpstrj:1 < /dev/null > lmp.log 2>&1 || { cat lmp.log; exit 1; }
+grep -q 'reading from "fecr.lammpstrj" frame 0 of 2' lmp.log || { cat lmp.log; exit 1; }
+grep -q 'type t is shown as element t' lmp.log || { cat lmp.log; exit 1; }
 echo "smoke test passed"

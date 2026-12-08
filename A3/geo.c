@@ -375,7 +375,7 @@ bool change_central_symm_neighbormax (int iw)
     char danswer[MAX_FILENAME_SIZE], *answer;
     int new_central_symm_neighbormax;
     xterm_get_focus(iw); clear_stdin_buffer();
-    sprintf (danswer, "%d", central_symm_neighbormax);
+    snprintf (danswer, sizeof(danswer), "%d", central_symm_neighbormax);
     answer = readline_gets("\ncentral_symm_neighbormax",danswer);
     xterm_release_focus(iw);
     sscanf(answer, "%d", &new_central_symm_neighbormax);

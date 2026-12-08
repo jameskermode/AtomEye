@@ -28,6 +28,13 @@ void reset_scratch()
     char *path;
     if (fp_scratch == NULL)
     {
+#ifndef _WIN32
+	/* a file of no name, gone when the process ends */
+	(void) path;
+	fp_scratch = tmpfile();
+	if (fp_scratch == NULL)
+	    pe ("reset_scratch: cannot open temporary file\n");
+#else
 	fp_scratch = fopen (path=TMPNAM(NULL), "w+");
 	if (fp_scratch == NULL)
 	    pe ("reset_scratch: cannot open temporary file\n");
@@ -35,6 +42,7 @@ void reset_scratch()
 	if (unlink(path) < 0)
 	    pe ("reset_scratch: cannot unlink temporary file\n");
 	/* process because its link count would be 0.    */
+#endif
 	setvbuf (fp_scratch, scratch_buffer, _IOFBF, SCRATCH_BUFFER_SIZE);
 	/* fully buffered: unless fflush() or page full, it is there */
 	return;

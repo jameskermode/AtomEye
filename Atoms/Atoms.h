@@ -648,6 +648,12 @@ char *Config_netcdf_name_end (char *fname);
 long long Config_netcdf_frames (char *fname, long long *first, long long *each);
 void Config_netcdf_load_at
 (char *fname, long long offset, FILE *info, Alib_Declare_Config);
+/* Lammps.c: LAMMPS text dumps, which are shown through what shows */
+/* the frames of an Extended XYZ file                              */
+char *Config_lammps_name_end (char *fname);
+int Config_lammps_skip_frame (FILE *fp, long long *start);
+void Config_lammps_load_at
+(char *fname, long long offset, FILE *info, Alib_Declare_Config);
 int Config_extxyz_one_frame (char *fname);
 int Config_extxyz_frames (int *complete);
 void Config_extxyz_threads_end (void);
