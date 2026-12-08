@@ -105,10 +105,15 @@ assert not v.is_alive and not os.path.exists(tmpdir)
 # a trajectory in shared memory (Atoms/Shared.c): the viewer keeps the
 # block mapped, so it is shown and stepped through after its name has
 # gone, and gives the pictures of the same frames from a file
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                '..', 'wasm', 'python'))
+# (the packer by its path: the widget package itself needs anywidget)
+import importlib.util
+spec = importlib.util.spec_from_file_location('_arrays', os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), '..', 'wasm', 'python',
+    'atomeye_widget', '_arrays.py'))
+_arrays = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(_arrays)
+Plan = _arrays.Plan
 from multiprocessing import shared_memory
-from atomeye_widget._arrays import Plan
 import filecmp
 traj = [bulk('Si', cubic=True) * (2, 2, 2) for _ in range(3)]
 for i, a in enumerate(traj):
