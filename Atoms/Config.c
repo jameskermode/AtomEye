@@ -2765,6 +2765,13 @@ int Config_Load (char *fname, FILE *info, Alib_Declare_Config)
         Config_load_extxyz_filename(fname, info, Config_Alib_to_Alib);
         return(CONFIG_CFG_LOADED);
     }
+    if (Config_lammps_name_end (fname) &&
+        (Config_lammps_name_end (fname) == Config_extxyz_name_end (fname)))
+    {
+        Fprintf(info, "should be a LAMMPS dump.\n\n");
+        Config_load_extxyz_filename(fname, info, Config_Alib_to_Alib);
+        return(CONFIG_CFG_LOADED);
+    }
 #endif
     p = strrchr(fname, '/');
     if (p == NULL) p = fname;
@@ -3314,6 +3321,8 @@ char *Config_extxyz_name_end (char *fname)
     p = Config_netcdf_name_end (fname);
     if (p > end) end = p;
     p = Config_arrays_name_end (fname);
+    if (p > end) end = p;
+    p = Config_lammps_name_end (fname);
     if (p > end) end = p;
 #endif
     return (end);

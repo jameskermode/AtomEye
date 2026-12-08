@@ -50,6 +50,7 @@
             ".extxyz",
             ".cfg",
             ".pdb",
+            ".lammpstrj",
             ".gz"
           ]
         }
