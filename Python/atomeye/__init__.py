@@ -1341,12 +1341,83 @@ def _extxyz_frame(atoms):
     return '\n'.join(lines) + '\n'
 
 
+def _padded_cell(atoms):
+    """The cell, made large enough for the atoms in directions without PBC."""
+    cell = np.array(atoms.get_cell(), dtype=float)
+    pos = atoms.positions
+    for i, p in enumerate(np.asarray(atoms.get_pbc(), dtype=bool)):
+        if not p and len(atoms) > 0:
+            cell[i, i] = max(cell[i, i], max(1.0, 2*(pos[:, i].max() - pos[:, i].min())))
+    return cell
+
+
+def _shared(atoms):
+    """`atoms` in a new block of shared memory, as the viewer reads "shm:NAME".
+
+    The layout is that of Atoms/Shared.c: lines of text that say what is
+    where, then each array, row by row, at an offset that is a multiple
+    of 8. Each array is copied once, straight into the block. The caller
+    closes and unlinks the block once the viewer has read it.
+    """
+    from multiprocessing import shared_memory
+    n = len(atoms)
+    columns = [('pos', 'R', np.asarray(atoms.positions)),
+               ('Z', 'I', np.asarray(atoms.numbers))]
+    for key, value in atoms.arrays.items():
+        if key in ('positions', 'numbers'):
+            continue
+        name = name_map.get(key, key)
+        value = np.asarray(value)
+        if (not name or len(name) > 60 or any(c.isspace() for c in name)
+                or value.ndim not in (1, 2) or value.shape[0] != n
+                or (value.ndim == 2 and value.shape[1] == 0)):
+            continue
+        if value.dtype.kind == 'f':
+            columns.append((name, 'R', value))
+        elif value.dtype.kind in 'iub':
+            columns.append((name, 'I', value))
+    lattice = ' '.join(repr(float(x)) for x in _padded_cell(atoms).ravel())
+    lines = ['AtomEye arrays 1', 'atoms %d' % n, 'lattice ' + lattice]
+    # (offsets of a fixed width, so that the header's length is known first)
+    lines += ['property %s %s %d %020d' % (name, kind, 1 if v.ndim == 1 else v.shape[1], 0)
+              for name, kind, v in columns]
+    lines.append('end')
+    at = (len(('\n'.join(lines) + '\n').encode()) + 7) // 8 * 8
+    placed = []
+    for name, kind, v in columns:
+        cols = 1 if v.ndim == 1 else v.shape[1]
+        placed.append((name, kind, cols, v, at))
+        at += (n * cols * (8 if kind == 'R' else 4) + 7) // 8 * 8
+    lines[3:3 + len(columns)] = ['property %s %s %d %020d' % (name, kind, cols, offset)
+                                 for name, kind, cols, v, offset in placed]
+    header = ('\n'.join(lines) + '\n').encode()
+    shm = shared_memory.SharedMemory(create=True, size=max(at, len(header)))
+    try:
+        shm.buf[:len(header)] = header
+        for name, kind, cols, v, offset in placed:
+            view = np.ndarray((n, cols), dtype=np.float64 if kind == 'R' else np.int32,
+                              buffer=shm.buf, offset=offset)
+            view[...] = v.reshape(n, cols)
+            del view
+    except BaseException:
+        shm.close()
+        shm.unlink()
+        raise
+    return shm
+
+
+def _release(shm):
+    shm.close()
+    shm.unlink()
+
+
 class AtomEyeProcess(AtomEyeViewer):
     """AtomEye viewer running as a separate process.
 
     The standalone viewer is started as a child process and driven through
-    a pipe: the configuration is passed as a temporary Extended XYZ file
-    and commands are sent to the viewer's standard input. Compared with
+    a pipe: a configuration is passed in a block of shared memory, the
+    numbers as they are (a list of Atoms as a temporary Extended XYZ
+    file), and commands are sent to the viewer's standard input. Compared with
     the in-process :class:`AtomEyeViewer` this
 
     * works on every platform and window system, including native windows
@@ -1437,11 +1508,17 @@ class AtomEyeProcess(AtomEyeViewer):
         if self.is_alive:
             return
         self._tmpdir = tempfile.mkdtemp(prefix='atomeye-')
-        path = self._write()
         argv = [self.binary]
         if self.nowindow:
             argv.append('-nowindow')
-        argv.append('%s:%d' % (path, self._frame))
+        shm = None
+        if _is_trajectory(self.atoms):
+            path = self._write()
+            argv.append('%s:%d' % (path, self._frame))
+        else:
+            # one configuration: through shared memory, not a file
+            shm = _shared(self.atoms)
+            argv.append('shm:' + shm.name)
         # ("ase:file" is converted by a Python the viewer runs: this one,
         # which has ASE)
         env = dict(os.environ)
@@ -1468,6 +1545,9 @@ class AtomEyeProcess(AtomEyeViewer):
         except RuntimeError as err:
             self._cleanup()
             raise RuntimeError('AtomEye viewer did not start: %s' % err) from None
+        finally:
+            if shm is not None:
+                _release(shm)
         self.set_state(_initial_state(self.atoms))
 
     def _read_reply(self):
@@ -1579,9 +1659,17 @@ class AtomEyeProcess(AtomEyeViewer):
         """Send the current state of self.atoms to the viewer and redraw."""
         if not self.is_alive:
             raise RuntimeError('is_alive is False')
-        path = self._write()
         self._current_atoms = self.gcat(update=True)
-        self.run_command('load_config %s:%d' % (path, self._frame))
+        if _is_trajectory(self.atoms):
+            # a file, whose frames the viewer steps through itself
+            path = self._write()
+            self.run_command('load_config %s:%d' % (path, self._frame))
+            return
+        shm = _shared(self.atoms)
+        try:
+            self.run_command('load_config shm:' + shm.name)
+        finally:
+            _release(shm)
 
     def set_frame(self, frame):
         """Show frame `frame` of a list of Atoms."""

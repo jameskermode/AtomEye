@@ -174,7 +174,10 @@ There are two ways to drive the viewer yourself:
 - `atomeye.AtomEyeProcess(atoms)` runs the viewer as a separate process,
   driven through a pipe. This is what the ASE plugin uses. It works on
   every platform, allows any number of viewers, and reports errors from
-  the viewer as exceptions.
+  the viewer as exceptions. An `Atoms` reaches it through shared memory,
+  each array copied once and nothing written to a file (a million atoms
+  in under 2 s); a list of `Atoms` is written as an Extended XYZ file,
+  whose frames the viewer steps through itself.
 - `atomeye.AtomEyeViewer(atoms)`, or `atomeye.view(atoms)`, runs the
   viewer inside the Python process on its own thread. It adds callbacks
   when atoms are clicked and `get_visible()`, and `display()` to put a
@@ -214,6 +217,12 @@ named array of the `Atoms` the same way, as it is at that moment, and
 take an array of values too (or atom indices, to pick those atoms out).
 A viewer of more than `atomeye.BONDS_MAX_ATOMS` atoms (50,000) starts
 with bonds off: `toggle_bond_mode()` turns them on.
+
+A whole configuration can be given the same way, as `A shm:NAME` or
+`load_config shm:NAME`: the block of shared memory begins with lines of
+text that say what is in it and where, followed by the arrays
+(`Atoms/Shared.c` has the layout; `_shared()` in the Python package
+writes it).
 
 The commands behind these, `set_aux NAME SOURCE ROWS [COLS]` and
 `set_positions SOURCE ROWS [the cell's nine numbers]`, take doubles row

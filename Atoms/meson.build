@@ -15,5 +15,6 @@ atoms_src = files(
   'Extxyz.c',
   'Netcdf.c',
   'Lammps.c',
+  'Shared.c',
 )
 atoms_inc = include_directories('.')

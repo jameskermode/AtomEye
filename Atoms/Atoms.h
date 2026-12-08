@@ -619,6 +619,19 @@ int Config_load_arrays
 (int n_atom, double lattice[3][3], double *shift, int n_property,
  Config_property *property, char *errmsg, FILE *info, Alib_Declare_Config);
 
+/* Shared.c: a configuration, or numbers, in shared memory "shm:NAME" */
+typedef struct
+{
+    void *base;      /* where it is mapped */
+    size_t size;     /* how much of it */
+    void *handle;    /* (Windows: the file mapping) */
+} ConfigShared;
+const char *Config_shared_name (const char *fname);
+const void *Config_shared_open
+(const char *name, ConfigShared *s, char *err, size_t errsize);
+void Config_shared_close (ConfigShared *s);
+void Config_load_shared (char *fname, FILE *info, Alib_Declare_Config);
+
 /* where the ".xyz" or ".extxyz" of an Extended XYZ file name ends, or */
 /* NULL if fname is not one; Config.c */
 char *Config_extxyz_name_end(char *fname);

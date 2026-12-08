@@ -1346,7 +1346,8 @@ int main (int argc, char *argv[])
     /* started without a file, the name stands for the built-in example */
     /* (CONFIG_LOAD in cui.h): no such file is opened, and on Windows   */
     /* there is none                                                    */
-    if (strcmp(config_fname, "/dev/null")) {
+    if (strcmp(config_fname, "/dev/null") &&
+        !Config_shared_name(config_fname)) {
     if (!Fexists(config_fname))
     {
         pr ("\n** %s: **\n", config_fname);
