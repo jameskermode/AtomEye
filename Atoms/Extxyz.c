@@ -278,7 +278,7 @@ static void extxyz_index_extend (char *fname, int want)
 {
     FILE *fp = NULL;
     long long start;
-    int found;
+    int found, lammps = (Config_lammps_name_end (fname) != NULL);
     if (Config_netcdf_name_end (fname))
     { /* its header says where they all are */
         long long k, frames, each;
@@ -310,10 +310,14 @@ static void extxyz_index_extend (char *fname, int want)
         return;
     }
 #ifdef EXTXYZ_THREADS
-    extxyz_count_collect (0);
-    /* all of them are asked for: the other thread is on its way there */
-    if (!extxyz_index.complete && (want == INT_MAX))
-        extxyz_count_collect (1);
+    /* (the thread that counts frames knows only Extended XYZ ones) */
+    if (!lammps)
+    {
+        extxyz_count_collect (0);
+        /* all of them are asked for: the other thread is on its way */
+        if (!extxyz_index.complete && (want == INT_MAX))
+            extxyz_count_collect (1);
+    }
 #endif
     while (!extxyz_index.complete)
     {
@@ -333,7 +337,8 @@ static void extxyz_index_extend (char *fname, int want)
                 pe ("Config_load_extxyz: cannot seek in \"%s\".\n", fname);
         }
         /* (libextxyz: one frame, by its lines alone) */
-        found = extxyz_skip_frame (fp, NULL, &start);
+        found = lammps ? Config_lammps_skip_frame (fp, &start) :
+            extxyz_skip_frame (fp, NULL, &start);
         if (found != 1)
         { /* the end, or a last frame that is not all there (yet) */
             extxyz_index.complete = 1;
@@ -344,7 +349,7 @@ static void extxyz_index_extend (char *fname, int want)
     }
     if (fp) extxyz_fclose(fp);
 #ifdef EXTXYZ_THREADS
-    if (!extxyz_index.complete)
+    if (!extxyz_index.complete && !lammps)
         extxyz_count_start (fname, extxyz_index.next);
 #endif
     return;
@@ -378,7 +383,8 @@ static long long extxyz_frame_offset (char *fname, int k)
     if (extxyz_fseek64(fp, extxyz_index.next, SEEK_SET) != 0)
         pe ("Config_load_extxyz: cannot seek in \"%s\".\n", fname);
     while (((c = getc(fp)) != EOF) && isspace(c));
-    if (isdigit(c)) offset = extxyz_ftell64(fp) - 1;
+    if (isdigit(c) || ((c == 'I') && Config_lammps_name_end (fname)))
+        offset = extxyz_ftell64(fp) - 1;
     extxyz_fclose(fp);
     if (offset < 0) extxyz_index.complete = 1;
     return (offset);
@@ -479,6 +485,11 @@ void Config_extxyz_load_at
     if (Config_netcdf_name_end (fname))
     {
         Config_netcdf_load_at (fname, offset, info, Config_Alib_to_Alib);
+        return;
+    }
+    if (Config_lammps_name_end (fname))
+    {
+        Config_lammps_load_at (fname, offset, info, Config_Alib_to_Alib);
         return;
     }
     if (extxyz_grammar == NULL)

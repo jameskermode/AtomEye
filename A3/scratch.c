@@ -50,7 +50,7 @@ bool rescratch (int iw)
     REALLOC (rescratch, scratch_g, frame->np, AX_Float);
     REALLOC (rescratch, scratch_b, frame->np, AX_Float);
     xterm_get_focus(iw); clear_stdin_buffer();
-    sprintf (danswer, "2 2 2");
+    snprintf (danswer, sizeof(danswer), "2 2 2");
     buf = readline_gets("\nScratch into n1xn2xn3 color blocks", danswer);
     sscanf (buf, "%d %d %d\n", scratch_n, scratch_n+1, scratch_n+2);
     xterm_release_focus(iw);

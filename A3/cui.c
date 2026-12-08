@@ -26,6 +26,15 @@
 #include "win32select.h"   /* last: see there */
 #endif
 
+/* strncat's bound is what may be added, not the size of the buffer: */
+/* this appends what fits in a buffer of the given size              */
+static char *cui_strcat(char *dst, const char *src, size_t size)
+{
+    size_t len = strlen(dst);
+    if (len+1 < size) strncat(dst, src, size-len-1);
+    return (dst);
+}
+
 #ifdef _WIN32
 #define CUI_DEV_NULL "NUL"
 #else
@@ -2599,7 +2608,7 @@ static bool proc_start_rcut_patch(int iw, char *instr, char **outstr)
 {
     char instr2[CUI_LINEMAX] = "start ";
     if (instr)
-        strncat(instr2, instr, sizeof(instr2));
+        cui_strcat(instr2, instr, sizeof(instr2));
     return proc_rcut_patch(iw, instr2, outstr);
 }
 
@@ -2612,7 +2621,7 @@ static bool proc_toggle_rcut_patch_mode(int iw, char *instr, char **outstr)
 {
     char instr2[CUI_LINEMAX] = "toggle ";
     if (instr)
-        strncat(instr2, instr, sizeof(instr2));
+        cui_strcat(instr2, instr, sizeof(instr2));
     return proc_rcut_patch(iw, instr2, outstr);
 }
 
@@ -2686,7 +2695,7 @@ static bool new_plane(int iw, char *instr, char **outstr, int number)
     }
 
     if (!instr || !*instr || strstr(instr, CUI_ARG_REQUIRED)) {
-        sprintf (danswer, "%g %g %g %g %g %g",
+        snprintf (danswer, sizeof(danswer), "%g %g %g %g %g %g",
                  V3E(n[iw].fp[number].dx_input), V3E(n[iw].fp[number].s0));
         sprintf(buf, "\nCutting plane %d's dx dy dz s0 s1 s2", number);
         instr = gui_readline_gets(iw, buf, danswer);
@@ -2935,7 +2944,7 @@ static bool proc_capture(int iw, char *instr, char **outstr)
     new_res = new_resolution;
     fname = buffer+4;
     if (strcmp(danswer, CUI_ARG_REQUIRED) == 0) {
-        sprintf (danswer, "%s%s %d", fbasename, buf, new_res);
+        snprintf (danswer, sizeof(danswer), "%s%s %d", fbasename, buf, new_res);
         answer = gui_readline_gets(iw, "\nSave screen on", danswer);
         sscanf(answer, "%s %d", fname, &new_res);
     }
@@ -2970,15 +2979,15 @@ static bool proc_capture(int iw, char *instr, char **outstr)
         if (IS_MANAGER) {
             switch (buf[1]) {
             case 'p':
-                sprintf(danswer, "image saved on \"%s\" (%d bytes)\n", fname,
+                snprintf (danswer, sizeof(danswer), "image saved on \"%s\" (%d bytes)\n", fname,
                                             AX_save_pixmap_as_PNG (iw,fname));
                 break;
             case 'j':
-                sprintf(danswer, "image saved on \"%s\" (%d bytes)\n", fname,
+                snprintf (danswer, sizeof(danswer), "image saved on \"%s\" (%d bytes)\n", fname,
                                             AX_save_pixmap_as_JPG (iw,fname));
                 break;
             case 'e':
-                sprintf(danswer, "image saved on \"%s\" (%d bytes)\n", fname,
+                snprintf (danswer, sizeof(danswer), "image saved on \"%s\" (%d bytes)\n", fname,
                                             AX_save_pixmap_as_EPS (iw,fname));
                 sprintf (fname, "-geometry %dx%d+%d+%d %s",
                          2*cs.old_size.width, 2*cs.old_size.height,
@@ -2989,9 +2998,9 @@ static bool proc_capture(int iw, char *instr, char **outstr)
             }
 #ifndef ATOMEYE_LIB
             if (AX_display[iw] && !cui_xterm_win)
-                printf(danswer);
+                fputs(danswer, stdout);
 #endif
-            strncat(danswer, CUI_PROTOCOL_OK, sizeof(danswer));
+            cui_strcat(danswer, CUI_PROTOCOL_OK, sizeof(danswer));
             *outstr = danswer;
         }
         AXQueryPointer (iw);
@@ -4646,7 +4655,7 @@ static bool proc_isoatomic_reference_imprint(int iw, char *instr, char **outstr)
         strncpy(buf, "Least-square strain calculation "
                "turned OFF.\n", sizeof(buf));
     }
-    *outstr = strncat(buf, CUI_PROTOCOL_OK, sizeof(buf));
+    *outstr = cui_strcat(buf, CUI_PROTOCOL_OK, sizeof(buf));
     return FALSE;
 }
 
@@ -5097,7 +5106,7 @@ int cui_run_command(int iw, char *line, char **outstr) {
       strncpy(fname, CUI_SCRIPT_DEFAULT, sizeof(fname));
       sscanf(line + strlen(aecp->name), " %s", fname);
       i = -1;
-      sprintf(args, "%s %d", fname, i);
+      snprintf(args, sizeof(args), "%s %d", fname, i);
       instr = args;
     }
     else if (instr) {
@@ -5106,9 +5115,8 @@ int cui_run_command(int iw, char *line, char **outstr) {
       else if (strstr(instr, CUI_ARG_REQUIRED)) {
 	strncpy(args, instr, sizeof(args));
 	*strstr(args, CUI_ARG_REQUIRED) = 0;
-	instr = strncat(args,
-			cui_stripspace(line + strlen(aecp->name)),
-			sizeof(args));
+	instr = cui_strcat(args,
+			cui_stripspace(line + strlen(aecp->name)), sizeof(args));
       }
     }
     result = (*aecp->proc)(iw, instr, outstr);
@@ -5233,7 +5241,7 @@ static bool cui_treatevent_commands(int iw)
                     strncpy(fname, CUI_SCRIPT_DEFAULT, sizeof(fname));
                     sscanf(line + strlen(aecp->name), " %s", fname);
 		    i = -1;
-                    sprintf(args, "%s %d", fname, i);
+                    snprintf(args, sizeof(args), "%s %d", fname, i);
                     instr = args;
                 }
                 else if (instr) {
@@ -5242,9 +5250,8 @@ static bool cui_treatevent_commands(int iw)
                     else if (strstr(instr, CUI_ARG_REQUIRED)) {
                         strncpy(args, instr, sizeof(args));
                         *strstr(args, CUI_ARG_REQUIRED) = 0;
-                        instr = strncat(args,
-                                cui_stripspace(line + strlen(aecp->name)),
-                                sizeof(args));
+                        instr = cui_strcat(args,
+                                cui_stripspace(line + strlen(aecp->name)), sizeof(args));
                     }
                 }
                 cui_from = IS_MANAGER ? cmdf[i].fp : NULL;
@@ -6138,7 +6145,7 @@ int cui_init(int *argc, char ***argv)
 
             if (*cui_scrfname) {
                 strncpy(fname, "-f=", sizeof(fname));
-                strncat(fname, cui_scrfname, sizeof(fname));
+                cui_strcat(fname, cui_scrfname, sizeof(fname));
                 cui_argv[cui_argc++] = fname;
             }
 
@@ -6206,8 +6213,8 @@ renderer:
                 strncpy(fname, cui_scrfname, sizeof(fname));
             else if ((home = getenv("HOME"))) {
                 strncpy(fname, home, sizeof(fname));
-                strncat(fname, "/", sizeof(fname));
-                strncat(fname, CUI_SCRIPT_STARTUP, sizeof(fname));
+                cui_strcat(fname, "/", sizeof(fname));
+                cui_strcat(fname, CUI_SCRIPT_STARTUP, sizeof(fname));
             }
             if (fname[0])
                 cmdfdopen(open(fname, O_RDONLY), "r", -1);

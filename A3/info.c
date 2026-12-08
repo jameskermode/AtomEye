@@ -149,7 +149,7 @@ bool find_atom (int iw)
     char question[MAX_FILENAME_SIZE],danswer[MAX_FILENAME_SIZE],*answer;
     xterm_get_focus(iw); clear_stdin_buffer();
     sprintf (question, "\nFind atom [0-%d]", frame->np-1);
-    sprintf (danswer, "%d", last_atom);
+    snprintf (danswer, sizeof(danswer), "%d", last_atom);
     answer = readline_gets(question,danswer);
     sscanf (answer, "%d", &i);
     xterm_release_focus(iw);
@@ -577,7 +577,7 @@ void save_atoms_in_monoclinic_filter (int iw)
     REALLOC (save_atoms_in_monoclinic_filter, taglist, frame->np, char);
     while (1)
     {
-        sprintf (danswer, "%g %g %g", d0, zmargin, xytolerance);
+        snprintf (danswer, sizeof(danswer), "%g %g %g", d0, zmargin, xytolerance);
         answer = readline_gets
             ("Interplanar spacing [A]  z-margin [A]  xy-tolerance", danswer);
         sscanf(answer, "%lf %lf %lf", &d0, &zmargin, &xytolerance);
@@ -590,7 +590,7 @@ void save_atoms_in_monoclinic_filter (int iw)
            selected[0], selected[1]);
     while (1)
     {
-        sprintf (danswer, "%s.idx", fbasename);
+        snprintf (danswer, sizeof(danswer), "%s.idx", fbasename);
         answer = readline_gets("Save the selected atoms to", danswer);
         sscanf(answer, "%s", fname);
         if ( tested_to_be_writable(fname) )
