@@ -295,11 +295,11 @@ picture of the view.
   Chrome or Edge (Android, desktop) choose "Install app". It then starts
   like any other application, full screen, and works offline.
 - *Open a file* from the device with **Open**, or by dropping it on the
-  page: Extended XYZ, CFG, PDB or a NetCDF trajectory (the classic
-  formats), gzipped or not. Several files chosen together are shown as a
+  page: Extended XYZ, CFG, PDB, a NetCDF trajectory (the classic
+  formats) or a LAMMPS text dump, gzipped or not. Several files chosen together are shown as a
   sequence, a frame each. Installed on Android, AtomEye is also offered
   when a file is shared from another application.
-- *Other formats* (VASP, CIF, LAMMPS, an ASE `.traj`, ...) are read with
+- *Other formats* (VASP, CIF, LAMMPS data files, an ASE `.traj`, ...) are read with
   ASE, which runs in the browser too. Python and ASE are fetched from the
   network the first time that is needed (a few tens of megabytes, which
   the browser keeps); the file itself stays on the device.
@@ -532,11 +532,31 @@ released when something else is loaded. `Atoms/Shared.c` has the
 layout, and `atomeye_widget/_arrays.py` writes it (from ASE Atoms, or a
 list of them).
 
+**LAMMPS dumps** in text, as `dump atom` and `dump custom` write them,
+are read directly and stepped through in the same way: files named
+`*.lammpstrj`, `*.lammpsdump`, `*.dump` or `dump.*` (`A dump.melt`,
+`A run.lammpstrj:last`). A frame's cell may be orthogonal, tilted
+(`xy xz yz`) or general (`abc origin`); the positions are taken from
+`x y z`, else `xu yu zu`, `xs ys zs` or `xsu ysu zsu`, as Angstrom
+whatever the units of the run. Atoms are put in the order of their
+`id`s, which LAMMPS does not keep from frame to frame unless told to.
+The element of each atom is its `element` column where there is one.
+Otherwise name the types in the environment:
+
+    ATOMEYE_LAMMPS_TYPES="Fe Cr" A dump.alloy    # type 1 Fe, type 2 Cr
+
+or the elements are those of nearest mass to a `mass` column, or type t
+is shown as element t (type 1 as H), which is said. Every other column
+is an auxiliary property to colour by, with `c_stress[1]` named
+`c_stress_1`. Binary, YAML and gzipped dumps (`dump custom/gz`) are
+not read this way: unpack a gzipped one first (the browser app does
+that itself), and use ASE (below) or `dump netcdf` for the others.
+
 **Anything else that ASE reads** is shown by having ASE write it out
 again as Extended XYZ while you look:
 
     A ase:OUTCAR                      # a format ASE tells by itself
-    A ase+lammps-dump-text:dump.lammpstrj
+    A ase+lammps-data:data.lmp
     A md.traj                         # ASE's own trajectories need no prefix
     load_config ase:vasprun.xml:20
 

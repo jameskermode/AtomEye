@@ -8,6 +8,12 @@
 
 #include "IOlib.h"
 
+/* Asprintf hands the plain parts of a format it has taken apart  */
+/* to snprintf as formats: they hold no conversions, only %%.     */
+#if defined(__GNUC__)
+#pragma GCC diagnostic ignored "-Wformat-security"
+#endif
+
 /* Miscellaneous IO routines */
 
 
@@ -736,6 +742,63 @@ int main (int argc, char *argv[])
 /* http://cvs.gnome.org/lxr/source/gnome-libs/gnome-data/mime-magic */
 /********************************************************************/
 
+
+/* Decompress original_fname with "program -cd" into a new temporary  */
+/* file and return its name (in a static buffer). The program is run  */
+/* without a shell, so no character of the file's name is special.    */
+#ifndef _WIN32
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <stdlib.h>
+static char *IO_decompress (const char *program, char *original_fname)
+{
+    static char fname[1024];
+    const char *dir = getenv("TMPDIR");
+    char *arg = original_fname, dotted[1030];
+    int fd, status;
+    pid_t pid;
+    if ( (dir == NULL) || (*dir == EOS) ) dir = "/tmp";
+    snprintf (fname, sizeof(fname), "%s/IO.XXXXXX", dir);
+    if ( (fd = mkstemp(fname)) < 0 )
+        pe("IO_decompress: cannot make a temporary file in \"%s\".\n", dir);
+    /* a name starting with '-' would be taken for an option */
+    if (original_fname[0] == '-')
+    {
+        snprintf (dotted, sizeof(dotted), "./%s", original_fname);
+        arg = dotted;
+    }
+    fflush (NULL);
+    pid = fork();
+    if (pid == 0)
+    {
+        dup2 (fd, STDOUT_FILENO);
+        close (fd);
+        execlp (program, program, "-cd", arg, (char *) NULL);
+        _exit (127);
+    }
+    close (fd);
+    if ( (pid < 0) || (waitpid(pid, &status, 0) < 0) ||
+         !WIFEXITED(status) || (WEXITSTATUS(status) == 127) )
+    {
+        unlink (fname);
+        pe("IO_decompress: file \"%s\" looks compressed, but \"%s -cd\" "
+           "could not be run on it.\n", original_fname, program);
+    }
+    return (fname);
+} /* end IO_decompress() */
+#else
+static char *IO_decompress (const char *program, char *original_fname)
+{
+    char *fname = TMPNAM(NULL);
+    if (system(str4((char *)program, " -cd \"", original_fname,
+                    str2("\" > ", fname))) == -1)
+        pe("IO_decompress: file \"%s\" looks compressed, but \"%s -cd\" "
+           "could not be run on it.\n", original_fname, program);
+    return (fname);
+} /* end IO_decompress() */
+#endif
+
 #define BZIP2_MAGIC_CHAR 3
 static int BZIP2_MAGIC [BZIP2_MAGIC_CHAR] = {'B','Z','h'};
 
@@ -756,11 +819,7 @@ char *RBZIP2_fname (char *original_fname)
             return (NULL);
         }
     fclose(file);
-    fname = TMPNAM(NULL);
-    if (system(str4("bzip2 -cd ",original_fname," > ",fname)) == -1)
-        pe("RBZIP2_fname: file \"%s\" is thought to be a .bz2 file but\n"
-           "we encounter error when executing \"%s\".\n", original_fname,
-           str4("bzip2 -cd ",original_fname," > ",fname));
+    fname = IO_decompress("bzip2", original_fname);
     return (fname);
 } /* end RBZIP2_fname() */
 
@@ -785,11 +844,7 @@ char *RGZIP_fname (char *original_fname)
             return (NULL);
         }
     fclose(file);
-    fname = TMPNAM(NULL);
-    if (system(str4("gzip -cd ",original_fname," > ",fname)) == -1)
-        pe("RGZIP_fname: file \"%s\" is thought to be a .gz file but\n"
-           "we encounter error when running \"%s\".\n", original_fname,
-           str4("gzip -cd ",original_fname," > ",fname));
+    fname = IO_decompress("gzip", original_fname);
     return (fname);
 } /* end RGZIP_fname() */
 
@@ -814,11 +869,7 @@ char *RUNIXZ_fname (char *original_fname)
             return (NULL);
         }
     fclose(file);
-    fname = TMPNAM(NULL);
-    if (system(str4("compress -cd ",original_fname," > ",fname)) == -1)
-        pe("RUNIXZ_fname: file \"%s\" is thought to be a .z file but\n"
-           "we encounter error when running \"%s\".\n", original_fname,
-           str4("compress -cd ",original_fname," > ",fname));
+    fname = IO_decompress("compress", original_fname);
     return (fname);
 } /* end RUNIXZ_fname() */
 
