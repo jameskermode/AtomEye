@@ -366,6 +366,8 @@ if get_option('python').enabled() and not get_option('python_extension')
   # wheel does not depend on the version of Python (py3-none-<platform>).
   py.install_sources('Python/atomeye/__init__.py', 'Python/atomeye/viewport.py',
     'Python/atomeye/terminal.py',
+    # one file for both packages: the packer of AtomEye arrays
+    'wasm/python/atomeye_widget/_arrays.py',
     subdir: 'atomeye')
 endif
 
@@ -400,6 +402,8 @@ if get_option('python').enabled() and get_option('python_extension')
   )
   py.install_sources('Python/atomeye/__init__.py', 'Python/atomeye/viewport.py',
     'Python/atomeye/terminal.py',
+    # one file for both packages: the packer of AtomEye arrays
+    'wasm/python/atomeye_widget/_arrays.py',
     subdir: 'atomeye')
 
   test('ase', py,

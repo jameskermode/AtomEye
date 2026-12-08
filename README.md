@@ -174,10 +174,10 @@ There are two ways to drive the viewer yourself:
 - `atomeye.AtomEyeProcess(atoms)` runs the viewer as a separate process,
   driven through a pipe. This is what the ASE plugin uses. It works on
   every platform, allows any number of viewers, and reports errors from
-  the viewer as exceptions. An `Atoms` reaches it through shared memory,
-  each array copied once and nothing written to a file (a million atoms
-  in under 2 s); a list of `Atoms` is written as an Extended XYZ file,
-  whose frames the viewer steps through itself.
+  the viewer as exceptions. An `Atoms`, or a list of them, reaches it
+  through shared memory, each array copied once and nothing written to
+  a file (a million atoms in under 2 s); the viewer steps through the
+  frames of a list itself, and they may differ in their atoms.
 - `atomeye.AtomEyeViewer(atoms)`, or `atomeye.view(atoms)`, runs the
   viewer inside the Python process on its own thread. It adds callbacks
   when atoms are clicked and `get_visible()`, and `display()` to put a
