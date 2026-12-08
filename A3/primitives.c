@@ -399,7 +399,7 @@ bool set_glob_advance (int iw)
 {
     char danswer[TERMSIZE];
     xterm_get_focus(iw); clear_stdin_buffer();
-    sprintf (danswer, "%d", n[iw].glob_advance);
+    snprintf (danswer, sizeof(danswer), "%d", n[iw].glob_advance);
     sscanf(readline_gets("\nFilelist step advance",danswer),
            "%d", &(n[iw].glob_advance));
     xterm_release_focus(iw);

@@ -8,6 +8,13 @@
 
 #include "IOlib.h"
 
+/* The text given to fprintf and snprintf here as a format is the     */
+/* plain part of a format this file has taken apart: it holds no      */
+/* conversions, only %% for a percent sign, which they are to print. */
+#if defined(__GNUC__)
+#pragma GCC diagnostic ignored "-Wformat-security"
+#endif
+
 /******************************************************************/
 /* Dump indefinite amount of data from a single object to stream, */
 /* formatted as line x minline\maxline. One can add labeling info */

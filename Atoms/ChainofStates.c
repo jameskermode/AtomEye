@@ -124,7 +124,7 @@ void ChainofStates_Save
 (Alib_Declare_Config, ChainofStates *c, FILE *info, char *pattern)
 {
     int i, width;
-    char *bef, num[MAXDIGITS], *q, *fn;
+    char *bef, num[MAXDIGITS+4], *q, *fn;
     double *sold, *s1old, Hold[3][3];
 
     sold = *s;
