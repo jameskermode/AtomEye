@@ -48,8 +48,8 @@ int p3dp_init(int *argc, char ***argv)
 
 	for (i = 1; i < *argc; i++) {
             if (strncmp((*argv)[i], "-mpi=", strlen("-mpi=")) == 0) {
-                strncat(buf, " ", sizeof(buf));
-                strncat(buf, (*argv)[i]+strlen("-mpi="), sizeof(buf));
+                strncat(buf, " ", sizeof(buf)-strlen(buf)-1);
+                strncat(buf, (*argv)[i]+strlen("-mpi="), sizeof(buf)-strlen(buf)-1);
                 (*argv)[i] = 0;
             }
             else if (strncmp((*argv)[i], "-decomp=", strlen("-decomp=")) == 0 ||

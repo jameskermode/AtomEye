@@ -103,4 +103,19 @@ for picture in 1 2 3; do
     cmp t1-$picture.png t2-$picture.png
     cmp t1-$picture.png t5-$picture.png
 done
+# A compressed CFG is opened through gzip or bzip2, run without a shell:
+# nothing in the file's name is a command.
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *)
+    for z in gzip bzip2; do
+        command -v $z > /dev/null || continue
+        $z -c "$tests/fe.cfg" > "-a;touch pwned-$z;b.cfg"
+        printf 'quit\n' > z.script
+        "$A" -nowindow -f=z.script "./-a;touch pwned-$z;b.cfg" < /dev/null > $z.log 2>&1 || { cat $z.log; exit 1; }
+        grep -q '54 atoms found' $z.log || { cat $z.log; exit 1; }
+        test ! -e pwned-$z
+    done
+    ;;
+esac
 echo "smoke test passed"
